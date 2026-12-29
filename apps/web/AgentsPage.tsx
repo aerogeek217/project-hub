@@ -270,9 +270,7 @@ export function AgentsPage(props: AgentsPageProps) {
       )}
       <div className="ip-after">
         {access?.error && (
-          <p role="alert">
-            Hub isn't answering right now, so what you see here may be out of date.
-          </p>
+          <p role="alert">Hub can't update this page right now, so it may be out of date.</p>
         )}
         <AfterLine after={said ? { text: said } : undefined} />
       </div>
@@ -289,7 +287,7 @@ const longModel = 12;
  */
 function Agent({ row, now }: { row: AgentRow; now: number }) {
   const { name, mark, state, since, works, away, model, about, noAccess, gone } = row;
-  const says = gone ? "Not here any more" : row.says;
+  const says = gone ? "No longer available" : row.says;
   const [work] = works;
   return (
     <>
@@ -352,7 +350,7 @@ function Pane({
           {back && (
             <div className="ip-head">
               <button type="button" className="soft ip-back" onClick={back}>
-                <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+                <ArrowLeft size={16} aria-hidden="true" /> Back to list
               </button>
               {beside}
             </div>

@@ -598,9 +598,14 @@ test("schema 31 numbers the entries that are there in the order they were stored
     b.store.close();
     // As schema 30 left it.
     const db = new DatabaseSync(path);
-    db.exec(
-      "DROP INDEX discussion_place; ALTER TABLE discussion DROP COLUMN place; PRAGMA user_version=30",
-    );
+    db.exec(`PRAGMA foreign_keys=OFF;
+      CREATE TABLE before(requestId TEXT PRIMARY KEY,discussionId TEXT NOT NULL,
+        projectId TEXT NOT NULL REFERENCES project(id),revision INTEGER NOT NULL CHECK(revision>0),
+        record TEXT NOT NULL,command TEXT NOT NULL,UNIQUE(discussionId,revision)) STRICT;
+      INSERT INTO before SELECT requestId,discussionId,projectId,revision,record,command
+        FROM discussion ORDER BY place;
+      DROP TABLE discussion_receipt; DROP TABLE discussion_watch; DROP TABLE discussion;
+      ALTER TABLE before RENAME TO discussion; PRAGMA user_version=30`);
     db.close();
     b = await bench(path);
     t = talk(b);

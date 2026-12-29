@@ -1,6 +1,11 @@
 import type { z } from "zod";
 import type { Project } from "../../packages/contracts";
-import { type agentEnvelope, isRunner, type SessionInfo } from "../../packages/contracts/clients";
+import {
+  type agentEnvelope,
+  isCommand,
+  isRunner,
+  type SessionInfo,
+} from "../../packages/contracts/clients";
 import {
   connecting,
   readRules,
@@ -117,11 +122,12 @@ export class AgentRules {
    * What a reply that went through brings besides: all of the rules the first time a session hears
    * from Hub, or from a project with rules of its own, and what changed since after that. `standard`
    * brings all of them each time, since several agents can work in one session. The runner's own
-   * calls bring none and use nothing up.
+   * calls and the command that ends a wait bring none and use nothing up.
    */
   with(info: SessionInfo, input: Input, reply: Reply): { rules?: unknown } {
     // `rules` alone gives all of it anyway.
-    if (!reply.ok || "rules" in reply || isRunner(input.client)) return {};
+    if (!reply.ok || "rules" in reply || isRunner(input.client) || isCommand(input.client))
+      return {};
     const { view, unapproved } = this.rules.read();
     const reader = this.reader(this.about(info, input, reply));
     const now = rulesNow(view, reader, unapproved);

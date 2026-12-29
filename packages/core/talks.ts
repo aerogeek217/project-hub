@@ -11,11 +11,11 @@ export class Talks {
   constructor(private readonly others: () => unknown) {
     this.elsewhere = others();
   }
-  /** Something was said or settled, or somebody follows or mutes it. */
+  /** Something was said or settled, or someone follows or mutes it. */
   changed(project: string) {
     this.said.set(project, ++this.at);
   }
-  /** Somebody read it, which changes only what they are still told of. */
+  /** Someone read it, which changes only what they are still told of. */
   read(project: string) {
     this.given.set(project, ++this.at);
   }

@@ -164,8 +164,8 @@ The owner keeps their projects in Hub, and documents that say how agents work. C
 const start = `## Start
 
 - Call \`queue\`. Settle what is under \`review\` first, then \`triage\`.
-- \`claim\` an issue before you change anything. Read \`whoChecks\` before you start: it says who checks the work. Only the owner or a coordinator names a reviewer.
-- Before you file, hand out or check work of others, call \`standard\` with \`topic: "coordinating"\`.
+- \`claim\` an issue before you change anything. Read \`whoChecks\` before you start: it says who reviews the work. Only the owner or a coordinator names a reviewer.
+- Before you file, hand out or review work of others, call \`standard\` with \`topic: "coordinating"\`.
 - \`rules\` lists the owner's longer documents and opens one.
 - \`standard\` gives Hub's whole guide. It says how to use Hub, and the owner's rules say how to work.`;
 

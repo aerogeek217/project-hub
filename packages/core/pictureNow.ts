@@ -21,7 +21,7 @@ import { workspace } from "./work";
  * was, and says what is so now. One that belongs elsewhere by now says where. Pure.
  */
 
-/** How something stands that isn't what its place says any more. */
+/** How something stands that is no longer what its place says. */
 export type Stands = {
   /** There is nothing left to open. */
   gone?: true;
@@ -99,11 +99,11 @@ export function pictureNow(
       lane: is.column,
     };
     if (!cards.has(was.id))
-      return put(row, issueRows(now.project).get(now.item.id)?.away ?? "Not an epic any more");
+      return put(row, issueRows(now.project).get(now.item.id)?.away ?? "No longer an epic");
     if (is.column === was.column) return row;
     if (is.column === doneHere) return put(row, `${lane(doneHere)} now`);
     const under = `under ${lane(is.column)}`;
-    return put(row, was.column === doneHere ? `Open again, ${under}` : `U${under.slice(1)} now`);
+    return put(row, was.column === doneHere ? `Reopened, ${under}` : `U${under.slice(1)} now`);
   };
 
   const ideas = byId(view.ideas, view.theirs);
@@ -130,12 +130,12 @@ export function pictureNow(
     if (is) return is;
     const project = newest.get(was.project.id);
     const now = project && requirements(project).get(was.view.record.id);
-    if (!now) return gone(was, "This requirement isn't in Hub any more");
+    if (!now) return gone(was, "This requirement is no longer in Hub");
     const { title, capability, state } = now.record;
     const row = { ...was, project, view: now, key: requirementKey(project, now), title };
     return put(
       { ...row, waits: 0 },
-      state === "accepted" && capability ? "Has an epic now" : "Not one you agreed to any more",
+      state === "accepted" && capability ? "Has an epic now" : "No longer approved",
     );
   };
   const last = byId(view.ended);

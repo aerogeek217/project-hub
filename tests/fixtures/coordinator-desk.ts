@@ -46,7 +46,7 @@ export class CoordinatorDesk extends LevelsDesk {
     const loose = this.issue("Tidy the footer");
     return { redesign, ids, mine, search, loose };
   }
-  /** Somebody changes some fields of an item by hand: the owner, or an agent by name. */
+  /** Someone changes some fields of an item by hand: the owner, or an agent by name. */
   edit(id: string, more: object, minutes: number, agent?: string) {
     const item = workspace(this.p).items.get(id);
     if (!item) throw Error("Nothing goes by that");

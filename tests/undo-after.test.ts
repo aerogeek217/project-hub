@@ -70,7 +70,7 @@ test("a bug that an undone answer had filed doesn't end the Undo of an earlier o
   expect(wayBack(b.state.p, approval)).toMatchObject({ ended: { owner: true } });
   b.act({ type: "undo", event: b.state.p.revision } as never);
   expect(wayBack(b.state.p, approval)).toEqual({ undo: true });
-  // Nothing lists it as something that somebody decided against.
+  // Nothing lists it as something that someone decided against.
   const [again] = openOn(b.state.p, id) as [Request];
   expect(foundBugs(b.state.p, again)).toMatchObject({ open: [], stays: [] });
   const here = {
@@ -148,7 +148,7 @@ test("a search finds nothing of an undone answer, and nothing that it had made",
   expect(find("seal").results).toContainEqual(
     expect.objectContaining({ request, kind: "Question", status: "open" }),
   );
-  // What somebody else wrote about the bug is theirs, and found by itself.
+  // What someone else wrote about the bug is theirs, and found by itself.
   const body = "A burp like that comes from the valve";
   const action = { type: "start", kind: "question", subject: "The valve", body, item: bug };
   expect(b.ask(b.p, "Builder/one", "discuss", { action }).ok).toBe(true);
@@ -212,7 +212,7 @@ test.each([
     expect(seen()).toMatchObject({ found: 1, bugs: [1, 0] });
     b.write(b.p, { type: "undo", event: event() });
     expect(b.ask(b.p, "Lead/one", "feed", { after: event() - 1 }).events).toMatchObject([
-      { says: expect.stringMatching(/so it's put away again\.$/) },
+      { says: expect.stringMatching(/so it's dropped again\.$/) },
     ]);
   }
   expect(seen()).toEqual(before);
@@ -243,7 +243,7 @@ test("what went with its answer says so, and not that the owner decided against 
   const need = b.write(b.p, { type: "requirement", fields: { title: "It shimmers" } });
   undoLast();
   const p = b.get(b.p);
-  const why = "This came from an answer that you took back.";
+  const why = "You undid the answer that added this.";
   expect(decidedWords(p, idea)?.words).toBe(why);
   const view = requirements(p).get(need);
   expect(view && checkWords(p, view, () => "")).toEqual([why]);
@@ -255,8 +255,8 @@ test("what went with its answer says so, and not that the owner decided against 
   const { items } = workspace(p);
   expect(p.history.slice(-3).map((one) => workSaid(one, items, p))).toEqual([
     "You wrote the requirement “It shimmers”",
-    "You put “It shimmers” away with the answer it came from",
-    "You took back that you added “It shimmers”",
+    "You removed “It shimmers” along with the answer it came from",
+    "You undid this: you added “It shimmers”",
   ]);
 });
 
@@ -288,7 +288,7 @@ test("an agent that takes the files an answer had freed ends Undo, and the words
   expect(take(["src/drain"])).toBeNull();
   expect(wayBack(b.get(b.p), event)).toEqual({ undo: true });
   expect(take(["src/drain", "src/pump"])).toBeNull();
-  expect(undo(b, event)).toBe("Tester has taken the same files for DE-3 since.");
+  expect(undo(b, event)).toBe("Tester has started using the same files for DE-3 since.");
 });
 
 test.each([
@@ -381,7 +381,7 @@ test("the feed says how it was right after the Undo for good, and an agent hears
         .says;
     const was = row();
     expect(was).toBe(
-      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it waits for their check again.`,
+      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it's waiting for their review again.`,
     );
     at(4);
     give(b, b.id, second);
@@ -390,7 +390,7 @@ test("the feed says how it was right after the Undo for good, and an agent hears
       `${heard} What they said last counts.`,
     ]);
   }
-  // Somebody else went on, so it says how things are.
+  // Someone else went on, so it says how things are.
   const b = await finished();
   const event = give(b, b.id, "return");
   b.ask(b.p, "Builder/one", "inspect", { id: b.id });

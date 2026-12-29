@@ -13,6 +13,7 @@ import {
   requirementText,
 } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
+import { isFromCloud } from "./fromCloud";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { quoted } from "./requests";
@@ -57,8 +58,12 @@ function briefly(p: Project, view: RequirementView) {
     title: view.record.title,
     status: view.status,
     ...(view.record.pending ? { changeProposed: true } : {}),
+    ...(view.record.state === "proposed" ? inCloud(p, view) : {}),
   };
 }
+/** That its words were written in the cloud, and the owner hasn't answered them yet (B106). */
+const inCloud = (p: Project, { proposal }: RequirementView) =>
+  proposal && isFromCloud(p, proposal.revision) ? { cloud: true } : {};
 /** The owner's last check of the text as it is: met or not, and which criteria weren't. */
 function lastCheck({ checked, failed }: RequirementView) {
   if (!checked && !failed) return undefined;
@@ -171,6 +176,7 @@ export function wholeRequirement(p: Project, view: RequirementView) {
       ? {
           proposal: {
             by: proposal.by,
+            ...inCloud(p, view),
             at: proposal.at,
             why: proposal.why,
             ...(record.pending

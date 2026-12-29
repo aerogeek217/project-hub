@@ -9,6 +9,7 @@ import { changedBy, lastByAgent } from "../../packages/core/newer";
 import { servedBy } from "../../packages/core/project";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
+import { takenIn } from "../../packages/core/tiers";
 import { outOfPlan, ownersAway, trailOf } from "../../packages/core/trail";
 import type { TriageCall } from "../../packages/core/triage";
 import {
@@ -52,14 +53,14 @@ import {
 import { awayWhy, putAway } from "../../packages/core/undo";
 import { givenBy } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
-import { InBar, More } from "./AnswerForm";
+import { InBar, More, useInSheet } from "./AnswerForm";
 import { type Told, useAnswerDesk } from "./Answers";
 import { NewMark, StopLine } from "./asRead";
 import { AlsoShown } from "./CheckShown";
 import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
 import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
-import { Named, Parts, Said } from "./Said";
+import { Named, Parts, Said, Wrote } from "./Said";
 import { useNames } from "./Settings";
 import { age, ago } from "./time";
 import { LastAnswer, useLastAnswer } from "./Undo";
@@ -115,7 +116,7 @@ export async function settle(
     },
   };
 }
-/** Takes back one answer, and no later one, where that can't be undone any more. */
+/** Takes back one answer, and no later one, where that can no longer be undone. */
 export async function putBack(
   sends: Sends,
   project: Project,
@@ -178,9 +179,15 @@ export function EntryPane({
   keep,
   under,
   answer,
+  into,
+  ended = false,
 }: {
   project: Project;
   row: EntryRow;
+  /** Someone else has answered it, and the line beside the buttons says so already. */
+  ended?: boolean;
+  /** The epic the owner dropped it on, which is chosen then (B153). */
+  into?: string | undefined;
   now: number;
   /** What the owner typed so far, kept while they look at another. */
   note: Note | undefined;
@@ -196,6 +203,7 @@ export function EntryPane({
   /** They asked for what changed since they opened it. */
   const [again, showNew] = useState(false);
   const [typed, type] = useState(note);
+  const [before] = useState(note?.text ?? "");
   const write = (text: string, on: ReadEntry) => {
     const next = text ? { text, read: on.withAdvice } : undefined;
     type(next);
@@ -207,6 +215,8 @@ export function EntryPane({
   /** Why the last answer wasn't saved. It stays beside the buttons until the owner does something. */
   const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const inSheet = useInSheet();
   const { item, also, advice, passed } = read;
   const { mine, who } = row;
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
@@ -231,7 +241,7 @@ export function EntryPane({
     showNew(true);
     if (typed) write(typed.text, next);
     refuse(undefined);
-    heading.current?.focus();
+    (heading.current ?? box.current?.closest(".sheet")?.querySelector<HTMLElement>("h2"))?.focus();
   }
   const { call } = advice ?? {};
   /** What the owner may have to know before they answer, and why their last answer wasn't saved. */
@@ -257,6 +267,8 @@ export function EntryPane({
           ref={field}
           rows={2}
           value={typed?.text ?? ""}
+          // What was there before isn't typed here, so Escape can close the panel again (B181).
+          data-saved={before}
           maxLength={4000}
           aria-describedby={!call && !mine ? `${id}-why` : undefined}
           onChange={(e) => write(e.target.value, read)}
@@ -270,10 +282,12 @@ export function EntryPane({
     </>
   );
   return (
-    <div className="req entry">
-      <h2 tabIndex={-1} ref={heading} aria-describedby={whatId}>
-        <bdi>{item.title}</bdi>
-      </h2>
+    <div className="req entry" ref={box}>
+      {!inSheet && (
+        <h2 tabIndex={-1} ref={heading} aria-describedby={whatId}>
+          <bdi>{item.title}</bdi>
+        </h2>
+      )}
       {again && !changed && by && <NewMark by={by.agent} at={by.at} now={now} />}
       {typed && !changed && !refused?.changed && typed.read !== read.withAdvice && (
         <p className="req-spot">
@@ -289,7 +303,10 @@ export function EntryPane({
           {passed.note && <PlainText text={passed.note} />}
         </div>
       ) : (
-        waits && (
+        waits &&
+        waits.words !== advice?.words &&
+        // Whose turn it is, the sheet says at its top. Why it is the owner's, it doesn't.
+        !(inSheet && row.waits !== "owner") && (
           <p className="req-spot">
             <Named text={waits.words} name={waits.by} />
           </p>
@@ -324,10 +341,10 @@ export function EntryPane({
           </p>
         ))}
       </More>
-      <AlsoShown project={project} rows={also} />
+      <AlsoShown project={project} rows={also} on={item.id} />
       {near.length > 0 && (
-        <Section title="This looks like">
-          <ul className="entry-near" aria-label="This looks like">
+        <Section title="Possible duplicates">
+          <ul className="entry-near" aria-label="Possible duplicates">
             {near.map((one) => (
               <li key={one.id}>
                 <span>
@@ -363,7 +380,7 @@ export function EntryPane({
       <InBar>
         <StopLine
           stop={
-            under
+            under || ended
               ? undefined
               : refused?.changed
                 ? { text: changedWords, show: look }
@@ -377,6 +394,8 @@ export function EntryPane({
         ) : (
           <div className="req-form">
             <WorkOnThis
+              key={into ?? ""}
+              into={into}
               project={project}
               item={item}
               now={now}
@@ -405,7 +424,7 @@ export function EntryPane({
   );
 }
 
-/** An entry that somebody else answered while the owner had it open, rather than another in its place. */
+/** An entry that someone else answered while the owner had it open, rather than another in its place. */
 export function SettledPane({
   project,
   item,
@@ -473,6 +492,7 @@ function Decision({ project, item, told }: { project: Project; item: Item; told:
           <Named text={said.words} name={said.by} />
         </p>
       )}
+      {told && said.note && said.by && <Wrote by={said.by} />}
       {said.note && (said.by ? <PlainText text={said.note} /> : <OwnText text={said.note} />)}
     </>
   );
@@ -525,7 +545,7 @@ export function DecidedFold({
       <ul ref={list} aria-label="Decided by agents this week">
         {(all ? rows : rows.slice(0, decidedShown)).map((row) => {
           const { said, project, title } = row;
-          const back = row.undo === "restore" ? "Bring back" : "Put back";
+          const back = takenIn(row.item) ? "Move to New" : "Restore";
           return (
             <li key={row.id} data-keeps>
               <button type="button" className="text-link entry-title" onClick={() => open(row)}>
@@ -604,7 +624,7 @@ export function ManyBar({
   // Said before the owner presses, since the list shows no more than the first line of each.
   const told = [...ownByMany(ticked), ...stuckByMany(ticked)];
   return (
-    <fieldset className="many" aria-label="Several at once">
+    <fieldset className="many" aria-label="Bulk actions">
       <label>
         <input
           type="checkbox"
@@ -672,7 +692,11 @@ export function EntryStanding({
   select: (id: string) => void;
 }) {
   const answers = useAnswerDesk();
-  const undoes = !!useLastAnswer(project, item.id)?.way.undo;
+  const last = useLastAnswer(project, item.id);
+  // On the page of an issue the line at the top has what they did last, also when Undo is over, and
+  // who decided on it, unless it went into something else, which is what the top says then.
+  const undoes = !!last?.way.undo;
+  const told = undoes || (useInSheet() && (!!last || !item.into));
   const triage = (call: TriageCall) => () => void send({ type: "triage", id: item.id, ...call });
   const press = (label: string, act: () => void, soft = true) => (
     <button
@@ -698,7 +722,7 @@ export function EntryStanding({
     const became = item.into?.type === "requirement" ? item.into.id : undefined;
     return (
       <div className="suggestion-row">
-        <Decision project={project} item={item} told={undoes} />
+        <Decision project={project} item={item} told={told} />
         {back && line(backLeaves(project, item))}
         <div className="actions">
           {putsBack}
@@ -720,19 +744,21 @@ export function EntryStanding({
   if (item.suggestion === "dismissed")
     return (
       <div className="suggestion-row">
-        <p>
-          {!undoes &&
-            (putAway(project).has(item.id)
-              ? awayWhy
-              : ownersAway(project, item.id)
-                ? "You decided not to do this."
-                : "This won't be done.")}{" "}
-          No agent works on it any more.
-        </p>
+        {!told && (
+          <p>
+            {!undoes &&
+              (putAway(project).has(item.id)
+                ? awayWhy
+                : ownersAway(project, item.id)
+                  ? "You decided not to do this."
+                  : "This won't be done.")}{" "}
+            Agents won't work on it.
+          </p>
+        )}
         {putAwayHolds(project, item).map(line)}
         {!undoes && (
           <div className="actions">
-            {press("Bring back", () => void send({ type: "accept", id: item.id }))}
+            {press("Restore", () => void send({ type: "accept", id: item.id }))}
           </div>
         )}
       </div>
@@ -742,7 +768,7 @@ export function EntryStanding({
   if (!accepted && !held.length) return null;
   return (
     <div className="suggestion-row">
-      {accepted && <Decision project={project} item={item} told={undoes} />}
+      {accepted && <Decision project={project} item={item} told={told} />}
       {held.map(line)}
       {accepted && line(backLeaves(project, item))}
       {accepted && putsBack && <div className="actions">{putsBack}</div>}

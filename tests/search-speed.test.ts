@@ -16,6 +16,24 @@ const cost = (run: () => void) => {
   return Math.round((user + system) / 1000);
 };
 
+const line = "The hinge of the cover was moved by two millimeters e\u0301 ".repeat(400);
+/** What a fixed piece of work of the same kind takes now, with letters, words and small objects. */
+const yardstick = () =>
+  cost(() => {
+    for (let i = 0; i < 60; i++) {
+      const at = new Map<string, number[]>();
+      for (const m of `${line}${i}`
+        .normalize("NFD")
+        .toLowerCase()
+        .matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+        const places = at.get(m[0]);
+        if (places) places.push(m.index);
+        else at.set(m[0], [m.index]);
+      }
+      expect(at.size).toBeGreaterThan(10);
+    }
+  });
+
 test("a project with 2,000 issues and 50,000 entries is searched quickly, in any script", () => {
   const letters =
     (from: number, step = 1) =>
@@ -41,17 +59,24 @@ test("a project with 2,000 issues and 50,000 entries is searched quickly, in any
     const { shelf, after, ...made } = longLog({ accents: 0, write });
     let { p } = made;
     for (const [what, typed] of Object.entries(asked)) {
+      const yards = [yardstick()];
       const took = [0, 1].map(() => {
         // Another object each time, as after a write, so nothing is kept from the last one.
         p = after(p, "A comment");
-        return cost(() => {
+        const ms = cost(() => {
           const { things } = findable(shelf, p, access, o);
           const reply = searchPage(things, write(typed), 0, () => ({}));
           expect(JSON.stringify(reply).length).toBeLessThanOrEqual(5_000);
         });
+        yards.push(yardstick());
+        return ms;
       });
-      // It is about a quarter of this on a computer that does nothing else (ADR 0084).
-      if (Math.min(...took) > 1_500) slow.push(`${script}, ${what}: ${took.join(" and ")} ms`);
+      // Other programs can double what a search takes, since they share the processor's memory, and
+      // they do the same to the yardstick. So this is no number of milliseconds. The slowest takes
+      // about half of it, 0.8 s on a computer that does nothing else, as in ADR 0084.
+      const yard = yards.reduce((sum, ms) => sum + ms, 0) / yards.length;
+      if (Math.min(...took) > 28 * yard)
+        slow.push(`${script}, ${what}: ${took.join(" and ")} ms, with ${Math.round(yard)} for one`);
     }
   }
   expect(slow).toEqual([]);

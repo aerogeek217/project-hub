@@ -95,7 +95,7 @@ export function SavedWorkflowOpen({
             className="soft"
             onClick={firstClick(() => toDocument(one.id, asDocument(one, all), othersIn(one, all)))}
           >
-            Make a document from this
+            Create document
           </button>
         </div>
       </div>
@@ -103,8 +103,8 @@ export function SavedWorkflowOpen({
         {kind}, {moment(one.at)}. <Named text={`${wrote.says}.`} name={wrote.name ?? ""} />
       </p>
       <p className="rule-tells">
-        This isn't one of your rules or documents, so agents don't get it with them. Hub keeps every
-        version and never runs it.
+        Agents don't get this along with your rules and documents. Hub keeps every version but never
+        runs any of them.
       </p>
       {saved.versions.length > 1 && (
         <label className="saved-version">
@@ -127,7 +127,7 @@ export function SavedWorkflowOpen({
               <h3>Step {i + 1}</h3>
               <p className="saved-text">{step.instruction}</p>
               <p className="saved-text">
-                <b>What shows that it's done:</b> {step.evidence}
+                <b>Done when:</b> {step.evidence}
               </p>
               {step.gate && <p className="saved-gate">You have to approve this step.</p>}
               {skill && (
@@ -209,7 +209,7 @@ function NewVersion({
             newer
               ? {
                   text: `Version ${shortVersion(latest)} was saved while you were writing. What you typed is still here.`,
-                  label: "Put mine after it",
+                  label: "Keep my version",
                   show: () => change({ previous: latest.id }),
                 }
               : undefined

@@ -19,6 +19,7 @@ import { applyWork } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { noDefault } from "./fixtures/levels";
 import { catalog, fixture, issue, now, owner, texts } from "./fixtures/requirements";
+import { allThere } from "./fixtures/saved";
 
 /* The agents' tools for requirements, on synthetic projects in memory only (B62). */
 type Row = Record<string, unknown>;
@@ -408,14 +409,14 @@ test("a finding names the requirements it serves, and they count once the owner 
     c.set(need, "deferred");
     expect(c.write("issue", { ...filed, requirements: ["H33"] })).toMatchObject({
       reason: "invalid",
-      why: "H33 is deferred, so it takes no new links.",
+      why: "H33 is deferred, so nothing new can be linked to it.",
     });
   } finally {
     c.store.close();
   }
 });
 
-test("a review says of each criterion whether it's met, and the owner's check keeps it by key (B62)", async () => {
+test("a review says of each criterion whether it's met, and the owner's review keeps it by key (B62)", async () => {
   const c = await tools();
   try {
     const need = c.need("Presets", { ref: "H33", criteria: texts("Loads", "No click") });
@@ -684,7 +685,7 @@ test("work that comes back from a failed check says which criteria weren't met, 
     expect(full).toMatchObject({ lastCheck: { met: false, unmet: [2, 3], note } });
     // The owner's note goes to whoever may read the text, and only them.
     expect(JSON.stringify(c.send("requirements", {}, reader))).not.toContain("It clicks");
-    // What the owner has taken out isn't asked for any more, and the rest still is. They say it
+    // What the owner has taken out is no longer asked for, and the rest still is. They say it
     // is the same requirement, so the check stands.
 
     c.change(need, { criteria: [{ n: 1 }, { n: 3 }] }, { same: true });
@@ -812,6 +813,7 @@ test("a project full of requirements pages, 25 at a time, and stays small (B62)"
   });
   const db: Owner = {
     get: () => p,
+    notes: allThere,
     preferences: () => ({}),
     work: (input, client, agent) => {
       // By the real clock, as the catalog does: the tools ask it whether a claim still stands.
@@ -1175,7 +1177,7 @@ test("a refused last piece says what to do next (B62)", async () => {
       return reply.why;
     };
     const close = () => refused({ type: "close", id, note: "Small fix" });
-    const piece = "This may be the last piece of PS-R1, so the owner checks it.";
+    const piece = "This may be the last piece of PS-R1, so the owner reviews it.";
     const send = `${piece} Send it to review, and say in criteria whether each criterion is met and how you know.`;
     const done = { ...fieldsOf(c.item(id)), stage: "Done" };
     expect(await refused({ type: "edit", id, fields: done })).toBe(send);

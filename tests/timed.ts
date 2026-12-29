@@ -77,7 +77,7 @@ export async function bench(path = ":memory:", coordinator?: () => boolean, ther
   };
   // The project of a catalog that is opened again, or a new one.
   const p =
-    (store.all() as Project[])[0]?.id ??
+    store.since({}).order[0] ??
     store.save({
       version: 2,
       requestId: uuid(),

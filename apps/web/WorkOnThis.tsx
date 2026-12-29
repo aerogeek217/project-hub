@@ -29,8 +29,10 @@ import {
 } from "../../packages/core/triagePage";
 import { entryNext, noIssuesYet, otherAnswer } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
+import { useInSheet } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { demo } from "./catalog";
+import { useKept } from "./DiscussionForm";
 import { firstClick } from "./press";
 import { Said } from "./Said";
 import { Config, Options, useNames } from "./Settings";
@@ -79,6 +81,12 @@ type Props = {
   /** The field for a reason, above the buttons, and the way to it, below them. */
   reason?: { field: ReactNode; open: ReactNode };
 };
+/** What they chose is there when they come back to the page of the issue, as what they typed is. */
+function useChosen(name: string, keeps: boolean) {
+  const kept = useKept<string | undefined>(`chosen:${name}`, undefined);
+  const here = useState<string>();
+  return keeps ? kept : here;
+}
 /**
  * The one step for a new bug or an idea (B153): the priority, an epic if it needs one, and yes,
  * later or no. It is the same in the panel, in the Inbox and after a drop on the board.
@@ -88,13 +96,14 @@ export function WorkOnThis(props: Props) {
   const { within } = props;
   const id = useId();
   const answers = useAnswerDesk();
+  const inSheet = useInSheet();
   const { priorities, review, statuses } = useContext(Config);
   const names = useNames();
   const { items } = workspace(project);
   const call = advice?.call;
   const own = item.priority ?? project.priority;
-  const [priority, setPriority] = useState<string>();
-  const [epic, setEpic] = useState<string>();
+  const [priority, setPriority] = useChosen(`${project.id}:${item.id}:priority`, inSheet);
+  const [epic, setEpic] = useChosen(`${project.id}:${item.id}:epic`, inSheet);
   const [box, setBox] = useState<"merge" | "epic">();
   const { open, setOpen, box: menu, toggle, pick } = usePopup();
   /** Where it would go when the owner chooses nothing: what is suggested, else where it is. */
@@ -138,12 +147,12 @@ export function WorkOnThis(props: Props) {
       ),
   });
   const menuItems: MoreItem[] = [
-    ...(idea ? [{ label: "Make it an epic…", run: () => setBox("epic") }] : []),
-    { label: "Merge into another issue…", run: () => setBox("merge") },
+    ...(idea ? [{ label: "Convert to epic…", run: () => setBox("epic") }] : []),
+    { label: "Merge into…", run: () => setBox("merge") },
     // These two are written from what is stored, which one with no project isn't yet.
-    ...(within ? [] : [about("Make it a requirement…", "requirementFrom")]),
+    ...(within ? [] : [about("Convert to requirement…", "requirementFrom")]),
     ...(!within && (demo || window.portfolio?.discuss)
-      ? [about("Ask something first…", "askAbout")]
+      ? [about("Ask a question…", "askAbout")]
       : []),
     ...more,
   ];
@@ -275,7 +284,7 @@ export function WorkOnThis(props: Props) {
   if (within) return step;
   return (
     <section className="work-on" aria-labelledby={`${id}-ask`} aria-busy={busy}>
-      <h3 id={`${id}-ask`} tabIndex={-1}>
+      <h3 id={`${id}-ask`} className={inSheet ? "sr-only" : undefined} tabIndex={-1}>
         {askWords}
       </h3>
       {notes}
@@ -315,7 +324,7 @@ function EpicBox({
       }}
     >
       <p id={id}>
-        <b>When is this epic's turn?</b> {wrong ?? noIssuesYet}
+        <b>Roadmap column.</b> {wrong ?? noIssuesYet}
       </p>
       <div className="actions">
         {!wrong &&
@@ -325,7 +334,7 @@ function EpicBox({
               type="button"
               className="soft"
               data-gives
-              aria-label={`Make it an epic under ${display(lanes, lane)}`}
+              aria-label={`Convert to epic under ${display(lanes, lane)}`}
               onClick={firstClick(() => make(lane))}
             >
               {display(lanes, lane)}
@@ -370,7 +379,7 @@ function MergeBox({
   };
   return (
     <div className="req-linker">
-      <label htmlFor={id}>What is it the same as?</label>
+      <label htmlFor={id}>What is this a duplicate of?</label>
       <input
         id={id}
         ref={input}
@@ -409,7 +418,7 @@ function MergeBox({
         </ul>
       ) : (
         <p className="hint" role="status">
-          {query.trim() ? "No open issue has these words." : "There's no other open issue here."}
+          {query.trim() ? "No open issues match." : "There's no other open issue here."}
         </p>
       )}
       <button type="button" className="text-link work-cancel" onClick={close}>

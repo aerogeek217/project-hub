@@ -101,7 +101,7 @@ export function restsWith(
 }
 
 /**
- * The epic under Later that keeps agents from starting on some work, or undefined. What somebody
+ * The epic under Later that keeps agents from starting on some work, or undefined. What someone
  * has begun goes on, with all that is under it. And what the owner gave this agent by name, or put
  * in the open work session, they want now. Without `agent` it is whether they gave it to any.
  * `now` is in milliseconds. One of the owner's own lanes keeps nobody from anything.
@@ -144,12 +144,12 @@ export function alongWords(
   );
   const started = goesOn.some((i) => begun(i) && i.worker?.kind !== "Human");
   const given = goesOn.some((i) => ![...upFrom(i, items)].some(begun));
-  const still = `while the epic is under ${names.Later}.`;
+  const still = `While the epic is under ${names.Later}, agents`;
   if (started && given)
-    return `Agents finish what has been started here and work on what you've given them. They start nothing else ${still}`;
-  if (started) return `Agents finish what has been started here, and start nothing else ${still}`;
-  if (given) return `Agents work on what you've given them here, and on nothing else ${still}`;
-  return `Agents leave these issues alone ${still}`;
+    return `${still} only finish work that's already started and do what you've assigned to them.`;
+  if (started) return `${still} only finish work that's already started.`;
+  if (given) return `${still} only work on what you've assigned to them.`;
+  return `${still} won't work on these issues.`;
 }
 
 /** Why an agent doesn't start on that, so that whoever reads it knows what the owner can do. */

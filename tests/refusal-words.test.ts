@@ -105,10 +105,10 @@ test("a write without a claim says whether it ran out or was never there, and wh
   expect((await write("builder", "progress", { id: key, note: "Halfway" })).ok).toBe(true);
 });
 
-test("what somebody else has is theirs, and one's own is one's own", async () => {
+test("what someone else has is theirs, and one's own is one's own", async () => {
   const { key, id } = issue("Fit a spring");
   expect((await write("builder", "claim", { id: key })).ok).toBe(true);
-  const theirs = { ok: false, reason: "claimed", why: "Somebody else has this. Leave it to them." };
+  const theirs = { ok: false, reason: "claimed", why: "Someone else has this. Leave it to them." };
   for (const [tool, payload] of [...writes(key), ["claim", { id: key }] as const])
     expect(await write("scout", tool, payload), tool).toMatchObject(theirs);
   // Hub's own action for it says the same.

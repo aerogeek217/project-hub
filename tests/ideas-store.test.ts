@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vite
 import { planReply } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import type { Voice } from "../packages/contracts/discussions";
+import { defaults, type Preferences } from "../packages/contracts/preferences";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { author, details } from "../packages/core";
 import { dispatch, historySince } from "../packages/core/clients";
@@ -32,6 +33,7 @@ import {
   temp,
 } from "./fixtures/requirements";
 import { said as entrySays } from "./fixtures/said";
+import { allThere } from "./fixtures/saved";
 
 /*
  * What the catalog keeps of ideas (H38, B65, ADR 0064, schema 36): an idea that is put in a
@@ -478,13 +480,15 @@ for (const schema of [22, 34, 35])
     const upgraded = await openCatalog(path);
     const after = all(upgraded);
     upgraded.close();
-    expect(version(path)).toBe(42);
+    expect(version(path)).toBe(49);
     const at = after.flatMap((p) => p.history).find((e) => e.actor === "Migration")?.at as string;
     expect(after).toEqual(projects.map((p) => expected(p, ideas[p.id] ?? [], at)));
     // Row for row: only those entries are new, and only the projects' own revision has moved.
     const now = dump(path);
     for (const [name, rows] of Object.entries(before)) {
       if (name === "project" || name === "history" || name.startsWith("project_search")) continue;
+      // Worked out again from the history, with what is new in it (B160).
+      if (name === "state" || name === "state_block") continue;
       expect(now[name], name).toEqual(rows);
     }
     const had = new Set((before.history ?? []).map((row) => JSON.stringify(row)));
@@ -638,7 +642,7 @@ describe("what is named by its key stays planned, wherever in the catalog that i
       store.discuss(cmd, "desktop-owner", { kind: "Owner" });
     },
     "a free idea": ({ plan }, key) => plan({ ...opening, text: `More of ${key}` }),
-    "what somebody adds to one": async ({ plan }, key) =>
+    "what someone adds to one": async ({ plan }, key) =>
       plan(turn(await plan(opening), `First ${key}`), "Builder"),
     "nothing at all": () => {},
   };
@@ -798,12 +802,13 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     expect(entrySays(entry)).toBe("Hub kept this as an idea during an update");
     const said = decidedWords(p, first);
     expect(said).toEqual({
-      words: "Hub kept this as an idea when it was updated.",
+      words: "Hub kept this as an idea during an update.",
+      said: "Hub kept this as an idea during an update",
       ...{ at: entry.at, outcome: "park" },
     });
     const item = u.item(first);
     if (!item) throw Error("No item");
-    const words = "Hub kept this as an idea when it was updated";
+    const words = "Hub kept this as an idea during an update";
     expect(answeredWords(p, item)).toBe(`${words}, so there's nothing left to decide.`);
     // Whoever reads the item sees the same, and that nobody works on it.
     const grant = { client: "c/lead", name: "Coordinator", projectId: u.id, write: true };
@@ -823,8 +828,10 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     });
     // No line in the feed or in what changed, and the project is as quiet as it was.
     expect(feedEvents(p)).toEqual(feedEvents({ ...u.was, id: uuid() }));
-    expect(historySince(p, 0, 100)).toEqual(historySince({ ...u.was, id: uuid() }, 0, 100));
-    expect(historySince(p, u.was.revision)).toEqual({ history: [], next: null });
+    expect(historySince(p, 0, allThere, 100)).toEqual(
+      historySince({ ...u.was, id: uuid() }, 0, allThere, 100),
+    );
+    expect(historySince(p, u.was.revision, allThere)).toEqual({ history: [], next: null });
     const wide = { projects: [p], now: now.getTime() } as Parameters<typeof needsYou>[0];
     const narrow = { ...wide, projects: [u.was] };
     expect(needsYou(wide).map((r) => r.title)).toEqual(needsYou(narrow).map((r) => r.title));
@@ -839,7 +846,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
   }
 });
 
-test("the update itself doesn't count as somebody touching a project", () => {
+test("the update itself doesn't count as someone touching a project", () => {
   const b = bench();
   b.act(later("A second voice"));
   const { p } = b.state;
@@ -887,7 +894,7 @@ test("only the owner says in which lane what Hub sorted is planned", async () =>
     expect(u.item(first)?.lane).toBe("Now");
     expect(refusal(() => u.act({ type: "accept", id: first }, "Coordinator"))).toEqual({
       reason: "forbidden",
-      why: "Hub kept this as an idea when it was updated, so only the owner accepts it.",
+      why: "Hub kept this as an idea during an update, so only the owner accepts it.",
     });
     u.act({ type: "accept", id: first });
     expect(u.item(first)).toMatchObject({ suggestion: "accepted", lane: "Later" });
@@ -993,6 +1000,29 @@ test("the demo sorts what an older one stored once, and leaves a new one alone",
     const written = (await reopened.demo.load()).find((one) => one.id === sample?.id) as Project;
     expect([...workspace(written).items.values()].at(-1)).toMatchObject({ title: "A clock" });
     expect(written.history.some((e) => e.actor === "Migration")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("the demo calls Doing In progress once, and what the owner calls it after that stays (B183)", async () => {
+  try {
+    const called = (lists: Preferences, name: string): Preferences => ({
+      ...lists,
+      stages: lists.stages.map((one) => (one.id === "Doing" ? { ...one, name } : one)),
+    });
+    const doing = (lists: Preferences) => lists.stages.find(({ id }) => id === "Doing")?.name;
+    const old = (name: string) => ({
+      ...{ version: 2, projects: [bench().state.p], discussions: [], sorted: true },
+      definitions: called(defaults(), name),
+    });
+    const first = await browser(old("Doing"));
+    expect(doing(first.demo.demoSettings())).toBe("In progress");
+    expect(first.read().definitions).toEqual(first.demo.demoSettings());
+    // The owner can call it Doing again, which stays when the page is opened again.
+    first.demo.demoSettings(called(first.demo.demoSettings(), "Doing"));
+    expect(doing((await browser(first.read())).demo.demoSettings())).toBe("Doing");
+    expect(doing((await browser(old("Building"))).demo.demoSettings())).toBe("Building");
   } finally {
     vi.unstubAllGlobals();
   }

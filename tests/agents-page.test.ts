@@ -350,7 +350,7 @@ test("an agent's reports are its last few, with what others did with its work", 
     "“Measured the noise, see PS-2”",
     "“Read how two other synths do it.”",
     "Started on it",
-    "Planner gave it to Builder",
+    "Planner assigned it to Builder",
   ]);
   expect(on(2)).toHaveLength(2);
   // What the owner answers belongs to it as well.
@@ -360,7 +360,7 @@ test("an agent's reports are its last few, with what others did with its work", 
   expect(on(1)).toEqual(["You answered: “Band-pass”"]);
 });
 
-test("one that isn't listed any more is known by its ID, with what it did last", () => {
+test("one that is no longer listed is known by its ID, with what it did last", () => {
   const hub = agentsHub(at);
   const { id } = row(see(hub), "Scout");
   const who = whoIs(id);
@@ -428,7 +428,7 @@ test("only what an agent closed without the owner's look is closed unchecked (B6
   expect(closedUnchecked(projectsOf(hub), now + 8 * 24 * 60 * minute)).toEqual([]);
 });
 
-/* What the owner did, and what isn't so any more */
+/* What the owner did, and what is no longer so */
 
 test("whoever writes on silent work, it stays silent on every page (H27)", () => {
   const says = (hub: AgentsHub, name = "Scout", item = hub.ids.inbox) => {
@@ -535,12 +535,12 @@ test("an agent's words and names never pass for Hub's or the owner's (B130, H27)
   expect(nextUp([you]).map((w) => w.agent)).toEqual(["You (agent)"]);
   const pay = you.agent?.next?.item;
   expect(pay && reportsOn(synth.p, pay, { name: "You" }).map(asRead)).toEqual([
-    "Planner gave it to You (agent)",
+    "Planner assigned it to You (agent)",
   ]);
   synth.takes(ids.noise, "You", -1);
   synth.give(ids.click, "Tester", 0, "You");
   const handed = reportsOn(synth.p, synth.item(ids.click), { name: "Tester" }).map(asRead);
-  expect(handed[0]).toBe("You (agent) gave it to Tester");
+  expect(handed[0]).toBe("You (agent) assigned it to Tester");
 });
 
 test("a card counts the agents that are at work in its project, as the page of agents does (B134)", () => {

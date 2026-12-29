@@ -79,18 +79,17 @@ export function nextIdea(
 }
 
 /** "3 untouched for a month", for the top of the column, which says already that these are ideas. */
-export const oldWords = (n: number) =>
-  `${n || "None"} untouched for a month${n ? "" : " any more"}`;
+export const oldWords = (n: number) => `${n || "None"} untouched for a month${n ? "" : " now"}`;
 /** The same for a row of the Inbox. */
 export const oldTitle = (n: number) => `${n} ${n === 1 ? "idea" : "ideas"} untouched for a month`;
 /** Above the answers to one of them. `left` is how many more the owner has asked to go through. */
 export const untouchedWords = (touched: string, now: number, left = 0) =>
-  `Nobody has touched this since ${dayOf(touched, { now })}. Keep it for later, and Hub brings it up again in a month.${
+  `Nobody has touched this since ${dayOf(touched, { now })}. If you keep it for later, Hub will bring it up again in a month.${
     left ? ` ${left} more after this one.` : ""
   }`;
 /** What is said once one was kept. */
 export const keptOn = (name: string) =>
-  `You kept ${name} for later. Hub brings it up again in a month.`;
+  `You kept ${name} for later. Hub will bring it up again in a month.`;
 /** Where these are, in a few words: "Synth and Radio", or "4 projects". */
 export function whereWords(ideas: readonly IdeaCard[]) {
   const titles = new Map(

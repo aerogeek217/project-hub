@@ -7,6 +7,7 @@ import type { Place, Thread } from "./discussionTools";
 import { brief } from "./index";
 import { standsOn } from "./issueTalk";
 import { formatKey, itemKeys, itemNumbers, prefixesOf } from "./keys";
+import { type Notes, wholeNotes } from "./notes";
 import { isPlan } from "./plans";
 import { type Request, requests } from "./requests";
 import { type RequirementView, requirementKey, requirements, withChange } from "./requirements";
@@ -21,12 +22,13 @@ import { workspace } from "./work";
  * on work, requirements and requests: `inspect`, `requests`, `requirements` with an ID and `feed`
  * ask for it too. Without it a grant reads titles, holds and discussions, and only of the last does
  * it hear when they were written: the time of the others would say when something changed that it
- * doesn't read. `documents` are what the owner keeps beside the work, which only `project` gives.
+ * doesn't read. A key that reads in the cloud has the texts of items and requirements, and not what
+ * waits for an answer or what is new (B105). `documents` are what the owner keeps beside the work, which only `project` gives.
  * No other list says what an agent may find, and which discussions it reads is for `readable` to
  * say, as for every other tool.
  */
-export const mayRead = ({ write, full }: Pick<Grant, "write" | "full">) => ({
-  texts: write,
+export const mayRead = ({ write, full, reads }: Pick<Grant, "write" | "full" | "reads">) => ({
+  texts: write || !!reads,
   documents: write && !!full,
 });
 type Reads = ReturnType<typeof mayRead>;
@@ -58,12 +60,20 @@ function said({ d }: Thread): Passage[] {
 
 type Dated = { item: Item; title: string; description: string; hold: string };
 /** Each item with when its texts were written, if the reader may know, and the notes on it. */
-function written(p: Project, reads: Reads, asked: ReadonlyMap<string, Request>) {
+function written(
+  p: Project,
+  reads: Reads,
+  asked: ReadonlyMap<string, Request>,
+  { notes: read }: { notes: Notes },
+) {
   const items = new Map<string, Dated>();
   const notes = new Map<string, Passage[]>();
-  for (const { work, at: when, revision } of p.history) {
+  // Every word of every note is looked at, so those that are cut are read for each search (B160).
+  const noteOf = wholeNotes(p, reads.texts ? p.history : [], read);
+  for (const entry of p.history) {
+    const { work, at: when, revision } = entry;
     if (!work || !("item" in work)) continue;
-    const { item, note, type } = work;
+    const { item, type } = work;
     const at = reads.texts ? when : "";
     const was = items.get(item.id);
     items.set(item.id, {
@@ -72,7 +82,8 @@ function written(p: Project, reads: Reads, asked: ReadonlyMap<string, Request>) 
       description: was && was.item.description === item.description ? was.description : at,
       hold: was && was.item.hold === item.hold ? was.hold : at,
     });
-    if (!reads.texts || !note) continue;
+    const note = reads.texts && noteOf(entry);
+    if (!note) continue;
     // What is asked of the owner, and their answer, are found as a question of its own.
     const on = type === "ask" ? work.raise : type === "answer" ? work.resolve?.[0] : undefined;
     if (on && asked.get(on.id)?.kind === "decide") continue;
@@ -168,19 +179,19 @@ function requirement(
 /**
  * Everything in a project that a grant may read, each thing with its texts, as a search looks
  * through them. What was written on an issue is with the issue it shows on now, as in `inspect`.
- * An answer that the owner took back isn't here, and nor is what it had made, until somebody brings
+ * An answer that the owner took back isn't here, and nor is what it had made, until someone brings
  * that back (B166). `talkFailed` says that Hub couldn't read some of the discussions, so none of
  * those is here.
  */
 export function findable(
-  db: DiscussionShelf,
+  db: DiscussionShelf & { notes: Notes },
   p: Project,
-  grant: Pick<Grant, "write" | "full"> & { name: string },
+  grant: Pick<Grant, "write" | "full" | "reads"> & { name: string },
   o: { place: Place; standing: (item: Item) => Standing | undefined },
 ): { things: Findable[]; talkFailed: boolean } {
   const reads = mayRead(grant);
   const asked = requests(p);
-  const { items, notes } = written(p, reads, asked);
+  const { items, notes } = written(p, reads, asked, db);
   const keys = itemKeys(p);
   const numbers = itemNumbers(p);
   const prefixes = prefixesOf(p);

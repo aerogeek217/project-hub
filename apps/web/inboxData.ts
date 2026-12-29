@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
-import {
-  type ContextResult,
-  contextResult,
-  type DroppedNote,
-} from "../../packages/contracts/context";
 import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import { harnessOn } from "../../packages/contracts/harness";
 import {
@@ -44,35 +39,8 @@ const same = <T>(had: T, now: T) => (JSON.stringify(had) === JSON.stringify(now)
  */
 export function useInbox() {
   const [pending, setPending] = useState<PendingRequest[]>([]);
-  const [drops, setDrops] = useState<DroppedNote[]>([]);
   const [error, setError] = useState(false);
   const available = !!window.portfolio?.inbox;
-  const folder = !!window.portfolio?.context;
-  /** Notes dropped in the context folder's handoffs folders (ADR 0037, B43). */
-  async function note(
-    request: { type: "status" } | { type: "accept" | "dismiss" | "back"; id: string },
-  ): Promise<ContextResult | undefined> {
-    try {
-      const result = contextResult.parse(await window.portfolio?.context?.(request));
-      setDrops((had) => same(had, result.state.drops));
-      return result;
-    } catch {
-      return undefined;
-    }
-  }
-  const noting = useRef(note);
-  noting.current = note;
-  useEffect(() => {
-    if (!folder) return;
-    void noting.current({ type: "status" });
-    const ask = () => void noting.current({ type: "status" });
-    const timer = setInterval(ask, pollMs * 4);
-    const off = onReturn(ask);
-    return () => {
-      clearInterval(timer);
-      off();
-    };
-  }, [folder]);
   async function send(request: InboxRequest): Promise<InboxResult | undefined> {
     try {
       const result = inboxResult.parse(await window.portfolio?.inbox?.(request));
@@ -98,7 +66,7 @@ export function useInbox() {
       off();
     };
   }, [available]);
-  return { pending, drops, error, send, note, available };
+  return { pending, error, send, available };
 }
 
 export function useOwnerRows(projects: Project[] | undefined) {
@@ -153,7 +121,7 @@ export function useDiscussionsWaiting(
 }
 /**
  * Whom an open question on an issue is for can change with who has that issue, and nobody writes a
- * message then (B150). So what waits is read again when that is somebody else.
+ * message then (B150). So what waits is read again when that is someone else.
  */
 export function useAskedOf(rows: readonly Topic[], look: () => void) {
   const now = JSON.stringify(
@@ -190,10 +158,9 @@ function useOwners(
 }
 /**
  * What needs the owner and what is moving, computed once for the menu, the Inbox, Issues and every
- * project page, so they count the same (B58). Needs use the one rule: held requests and dropped
- * notes where the desktop has them, harness sessions where a source is on, then the catalog's
- * reviews, ideas, handoffs and revisits. They change only with those inputs. What is moving goes
- * with the clock.
+ * project page, so they count the same (B58). Needs use the one rule: held requests where the
+ * desktop has them, harness sessions where a source is on, then the catalog's reviews, ideas,
+ * handoffs and revisits. They change only with those inputs. What is moving goes with the clock.
  */
 export function useNowData({
   projects,
@@ -251,9 +218,7 @@ export function useNowData({
         owner,
         triage,
         owners,
-        // Dropped notes come from the context folder, which works without the approvals bridge.
         ...(inbox.available ? { pending: inbox.pending } : {}),
-        drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
         discussions,
         rules,
@@ -262,7 +227,7 @@ export function useNowData({
         now: goesBy.now,
       }),
     [
-      ...[list, owner, triage, owners, inbox.available, inbox.pending, inbox.drops],
+      ...[list, owner, triage, owners, inbox.available, inbox.pending],
       ...[sessions, discussions, rules, goesBy, there],
     ],
   );

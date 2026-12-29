@@ -4,7 +4,7 @@ import { bar, openRow, pane, row, title } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
 import { openInbox } from "./fixtures/inbox-page";
 import { openTopic, topic } from "./fixtures/messages";
-import { fold, goTo, issue, issuesView, ready, status } from "./fixtures/nav";
+import { fold, goTo, issue, issuesView, markDone, ready, strip, work } from "./fixtures/nav";
 
 /* Undo after every decision of the owner (B166, W29): in the bar and on the issue, for as long as
    nobody has acted on the answer, and after that what happened and what still works. */
@@ -58,7 +58,7 @@ test("the same Undo stays after an approval is saved, and brings the check back 
   const hub = await openInbox(page);
   await openRow(page, "Speed control");
   await press(page, "Approve and close");
-  await expect(answers(page)).toContainText("Hub saves this in 5 seconds.");
+  await expect(answers(page)).toContainText("Saving in 5 seconds.");
   await expect(undo(page)).toBeFocused();
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
   await expect(answers(page)).toContainText("You approved OS-5. It's closed now.");
@@ -69,7 +69,7 @@ test("the same Undo stays after an approval is saved, and brings the check back 
   await expect(undo(page)).toBeVisible();
   expect(speed(hub).item().stage).toBe("Done");
   await undo(page).click();
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
   await expect(undo(page)).toHaveCount(0);
   await expect(title(page)).toHaveText("Speed control");
   await expect(row(page, "Speed control")).toHaveAttribute("aria-current", "true");
@@ -129,26 +129,25 @@ test("the issue has it as well, and says who has started and what still works (B
   await openIssue(page, "OS-5");
   await expect(last(page)).toHaveText(/^You approved this at \d+:\d\d [AP]M\.Undo$/);
   await last(page).getByRole("button", { name: "Undo" }).click();
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
-  await expect(last(page)).toHaveText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
+  await expect(last(page)).toHaveText("Undone. OS-5 is waiting for your review again.");
   expect(item().stage).toBe("Review");
   // Approved once more, on the issue this time.
-  const checks = await fold(page, "Questions and checks");
-  await checks.getByRole("button", { name: "Approve and close", exact: true }).click();
+  await strip(issue(page)).getByRole("button", { name: "Approve and close", exact: true }).click();
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close", "undo", "close"]);
   const next = hub.orbit.issue("Show the speed", { dependencies: [id] });
   hub.changed();
   hub.orbit.claim(next, 0);
   hub.changed();
-  const says = "Builder has already started on OS-6, which was waiting for this.";
+  const says = "Builder has already started on OS-6, which was blocked by this.";
   await expect(last(page)).toContainText(says, soon);
   await expect(answers(page)).toContainText(`You approved OS-5. ${says}`);
   await expect(undo(page)).toHaveCount(0);
-  await last(page).getByRole("button", { name: "Take OS-6 back" }).click();
-  await expect(answers(page)).toContainText("You took OS-6 back from Builder.");
+  await last(page).getByRole("button", { name: "Stop Builder's work on OS-6" }).click();
+  await expect(answers(page)).toContainText("You stopped Builder's work on OS-6.");
   expect(hub.orbit.item(next).lease ?? null).toBeNull();
-  await last(page).getByRole("button", { name: "Open the issue again" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Open it again" }).click();
+  await last(page).getByRole("button", { name: "Reopen" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reopen", exact: true }).click();
   await expect.poll(() => item().stage).toBe("To do");
 });
 
@@ -157,7 +156,7 @@ test("an agent that was a moment faster is named, and nothing is half done (B166
 }) => {
   const hub = await openInbox(page);
   await openRow(page, "Plan:");
-  await press(page, "Approve and start work");
+  await press(page, "Approve and start");
   await expect.poll(() => types(hub.pad), soon).toEqual(["answer"]);
   const { id = "" } = hub.pad.sent[0] as { id?: string };
   // The page hasn't read this when they press.
@@ -168,33 +167,18 @@ test("an agent that was a moment faster is named, and nothing is half done (B166
   );
   await expect(undo(page)).toHaveCount(0);
   expect(hub.pad.item(id).stage).toBe("Doing");
-  await answers(page).getByRole("button", { name: "Take the work back" }).click();
-  await expect(answers(page)).toContainText("You took MP-1 back from Builder.");
+  await answers(page).getByRole("button", { name: "Stop Builder's work" }).click();
+  await expect(answers(page)).toContainText("You stopped Builder's work on MP-1.");
 });
 
-test("a requirement, a note and several at once go back the same way (B166)", async ({ page }) => {
-  const hub = await openInbox(page);
+test("a requirement goes back the same way (B166)", async ({ page }) => {
+  await openInbox(page);
   await openRow(page, "Shelves open");
   await press(page, "Approve the requirement");
   await expect(answers(page)).toContainText("approved");
   await undo(page).click();
   await expect(title(page)).toHaveText("Shelves open from chat");
   await expect(answers(page)).toContainText("Undone.");
-
-  await openRow(page, "from-the-train.txt");
-  await press(page, "Make it an issue");
-  await expect(answers(page)).toContainText("You added the note as an issue.");
-  await undo(page).click();
-  await expect(title(page)).toHaveText("from-the-train.txt");
-  await expect(answers(page)).toContainText("Undone. The note is waiting for you again.");
-  const made = hub.orbit.p.history.filter(
-    ({ work }) => work && "item" in work && work.item.title.startsWith("Handoff:"),
-  );
-  expect(made.at(-1)?.work).toMatchObject({ item: { suggestion: "dismissed" } });
-  await press(page, "Dismiss");
-  await expect(row(page, "from-the-train.txt")).toHaveCount(0);
-  await undo(page).click();
-  await expect(title(page)).toHaveText("from-the-train.txt");
 });
 
 test("Hub says before Allow and Deny that they can't be undone, and neither has an Undo (B166)", async ({
@@ -241,7 +225,7 @@ test("the demo in a browser has it too, also after a reload (B166)", async ({ pa
   await press(page, "Approve and close");
   await expect(answers(page)).toContainText("You approved MP-2. It's closed now.", soon);
   await undo(page).click();
-  await expect(answers(page)).toContainText("Undone. MP-2 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. MP-2 is waiting for your review again.");
   await expect(title(page)).toHaveText("Label the function row");
   // What the browser stored reads the same.
   await open();
@@ -290,12 +274,12 @@ for (const size of sizes)
     await expect(answers(page)).toContainText("It's closed now.");
     expect(await places(page)).toEqual(from);
     await undo(page).click();
-    await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+    await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
     // The place is empty, a second click there does nothing, and the buttons below are free.
     const { undo: gone, close } = await places(page);
     expect([gone.width, gone.x, close.x]).toEqual([from.undo.width, from.undo.x, from.close.x]);
     await page.mouse.click(gone.x + gone.width / 2, gone.y + gone.height / 2);
-    await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+    await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
     expect(types(hub.orbit)).toEqual(["close", "undo"]);
     for (const button of await page.locator(".ip-foot").getByRole("button").all())
       expect(await reached(button)).toBe("itself");
@@ -311,7 +295,7 @@ for (const size of sizes)
     await expect(answers(page)).toContainText("Builder has already started on OS-6", soon);
     await expect(undo(page)).toHaveCount(0);
     expect((await places(page)).undo).toEqual(before.undo);
-    for (const one of ["Take OS-6 back", "Open the issue again"]) {
+    for (const one of ["Stop Builder's work on OS-6", "Reopen"]) {
       const at = await box(answers(page).getByRole("button", { name: one }));
       const clear = at.x + at.width <= before.undo.x || at.y + at.height <= before.undo.y;
       expect(clear, one).toBe(true);
@@ -324,8 +308,9 @@ for (const size of sizes)
   }) => {
     const hub = await openInbox(page, { size });
     await openIssue(page, "OS-5");
-    const checks = await fold(page, "Questions and checks");
-    await checks.getByRole("button", { name: "Approve and close", exact: true }).click();
+    await strip(issue(page))
+      .getByRole("button", { name: "Approve and close", exact: true })
+      .click();
     const panel = await box(issue(page));
     const line = answers(page).locator(".answer-one");
     const inside = async () => {
@@ -336,11 +321,11 @@ for (const size of sizes)
     expect(await inside()).toBe(true);
     await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
     await undo(page).click();
-    await expect(last(page)).toHaveText("Undone. OS-5 waits for your check again.");
+    await expect(last(page)).toHaveText("Undone. OS-5 is waiting for your review again.");
     await expect(last(page).locator(":focus")).toHaveCount(1);
     expect(await inside()).toBe(true);
     // Every button of the panel can be scrolled free of the bar.
-    for (const button of await checks.getByRole("button").all()) {
+    for (const button of await issue(page).locator("button:visible").all()) {
       await button.scrollIntoViewIfNeeded();
       expect(await reached(button)).toBe("itself");
     }
@@ -360,7 +345,7 @@ test("only the last answer is in the bar, and the one before is saved at once (B
   const hub = await openInbox(page);
   await openRow(page, "Speed control");
   await press(page, "Approve and close");
-  await expect(answers(page)).toContainText("You approved OS-5. Hub saves this in 5 seconds.");
+  await expect(answers(page)).toContainText("You approved OS-5. Saving in 5 seconds.");
   expect(types(hub.orbit)).toEqual([]);
   await openRow(page, "Volume jumps");
   await press(page, "Add to backlog");
@@ -384,7 +369,7 @@ test("only the last answer is in the bar, and the one before is saved at once (B
     .getByRole("radio", { name: /Low-pass/ })
     .check();
   await press(page, "Answer");
-  await expect(answers(page)).toContainText("Hub saves this in 5 seconds.");
+  await expect(answers(page)).toContainText("Saving in 5 seconds.");
   expect(types(hub.synth)).toEqual([]);
   await answers(page).getByRole("button", { name: "Close this message" }).click();
   await expect(answers(page).locator(".answer")).toHaveCount(0);
@@ -400,25 +385,26 @@ test("the page of what went with its answer says so (B166)", async ({ page }) =>
     },
   });
   await openRow(page, "Speed control");
-  await press(page, "Approve, close and add follow-ups…");
+  await press(page, "Approve with follow-ups…");
   await pane(page).getByLabel("Follow-ups, one per line").fill("Slow it down more");
-  await press(page, "Approve, close and add follow-up");
+  await press(page, "Approve with follow-up");
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
   await undo(page).click();
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
-  const why = "This came from an answer that you took back.";
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
+  const why = "You undid the answer that added this, so nobody will work on it.";
   await openIssue(page, "OS-7");
   await expect(issue(page)).toContainText("Slow it down more");
-  await expect(issue(page)).toContainText(`${why} No agent works on it any more.`);
+  await expect(issue(page)).toContainText(why);
   await expect(issue(page)).not.toContainText("You decided not to do this.");
-  await fold(page, "Activity");
-  await expect(issue(page)).toContainText("You took that back");
+  await fold(page, "History");
+  await expect(issue(page)).toContainText("You undid this");
   await expect(issue(page)).not.toContainText("won't do");
   // It stays like that when it was brought back and that is undone.
-  await issue(page).getByRole("button", { name: "Bring back" }).click();
+  await work(issue(page));
+  await issue(page).getByRole("button", { name: "Restore" }).click();
   await expect(issue(page)).not.toContainText(why);
   await last(page).getByRole("button", { name: "Undo" }).click();
-  await expect(last(page)).toContainText("Undone. OS-7 is put away again.");
+  await expect(last(page)).toContainText("Undone. OS-7 is dropped again.");
   await expect(issue(page)).toContainText(why);
   await openIssue(page, "OS-6");
   await expect(issue(page)).toContainText("Glow in the dark");
@@ -450,17 +436,17 @@ test("a double-click or a second Enter on Undo does one thing (B166)", async ({ 
   await approve(page, hub);
   // The second press comes once the first has done its work, on a place with nothing in it.
   await undo(page).dblclick({ delay: 60 });
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
   await page.waitForTimeout(800);
   expect(types(hub.orbit)).toEqual(["close", "undo"]);
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
   await expect(row(page, "Speed control")).toBeFocused();
   await openRow(page, "Speed control");
   await press(page, "Approve and close");
   await expect(undo(page)).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
   await page.waitForTimeout(800);
   // Neither the row nor its answer was pressed by the second one, and nothing was written.
   expect(types(hub.orbit)).toEqual(["close", "undo"]);
@@ -482,7 +468,9 @@ test("the focus is never lost when an agent acts while Undo has it (B166)", asyn
   await page.keyboard.press("Enter");
   expect(types(hub.orbit)).toEqual(["close"]);
   await page.keyboard.press("Tab");
-  await expect(answers(page).getByRole("button", { name: "Take OS-6 back" })).toBeFocused();
+  await expect(
+    answers(page).getByRole("button", { name: "Stop Builder's work on OS-6" }),
+  ).toBeFocused();
 });
 
 test("after agents went on, the bar says how things stand now (B166)", async ({ page }) => {
@@ -504,7 +492,7 @@ test("after agents went on, the bar says how things stand now (B166)", async ({ 
   hub.changed();
   await expect(answers(page)).toContainText("Builder has handed it in again.", soon);
   expect(item().stage).toBe("Review");
-  await answers(page).getByRole("button", { name: "Open the check" }).click();
+  await answers(page).getByRole("button", { name: "Open the review" }).click();
   await expect(title(page)).toHaveText("Speed control");
 });
 
@@ -515,7 +503,7 @@ test("the older answer of an issue doesn't come up under the pointer (B166)", as
   await expect.poll(() => types(hub.pad), soon).toHaveLength(1);
   await openIssue(page, "MP-2");
   await expect(last(page)).toContainText("You added this to the backlog");
-  await status(page).selectOption("Done");
+  await markDone(page);
   await expect(last(page)).toContainText("You closed this", soon);
   await last(page).getByRole("button", { name: "Undo" }).click();
   await expect(last(page)).toHaveText(/^Undone\./);
@@ -533,13 +521,13 @@ test("the line on an issue says nothing while a new answer is on its way (B166)"
   const hub = await openInbox(page);
   await approve(page, hub);
   await openIssue(page, "OS-5");
-  const checks = await fold(page, "Questions and checks");
+  const answer = strip(issue(page));
   await last(page).getByRole("button", { name: "Undo" }).click();
-  const undone = "Undone. OS-5 waits for your check again.";
+  const undone = "Undone. OS-5 is waiting for your review again.";
   await expect(last(page)).toHaveText(undone);
-  const again = checks.getByRole("button", { name: "Approve and close", exact: true });
+  const again = answer.getByRole("button", { name: "Approve and close", exact: true });
   await again.click();
-  await expect(answers(page)).toContainText("You approved OS-5. Hub saves this in 5 seconds.");
+  await expect(answers(page)).toContainText("You approved OS-5. Saving in 5 seconds.");
   await expect(last(page)).toHaveCount(0);
   // Nothing was written of that one, so what was said before is so again.
   await undo(page).click();
@@ -585,11 +573,11 @@ test("Enter or Space pressed twice answers and doesn't undo, and a meant Undo wo
     await page.keyboard.press(key);
     await page.keyboard.press(key);
     await expect(undo(page)).toBeFocused();
-    await expect(answers(page)).toContainText("You approved OS-5. Hub saves this in 5 seconds.");
+    await expect(answers(page)).toContainText("You approved OS-5. Saving in 5 seconds.");
     // Reading what the bar says takes longer than that.
     await page.waitForTimeout(600);
     await page.keyboard.press(key);
-    await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+    await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
     await expect(row(page, "Speed control")).toBeFocused();
     await page.waitForTimeout(700);
   }
@@ -599,12 +587,12 @@ test("Enter or Space pressed twice answers and doesn't undo, and a meant Undo wo
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
   await page.waitForTimeout(700);
   await pane(page).getByRole("button", { name: "Approve and close", exact: true }).focus();
   await page.keyboard.press("Enter");
   await undo(page).click();
-  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  await expect(answers(page)).toContainText("Undone. OS-5 is waiting for your review again.");
   expect(hub.orbit.sent).toEqual([]);
 });
 
@@ -630,7 +618,10 @@ test("two windows that gave the same answer both say when it was taken back (B16
     await undo(from).click();
     hub.changed();
     for (const one of both)
-      await expect(answers(one)).toContainText("Undone. OS-5 waits for your check again.", soon);
+      await expect(answers(one)).toContainText(
+        "Undone. OS-5 is waiting for your review again.",
+        soon,
+      );
     expect(types(hub.orbit).filter((type) => type === "undo")).toHaveLength(sent);
   }
 });

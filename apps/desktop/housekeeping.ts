@@ -114,27 +114,27 @@ export async function controlAI(
     if (
       s.enabled &&
       !(await p.confirm(
-        "Let Hub use AI models that cost money?",
+        "Let Hub use paid AI models?",
         [
-          `Hub still asks you before each request${s.titles ? ", except for a title" : ""}. It sends at most ${s.attempts} a day, and stops when it estimates that they cost ${s.dailyCents} US cents.`,
+          `You still confirm each request${s.titles ? ", except for titles" : ""}. Hub sends at most ${s.attempts} a day, and stops before their estimated cost goes over ${s.dailyCents} US cents.`,
           ...(s.titles
             ? [
-                "When you press “Suggest a title”, Hub sends what you typed there to the provider at once, with the title of the issue it's about. It sends nothing until you press it.",
+                "When you press “Suggest a title”, Hub sends your text and the title of the issue it's about to the provider right away. Nothing is sent before that.",
               ]
             : []),
-          `It may suggest ${
+          `Hub can suggest ${
             new Intl.ListFormat("en-GB").format([
               ...(s.categories ? ["categories"] : []),
               ...(s.tags ? ["tags"] : []),
               ...(s.covers ? ["covers"] : []),
               ...(s.titles ? ["titles"] : []),
-              ...(s.details ? ["what a project's details could say"] : []),
+              ...(s.details ? ["project details"] : []),
             ]) || "nothing yet"
           }.`,
           [
-            "Check these prices with each provider. They are in US dollars for a million tokens.",
+            "Check these prices with each provider. They're in US dollars per million tokens.",
             ...(["OpenAI", "Claude"] as const).map(
-              (k) => `${k}, ${s[k].model}: ${s[k].input} sent, ${s[k].output} received`,
+              (k) => `${k}, ${s[k].model}: ${s[k].input} for input, ${s[k].output} for output`,
             ),
           ].join("\n"),
         ].join("\n\n"),
@@ -152,7 +152,7 @@ export async function controlAI(
     if (
       !(await p.confirm(
         `Remove your ${provider} key from Hub?`,
-        "The key still works until you delete it with the provider too.",
+        "The key itself still works until you delete it with the provider.",
         "Remove key",
       ))
     )
@@ -166,7 +166,7 @@ export async function controlAI(
     if (
       !(await p.confirm(
         `Save your ${provider} key in Hub?`,
-        "Hub takes the key you copied, encrypts it for your user account on this computer and clears the clipboard. A key saved before is replaced. The clipboard's history or sync may keep a copy.",
+        "Hub encrypts the key you copied for your user account on this computer and clears the clipboard. If you already saved one, this replaces it. Clipboard history or sync may still have a copy.",
         "Save key",
       ))
     )
@@ -190,7 +190,7 @@ export async function controlAI(
   if (
     !(await p.confirm(
       `Ask ${provider} whether your key can use this model?`,
-      `${url}\n\nHub sends nothing about your projects and has nothing written. ${existsSync(file) ? "It uses your saved key." : "It takes the key you copied and clears the clipboard."}`,
+      `${url}\n\nHub sends nothing about your projects and doesn't run the model. ${existsSync(file) ? "It uses your saved key." : "It uses the key you copied and clears the clipboard."}`,
       "Ask",
     ))
   )
@@ -265,7 +265,7 @@ export async function askTitle(
   return paid(provider, options, p, request, {
     feature: "titles",
     data,
-    wants: `The text ${of === "bug" ? "reports something that goes wrong" : "describes an idea"}${about ? `, found while checking the issue named in "issue"` : ""}. Write a title for it that tells it apart in a long list. Say ${of === "bug" ? "what goes wrong and where" : "what it would do"}, in plain words and in the language of the text. Add nothing that the text doesn't say. At most 70 characters, with no full stop at the end. Return {"title":"..."}.`,
+    wants: `The text ${of === "bug" ? "reports something that goes wrong" : "describes an idea"}${about ? `, found while reviewing the issue named in "issue"` : ""}. Write a title for it that tells it apart in a long list. Say ${of === "bug" ? "what goes wrong and where" : "what it would do"}, in plain words and in the language of the text. Add nothing that the text doesn't say. At most 70 characters, with no full stop at the end. Return {"title":"..."}.`,
     read: (json) => {
       const { title } = z.object({ title: z.string().max(4096) }).parse(json);
       return { kind: "title", title: suggestedTitle.parse(tidyTitle(title)) };
@@ -309,6 +309,27 @@ export async function askDetails(
 
 /** The most Hub sends in a request that the owner looks at first. */
 const shownBytes = 4096;
+/**
+ * The most tokens of one request, which is what Hub sets aside for it. What a model thinks before
+ * it answers counts as output, so there is room for more than the short answers Hub asks for.
+ */
+const most = { input: 8192, output: 4096 };
+/** How long Hub waits for an answer. One of the most tokens can take most of a minute. */
+const patience = 60000;
+/**
+ * Whether this model can be told to think little (B200). Hub's questions are small, and thinking
+ * costs time and money. Providers refuse the setting for a model that doesn't have it, so one that
+ * Hub can't tell by its name is asked without it.
+ */
+export function thinksLittle(provider: Provider, model: string) {
+  if (provider === "OpenAI")
+    return /^gpt-([5-9]|[1-9]\d)(?!\d)/.test(model) && !/-(pro|chat)\b/.test(model);
+  // A longer number after the version is a date.
+  const [, family, major, minor = 0] =
+    /^claude-([a-z]+)-(\d+)(?:-(\d\d?))?(?!\d)/.exec(model) ?? [];
+  const version = Number(major) * 100 + Number(minor);
+  return version >= 406 || (family === "opus" && version === 405);
+}
 interface Question {
   feature: "categories" | "tags" | "covers" | "titles" | "details";
   data: unknown;
@@ -339,7 +360,7 @@ async function paid(
   const file = ledger(options.profile);
   const before = today(options.profile);
   const cost = (input: number, output: number) => Math.ceil(input * inRate + output * outRate);
-  const maximum = cost(8192, 768);
+  const maximum = cost(most.input, most.output);
   if (before.count >= config.attempts || before.micros + maximum > config.dailyCents * 10000)
     return quota;
   const saved = existsSync(keyPath(options.profile, provider));
@@ -350,10 +371,10 @@ async function paid(
       `Send this to ${provider}?`,
       [
         url,
-        `This is paid request ${before.count + 1} of ${config.attempts} today, counted from midnight UTC. ${model} may answer with up to 768 tokens, which costs up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge something else.`,
+        `This is paid request ${before.count + 1} of ${config.attempts} today, counting from midnight UTC. ${model} can use up to ${most.output.toLocaleString("en")} tokens to think and answer, so this can cost up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge a different amount.`,
         saved
           ? "Hub uses your saved key."
-          : "Hub takes the key you copied and clears the clipboard, whose history may keep a copy.",
+          : "Hub uses the key you copied and clears the clipboard, but clipboard history may still have a copy.",
         "This is everything Hub sends:",
         instructions,
         input,
@@ -380,23 +401,32 @@ async function paid(
     unconfirmed: current.unconfirmed + 1,
   };
   saveSetting(file, held);
+  const little = thinksLittle(provider, model);
   const response = await request(url, {
     method: "POST",
     credentials: "omit",
     redirect: "error",
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(patience),
     headers: {
       "Content-Type": "application/json",
       ...headers(provider, key),
     },
     body: JSON.stringify(
       ai
-        ? { model, store: false, instructions, input, max_output_tokens: 768 }
+        ? {
+            model,
+            store: false,
+            instructions,
+            input,
+            max_output_tokens: most.output,
+            ...(little ? { reasoning: { effort: "low" } } : {}),
+          }
         : {
             model,
             system: instructions,
             messages: [{ role: "user", content: input }],
-            max_tokens: 768,
+            max_tokens: most.output,
+            ...(little ? { output_config: { effort: "low" } } : {}),
           },
     ),
   });
@@ -423,6 +453,11 @@ async function paid(
       unconfirmed: latest.unconfirmed - 1,
     });
   }
+  // It ran out of tokens, maybe before it wrote a word. Half an answer isn't one.
+  const cut = ai
+    ? result.incomplete_details?.reason === "max_output_tokens"
+    : result.stop_reason === "max_tokens";
+  if (cut) return { kind: "error", reason: "cut" };
   const parts = ai
     ? result.output.flatMap((v: { content?: unknown[] }) => v.content ?? [])
     : result.content;

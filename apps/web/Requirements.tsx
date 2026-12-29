@@ -225,7 +225,7 @@ function useGoTo(box: RefObject<HTMLElement | null>, attribute: string) {
   return goTo;
 }
 
-/** "12 of 30 met, 1 waiting for you, 2 not checked yet, 5 being worked on". */
+/** "12 of 30 met, 1 waiting for you, 2 not reviewed yet, 5 in progress". */
 export function MapCounts({ counts }: { counts: RequirementCounts }) {
   const { verified, total, waiting, unchecked, inWork } = counts;
   const parts = [
@@ -235,8 +235,8 @@ export function MapCounts({ counts }: { counts: RequirementCounts }) {
         {waiting} waiting for you
       </span>
     ),
-    unchecked > 0 && `${unchecked} not checked yet`,
-    inWork > 0 && `${inWork} being worked on`,
+    unchecked > 0 && `${unchecked} not reviewed yet`,
+    inWork > 0 && `${inWork} in progress`,
   ];
   return (
     <small>
@@ -489,7 +489,7 @@ export function RequirementPanel({
         heading.current?.focus();
       })}
     >
-      I've checked it
+      Mark as met…
     </button>
   );
   const button = (label: string, press: () => void, more: object = {}) => (
@@ -512,7 +512,7 @@ export function RequirementPanel({
     edit: () => button("Edit", edit, { "data-nav": spot.edit(id) }),
     defer: () => button("Keep for later", () => state("deferred")),
     drop: () => button("Drop", () => (proposed ? settle("drop") : state("dropped"))),
-    restore: () => button("Bring back", () => state("accepted")),
+    restore: () => button("Restore", () => state("accepted")),
   };
   // In the words of the Inbox (B139). A change to one is read there.
   const whole = request ? s.check : undefined;
@@ -598,9 +598,9 @@ export function RequirementPanel({
                 type="button"
                 className="primary"
                 data-nav={`request:${request}`}
-                onClick={() => answers.open(project.id, { request, label: "Check it" })}
+                onClick={() => answers.open(project.id, { request, label: "Review" })}
               >
-                Check it
+                Review
               </button>
             </div>
           ) : (
@@ -721,7 +721,7 @@ export function Asked({
     <>
       {record.statement && (
         <div className="req-part">
-          <h4>What it has to do</h4>
+          <h4>Description</h4>
           <PlainText text={record.statement} />
         </div>
       )}
@@ -791,7 +791,7 @@ function LinkWork({
         value={query}
         maxLength={160}
         autoComplete="off"
-        placeholder="Its number or title, or a new one"
+        placeholder="Number, title or a new issue"
         onChange={(e) => {
           setQuery(e.target.value);
           say("");
@@ -840,7 +840,7 @@ function LinkWork({
               })}
             >
               <span>
-                Add “<bdi>{text}</bdi>” as a new issue
+                Create “<bdi>{text}</bdi>”
               </span>
             </button>
           </li>
@@ -878,7 +878,7 @@ export function Differences({ list, sides }: { list: Difference[]; sides: [strin
             )}
             <div>
               <small>{sides[1]}</small>
-              {one.next === undefined ? <p>Taken out</p> : <Whole text={one.next} />}
+              {one.next === undefined ? <p>Removed</p> : <Whole text={one.next} />}
             </div>
           </div>
         </div>
@@ -897,7 +897,7 @@ function OnlyWording({ on, set }: { on: boolean; set: (on: boolean) => void }) {
         onKeyDown={onlySpace}
         onChange={(e) => set(e.target.checked)}
       />
-      Only the wording changed, so my check still counts
+      Only the wording changed, so my review still counts
     </label>
   );
 }
@@ -1162,7 +1162,7 @@ export function RequirementForm({
         <div className="req-moved">
           <p role="alert">
             {nameOf(project, entry.id)} changed while you had this open.
-            {typed && " What you typed is kept."} It reads like this now.
+            {typed && " What you typed is still here."} The latest version is below.
           </p>
           <EntryText text={[entry.title, entry.description].filter(Boolean).join("\n\n")} />
           <Also project={project} rows={alsoReported(project, [entry.id])} />
@@ -1177,7 +1177,7 @@ export function RequirementForm({
               setToFocus("title");
             }}
           >
-            {typed ? "Continue with what I typed" : "Continue with the new text"}
+            {typed ? "Keep my version" : "Use latest version"}
           </button>
         </div>
       )}
@@ -1185,7 +1185,7 @@ export function RequirementForm({
         <div className="req-moved">
           <p role="alert">
             {went ?? `${key} changed while you had it open.`}
-            {typed && " What you typed is kept."}
+            {typed && " What you typed is still here."}
             {took && ` ${took}`}
           </p>
           {moved.length > 0 && <Differences list={moved} sides={["Before", "Now"]} />}
@@ -1203,7 +1203,11 @@ export function RequirementForm({
               setToFocus("title");
             }}
           >
-            {moved.length > 0 ? "Continue with the new text" : "Continue editing"}
+            {moved.length === 0
+              ? "Continue editing"
+              : typed
+                ? "Keep my version"
+                : "Use latest version"}
           </button>
         </div>
       )}
@@ -1221,7 +1225,7 @@ export function RequirementForm({
         </label>
         {problemOn("title")}
         <label>
-          What it has to do
+          Description
           <textarea
             rows={4}
             value={draft.statement}
@@ -1242,12 +1246,12 @@ export function RequirementForm({
             if (out)
               return (
                 <p className="req-out" key={c.id}>
-                  {name} taken out.
+                  {name} removed.
                   <button
                     type="button"
                     className="text-link"
                     data-field={`undo:${c.id}`}
-                    aria-label={`Undo: ${name} taken out`}
+                    aria-label={`Undo: ${name} removed`}
                     onKeyDown={(e) => {
                       // The key that took it out may still be down.
                       if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
@@ -1278,7 +1282,7 @@ export function RequirementForm({
                   <button
                     type="button"
                     className="text-link"
-                    aria-label={`Take out ${name.toLowerCase()}`}
+                    aria-label={`Remove ${name.toLowerCase()}`}
                     onClick={() => {
                       if (c.text.trim() || c.n) {
                         setCriterion({ ...c, out: true });
@@ -1290,7 +1294,7 @@ export function RequirementForm({
                       setToFocus((criteria[place + 1] ?? criteria[place - 1])?.id ?? "add");
                     }}
                   >
-                    Take out
+                    Remove
                   </button>
                 )}
               </div>
@@ -1350,7 +1354,7 @@ export function RequirementForm({
         <details open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
           <summary>More</summary>
           <label>
-            Your own ID for it
+            External ID
             <input
               value={draft.ref}
               data-field="ref"
@@ -1413,7 +1417,7 @@ export function NotesLine({ notes, open }: { notes: DocumentEntry[]; open: () =>
       {one ? "note in Docs is marked as a requirement" : "notes in Docs are marked as requirements"}
       .{" "}
       <button type="button" className="text-link" data-nav={spot.notes} onClick={open}>
-        {one ? "Make a requirement of it" : "Make requirements of them"}
+        {one ? "Create requirement" : "Create requirements"}
       </button>
     </p>
   );

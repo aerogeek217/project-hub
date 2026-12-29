@@ -8,7 +8,6 @@ import {
 } from "../packages/contracts/work";
 import { closedUnchecked, reportsOn } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
-import { contextPages } from "../packages/core/context";
 import { fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
 import { partsOf } from "../packages/core/issuePanel";
@@ -18,7 +17,7 @@ import { agentMark, chipState, inWork, stageText } from "../packages/core/projec
 import { requirementRows } from "../packages/core/requirementPage";
 import { facts, isTop, rollupOf, rollupWords, shownUnder, tasksOf } from "../packages/core/rollup";
 import { paletteSearch } from "../packages/core/shell";
-import { agentTasks, isAgentTask } from "../packages/core/tiers";
+import { agentTasks, forgetProject, isAgentTask, perProject } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
 import { crewRow, titles as worksOf } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
@@ -315,11 +314,11 @@ test("an agent task in Review says In review, never amber (B59)", () => {
   // A blocked task says so, and a task in work or done says what any work says.
   const waits = { ...check, dependencies: [ids.knobs] };
   expect(stageText(waits, f.items, undefined, true)).toBe("Blocked");
-  expect(stageText(b.item(ids.measure), f.items, undefined, true)).toBe("Being worked on");
+  expect(stageText(b.item(ids.measure), f.items, undefined, true)).toBe("In progress");
   expect(stageText(b.item(ids.sketch), f.items, undefined, true)).toBe("Done");
 });
 
-test("an agent task in an agent's review stays hidden until Show agents' own issues is on (B58, B59)", () => {
+test("an agent task in an agent's review stays hidden until Show agent subtasks is on (B58, B59)", () => {
   const { b, ids } = synth();
   // Builder hands its task in Review to Coordinator, another agent, to review.
   b.edit(ids.check, { reviewer: agent("Coordinator") }, { ...builder, min: -1 });
@@ -361,9 +360,9 @@ test("an agent task in an agent's review never reads as a lapsed claim (B58, B59
   // Before and long after the task's lease ends, it is neither working nor lapsed.
   for (const now of [0, 600]) {
     expect(moving([p], ms(now))).toEqual([]);
-    expect([...inWork(p, ms(now))]).toEqual([[issue, { text: "Being worked on", wait: false }]]);
+    expect([...inWork(p, ms(now))]).toEqual([[issue, { text: "In progress", wait: false }]]);
   }
-  // With Show agents' own issues on, it says who reviews it.
+  // With Show agent subtasks on, it says who reviews it.
   expect(stageText(b.item(task), facts(p).items, undefined, true)).toBe("In review by Coordinator");
 });
 
@@ -438,7 +437,7 @@ test("Agents rolls an agent's own tasks up to the owner's work above them (B59)"
   expect(said).toEqual([
     "“Halfway”",
     "“Split into tasks”",
-    "Handed one of its own issues to Sam: “Needs an iron”",
+    "Handed one of its subtasks to Sam: “Needs an iron”",
     "Started on it",
   ]);
   // A lapsed claim on a task shows the issue as one that stopped, once.
@@ -457,23 +456,6 @@ test("palette title search finds agent tasks only when shown, and a key always (
   expect(titles(paletteSearch([b.p], "readings"))).toEqual(["Log readings"]);
 });
 
-test("context pages list the owner's work with agent tasks as a count (B59)", () => {
-  const { b } = synth();
-  const pages = contextPages([b.p], { now: at(0) });
-  const now = pages.get("NOW.md") ?? "";
-  expect(now).toMatch(
-    /## In work\n\n- \*\*SY-2\*\* Tune resonance · Synth · held by agent Builder · 1 of 5 agent tasks done\n\n/,
-  );
-  expect(now).toContain("Handoff: **SY-6** Solder");
-  const page = pages.get("projects/SY/context.md") ?? "";
-  for (const task of ["Measure", "Sketch", "Check", "Probe"]) expect(page).not.toContain(task);
-  expect(page).toContain("## Review\n\n_Nothing here._");
-  expect(page).toMatch(
-    /## To do\n\n- \*\*SY-1\*\* Sound\n- \*\*SY-8\*\* Log readings\n- \*\*SY-9\*\* Pick knobs\n/,
-  );
-  expect(page).toMatch(/## Recent handoffs\n\n- .* \*\*SY-6\*\* Solder → Sam: Needs an iron/);
-});
-
 test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B59)", () => {
   const { b, ids } = synth();
   const tune = b.item(ids.tune);
@@ -486,7 +468,7 @@ test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B
   b.add({ kind: "Subtask", title: "Under a task", parent: ids.measure });
   expect(issuesOf(b.item(ids.measure))).toEqual(["Under a task"]);
   expect(issuesOf(b.item(ids.log))).toEqual(["Graph"]);
-  expect(agentMark(b.p, b.item(ids.measure))).toBe("Builder's own issue");
+  expect(agentMark(b.p, b.item(ids.measure))).toBe("Subtask by Builder");
   expect(agentMark(b.p, b.item(ids.log))).toBeNull();
   expect(agentMark(b.p, b.item(ids.tune))).toBeNull();
   // The mark names the agent Hub recorded, not the creator a task names for itself.
@@ -494,10 +476,31 @@ test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B
     { kind: "Subtask", title: "Forged", parent: ids.tune },
     { ...builder, creator: agent("Owner's helper") },
   );
-  expect(agentMark(b.p, b.item(forged))).toBe("Builder's own issue");
-  expect(rollupWords(rollupOf(b.p, b.item(ids.tune)))).toBe("Agents' own issues: 1 of 7 done");
+  expect(agentMark(b.p, b.item(forged))).toBe("Subtask by Builder");
+  expect(rollupWords(rollupOf(b.p, b.item(ids.tune)))).toBe("Agent subtasks: 1 of 7 done");
   expect(rollupWords({ done: 2, inWork: 1, blocked: 1, toDo: 1, total: 5 })).toBe(
-    "Agents' own issues: 2 of 5 done, 1 blocked",
+    "Agent subtasks: 2 of 5 done, 1 blocked",
   );
   expect(rollupWords(rollupOf(b.p, b.item(ids.docs)))).toBeNull();
+});
+
+test("what is kept for a project beyond its object goes when a program lets go of it", () => {
+  const { p } = new Build("Shed");
+  const { p: other } = new Build("Barn");
+  let times = 0;
+  const counts = perProject(({ history }) => {
+    times++;
+    return [...history];
+  });
+  const first = counts(p);
+  counts(other);
+  // A reload gives the project a new object, and nothing is worked out again.
+  expect(counts({ ...p })).toBe(first);
+  expect(times).toBe(2);
+  forgetProject(p.id);
+  const again = counts({ ...p });
+  expect(again).not.toBe(first);
+  expect(again).toEqual(first);
+  counts({ ...other });
+  expect(times).toBe(3);
 });

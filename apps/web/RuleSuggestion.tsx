@@ -106,7 +106,7 @@ export function SuggestionOpen({
   async function settle(approve: boolean) {
     if (busy) return;
     const wrong = approve ? wrongWith(one.about, one.text) : undefined;
-    if (wrong) return setError(`${wrong} You can do that with Edit.`);
+    if (wrong) return setError(`${wrong} Press Edit to make changes.`);
     setBusy(true);
     const answer = crypto.randomUUID();
     const reply = await send({
@@ -133,7 +133,7 @@ export function SuggestionOpen({
         <p className="rule-warns">
           {yesWaitsSaid}{" "}
           <button type="button" className="text-link" onClick={firstClick(confirm)}>
-            See what to confirm
+            Show changes
           </button>
         </p>
       )}
@@ -149,7 +149,7 @@ export function SuggestionOpen({
       {!!now && one.base !== now.n && (
         <p className="ip-dim">
           <Named
-            text={`You've changed this text since ${one.by} read it. This is how it differs from what it says now.`}
+            text={`You've changed this text since ${one.by} read it. Below, the suggestion is compared with the current version.`}
             name={one.by}
           />
         </p>
@@ -157,12 +157,12 @@ export function SuggestionOpen({
       {hidden > 0 && (
         <p className="rule-warns">
           {hidden === 1
-            ? "There's one hidden character in this text. It's marked below, and it's left out of what is saved."
-            : `There are ${hidden} hidden characters in this text. They're marked below, and they're left out of what is saved.`}
+            ? "This text has one hidden character, which is marked below and won't be saved."
+            : `This text has ${hidden} hidden characters, which are marked below and won't be saved.`}
         </p>
       )}
       {nothing ? (
-        <p>It says this already.</p>
+        <p>Your text already says this.</p>
       ) : (
         <RuleBeside fields={fields} sides={["Now", "Suggested"]} />
       )}
@@ -186,7 +186,7 @@ export function SuggestionOpen({
               : waits
                 ? {
                     text: "Confirm your rules first.",
-                    label: "See what to confirm",
+                    label: "Show changes",
                     show: confirm,
                   }
                 : undefined
@@ -209,7 +209,7 @@ export function SuggestionOpen({
           )}
           <NextStep
             next={{
-              text: nothing ? "There's nothing to change any more." : words.next,
+              text: nothing ? "There's nothing left to change." : words.next,
               names: [],
             }}
             id={`${id}-next`}

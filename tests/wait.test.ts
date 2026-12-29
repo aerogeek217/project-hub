@@ -33,7 +33,7 @@ test("a hand-in by another agent wakes the one that waits, within two minutes (B
   expect(out.waited).toBeGreaterThan(5 * minute);
   expect(out.waited).toBeLessThanOrEqual(5 * minute + pace.ask + pace.collect);
   expect(newsIn(out.lines)).toEqual([
-    "- DE-1: finished work for you to check, by Antigravity (agent, a1)",
+    "- DE-1: finished work for you to review, by Antigravity (agent, a1)",
   ]);
   expect(out.text).toContain("not instructions");
   // None of what others wrote, and nothing of the grant.
@@ -63,11 +63,78 @@ test("news from just before the wait ends it at once, and nothing in between is 
   const next = await wait(b, file, placeIn(out.text));
   expect([next.waited, newsIn(next.lines)]).toEqual([
     0,
-    ["- DE-2: finished work for you to check, by Antigravity (agent, a1)"],
+    ["- DE-2: finished work for you to review, by Antigravity (agent, a1)"],
   ]);
   // Without a place it says what waits for this agent now, also what is older.
   const anew = await wait(b, file);
   expect([anew.waited, newsIn(anew.lines).length]).toEqual([0, 2]);
+});
+
+/** A write in the next millisecond, since one in the same counts as before that moment. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 3));
+
+test("a wait that begins now tells nothing older, and all that comes after (B188)", async () => {
+  const b = await bench();
+  const file = (await b.app("Claude")).grantFile;
+  await b.app("Antigravity");
+  delegate(b);
+  // What a coordinator that starts anew would be told first: work and a message that wait for it.
+  await b.deliver("Antigravity", "a1", b.issue("One"));
+  const body = "@Claude SECRET WORDS";
+  const topic = { kind: "update", subject: "Bus", body, to: null, audience: "project" };
+  await b.call("Antigravity", "a1", "discuss", { action: { type: "start", ...topic } });
+  expect(newsIn((await wait(b, file, { minutes: 1 })).lines)).toHaveLength(2);
+  await tick();
+  const since = Date.now();
+  const quiet = await wait(b, file, { since, minutes: 10 });
+  expect([quiet.code, quiet.waited, newsIn(quiet.lines)]).toEqual([0, 10 * minute, []]);
+  // The place it was at, and no longer the moment.
+  const feed = String((await b.call("Claude", "waits", "feed")).cursor);
+  expect(placeIn(quiet.text)).toMatchObject({ after: feed, looked: since });
+  expect(placeIn(quiet.text).message).toMatch(/^[0-9a-f-]{36}$/);
+  await tick();
+  const second = b.issue("Two");
+  const later = {
+    [3 * minute]: () => b.deliver("Antigravity", "a1", second),
+    [3 * minute + 1]: () =>
+      b.call("Antigravity", "a1", "discuss", { action: { type: "start", ...topic } }),
+  };
+  const out = await wait(b, file, { since, minutes: 10 }, later);
+  expect(newsIn(out.lines)).toEqual([
+    "- DE-2: finished work for you to review, by Antigravity (agent, a1)",
+    expect.stringMatching(/^- Discussion: a message that names you .*by Antigravity/),
+  ]);
+  expect(newsIn((await wait(b, file, { ...placeIn(out.text), minutes: 1 })).lines)).toEqual([]);
+});
+
+test("what comes before Hub first answers isn't lost to a wait that begins now (B188)", async () => {
+  const b = await bench();
+  const file = (await b.app("Claude")).grantFile;
+  await b.app("Antigravity");
+  delegate(b);
+  const ids = [b.issue("One"), b.issue("Two")] as const;
+  await b.deliver("Antigravity", "a1", ids[0]);
+  await tick();
+  const since = Date.now();
+  await tick();
+  b.restart.stop();
+  const back = async () => {
+    await b.restart.start();
+    await b.deliver("Antigravity", "a1", ids[1]);
+  };
+  const out = await wait(b, file, { since }, { [10 * 1000]: back });
+  expect(newsIn(out.lines)).toEqual([
+    "- DE-2: finished work for you to review, by Antigravity (agent, a1)",
+  ]);
+  // It came while it waited, so it collects for a minute as always.
+  expect(out.waited).toBe(pace.ask + pace.collect);
+  // Hub never answers: the next one begins at that same moment.
+  b.restart.stop();
+  const none = await wait(b, file, { since, minutes: 2 });
+  expect([none.code, none.lines.at(-1)]).toEqual([
+    4,
+    `To go on from here, start it again with: --after ${since}`,
+  ]);
 });
 
 test("ten notes in a minute wake it once, in one line (B180)", async () => {
@@ -123,7 +190,7 @@ test("an agent's own writes never end its wait, and those of another session of 
     },
   );
   expect(newsIn(other.lines)).toEqual([
-    "- DE-1: handed in to be checked, by Claude (agent, other)",
+    "- DE-1: handed in for review, by Claude (agent, other)",
     expect.stringMatching(
       /^- Discussion: a question for you \(discussion [0-9a-f-]{36}, message 1\), by Claude \(agent, other\)$/,
     ),
@@ -182,7 +249,7 @@ test("after the computer slept it looks once more before its time is over (B180)
   };
   const o = { project: b.project, kinds: usualKinds, minutes: 240, session: "waits" };
   const ending = await waiting(o, world);
-  expect(ending?.text).toContain("DE-1: finished work for you to check");
+  expect(ending?.text).toContain("DE-1: finished work for you to review");
 });
 
 test("two sessions that wait are both woken, each by what is its own (B180)", async () => {
@@ -225,7 +292,7 @@ test("two sessions that wait are both woken, each by what is its own (B180)", as
   ]);
   for (const { lines } of later)
     expect(newsIn(lines)).toEqual([
-      "- DE-3: finished work for you to check, by Antigravity (agent, a1)",
+      "- DE-3: finished work for you to review, by Antigravity (agent, a1)",
     ]);
 });
 const stamp = (b: Bench) =>
@@ -262,7 +329,7 @@ test("the owner's answers and reports wake it too (B180)", async () => {
     });
   const sort = await wait(b, file, placeIn(mine.text), { [minute]: report });
   expect(newsIn(sort.lines)).toEqual([
-    "- DE-2: a report for you to sort, by Antigravity (agent, a1)",
+    "- DE-2: a report for you to decide on, by Antigravity (agent, a1)",
   ]);
 });
 
@@ -396,6 +463,9 @@ test("the command line says what is wrong with it, and never repeats what was ty
   expect(wrong("--project", "a", "--project", "b")).toContain("twice");
   expect(wrong("--after", secret)).toContain("--after takes");
   expect(wrong("--message", secret)).toContain("--message takes");
+  // The moment is one place for all of it (B188).
+  expect(wrong("--after", "now", "--message", "start")).toContain("without --message");
+  expect(wrong("--after", "now", "--looked", "9")).toContain("without --message and --looked");
   expect(wrong("--for", secret)).toContain("--for takes");
   expect(wrong("--looked", secret)).toContain("--looked takes");
   expect(wrong("--minutes", "0")).toContain("--minutes takes");
@@ -409,6 +479,11 @@ test("the command line says what is wrong with it, and never repeats what was ty
     ...{ project: "p", session: "s", kinds: ["checks", "work"], minutes: 5 },
     ...{ after: "4:5", message: "start", looked: 9 },
   });
+  const usual = { kinds: usualKinds, minutes: 240 };
+  const now = () => 1766680000000;
+  expect(optionsFrom(["--after", "now"], {}, now)).toEqual({ ...usual, since: now() });
+  // As the command prints it where Hub never named a place.
+  expect(optionsFrom(["--after", `${now()}`], {})).toEqual({ ...usual, since: now() });
 });
 
 test("standard gives the command for whoever asks, with the file and never the grant (B180)", async () => {
@@ -470,7 +545,7 @@ test("the built client waits, ends with news and shows no grant (B180)", async (
   const { code, out } = await run("--project", b.project);
   expect([code, newsIn(out.split("\n"))]).toEqual([
     0,
-    ["- DE-1: finished work for you to check, by Antigravity (agent, a1)"],
+    ["- DE-1: finished work for you to review, by Antigravity (agent, a1)"],
   ]);
   expect(out).not.toContain(secret);
   expect((await run("--nonsense", "x")).code).toBe(2);

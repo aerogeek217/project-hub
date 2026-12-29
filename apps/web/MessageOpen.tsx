@@ -18,7 +18,7 @@ import { useAnswerDesk } from "./Answers";
 import { discuss } from "./catalog";
 import { moreWords, type Refused, refusals, text, typedText, WriteForm } from "./DiscussionForm";
 import { Name, Title, useIsHere } from "./InboxPanes";
-import { readNow, useOwnReply, writerOf } from "./ownReply";
+import { cameOf, everyone, readNow, useOwnReply, writerOf } from "./ownReply";
 import { firstClick } from "./press";
 import { PlainText, Section } from "./Requests";
 import { outcomeName } from "./TopicForms";
@@ -157,7 +157,7 @@ export function MessageOpen({
   const asks = asksIn(event);
   // The same reply as on the issue and in Messages, whichever they began it in (B150).
   const own = useOwnReply(thread ?? undefined, id, asks, {
-    ...{ here: "inbox" as const, about: message, read: to },
+    ...{ here: ["inbox"] as const, about: message, read: to },
   });
   const { begun, setBegun } = own;
   const says = asks && own.answers ? "Answer" : "Reply";
@@ -262,7 +262,7 @@ export function MessageOpen({
           Reopened by <bdi>{nameIn(ended.by)}</bdi>, {agoFrom(Date.parse(ended.at), now)}
         </small>
         <PlainText text={ended.reason ?? ""} />
-        <PlainText text={`The ${outcomeName(d).toLowerCase()} until then: ${text}`} />
+        <PlainText text={`Previous ${outcomeName(d).toLowerCase()}: ${text}`} />
         {at === messages.length && <i ref={end} aria-hidden="true" />}
       </li>
     );
@@ -332,7 +332,7 @@ export function MessageOpen({
             {wide && (
               <p className="hint">
                 Other projects can read this too, so open the {waiting.item ? "issue" : "topic"} to{" "}
-                {own.has ? "send your reply. It's there as well." : "reply."}
+                {own.has ? "send your reply. You'll find it there." : "reply."}
               </p>
             )}
             <div className="actions">{button}</div>
@@ -358,14 +358,12 @@ export function MessageOpen({
                   }),
                 );
                 if (refused) return refused;
-                const replied = `You replied to ${whom ?? everyone}.`;
-                if (asks && says === "Reply")
-                  stays(`${replied} The question is still waiting for your answer.`);
-                else if (!forThis && says === "Reply")
-                  stays(`${replied} What ${who} wrote is still waiting for you.`);
+                const reply = { about: own.aim, answers: says === "Answer" };
+                const came = cameOf({ asks, message, who }, { ...reply, whom: whom ?? everyone });
+                if (came.waits) stays(came.text);
                 else {
                   void goOn();
-                  done(replied);
+                  done(came.text);
                 }
                 return undefined;
               }}
@@ -391,7 +389,7 @@ export function MessageOpen({
               </p>
               {!forThis && (
                 <p className="ip-since">
-                  You began this as a reply to{" "}
+                  You started this as a reply to{" "}
                   {own.aimed ? (
                     <>
                       <bdi>{whom}</bdi>: <bdi>{quoted(own.aimed.text, 80)}</bdi>
@@ -408,7 +406,13 @@ export function MessageOpen({
                       field.current?.focus({ preventScroll: true });
                     }}
                   >
-                    Make it a reply to <bdi>{who === whom ? "this message" : who}</bdi>
+                    {who === whom ? (
+                      "Reply here"
+                    ) : (
+                      <>
+                        Reply to <bdi>{who}</bdi>
+                      </>
+                    )}
                   </button>
                 </p>
               )}
@@ -444,7 +448,7 @@ export function MessageOpen({
                   className="soft"
                   data-refuse="focus"
                   onClick={firstClick(() => {
-                    const seen = () => done(`You've seen ${quoted(waiting.subject)}.`);
+                    const seen = () => done(`Marked ${quoted(waiting.subject)} as read.`);
                     if (stands)
                       void goOn().then((kept) => (kept ? seen() : setError(refusals.storage)));
                     else
@@ -453,7 +457,7 @@ export function MessageOpen({
                       );
                   })}
                 >
-                  Mark as seen
+                  Mark as read
                 </button>
               )}
               {button}
@@ -465,6 +469,4 @@ export function MessageOpen({
     </>
   );
 }
-/** Whom a reply is for that names no message. */
-const everyone = "everyone in this topic";
 type Reply = Extract<Parameters<typeof discuss>[0], { type: "write" }>["command"]["action"];

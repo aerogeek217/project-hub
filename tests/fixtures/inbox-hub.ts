@@ -1,8 +1,9 @@
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
-import { noteWork } from "../../packages/core/context";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { applyDiscussion } from "../../packages/core/discussions";
+import { asksOwner } from "../../packages/core/toOwner";
+import { fillKinds } from "./issue-kinds";
 import { TriageDesk } from "./triage-desk";
 
 const uuid = () => crypto.randomUUID();
@@ -14,13 +15,13 @@ function desk(title: string, key: string) {
   return d;
 }
 type Pending = { id: string; projectId: string; created: number; expires: number };
-type Dropped = { id: string; projectId: string; receivedAt: number };
 
 /**
  * Four made-up projects for the Inbox (B126, W22), as a desktop would answer for them. With
- * `every`, one thing of each kind waits. Otherwise so many questions do, and nothing else.
+ * `every`, one thing of each kind waits. Otherwise so many questions do, and nothing else. With `kinds` the
+ * first project has one issue of each kind instead.
  */
-export function inboxHub({ every = true, questions = 0 } = {}) {
+export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
   const synth = desk("Pocket Synth", "PS");
   const shelf = desk("Modular Shelving", "MS");
   const pad = desk("Macro Pad", "MP");
@@ -29,14 +30,6 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
   const all = Object.values(desks);
   let changes = 0;
   let pending: (Pending & Record<string, unknown>)[] = [];
-  let notes: (Dropped & Record<string, unknown>)[] = [];
-  /** The notes that were answered, with what each was recorded as. */
-  const answered = new Map<string, { note: (typeof notes)[number]; event: number | undefined }>();
-  const noteBack = (id = "") => {
-    const had = answered.get(id);
-    if (had) notes = [...notes, had.note];
-    return answered.delete(id);
-  };
   const ids = every ? fill() : { filter: "", question: "", waits: "" };
   for (let i = 0; i < questions; i++) {
     const id = synth.issue(`Question work ${i + 1}`);
@@ -94,19 +87,7 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
       "Pause sticks",
     ].entries())
       orbit.decide(orbit.bug(title, `Seen in build ${i + 1}.`, { minutes: -340 + i * 10 }), pass);
-    const note = "The moon's orbit looks too round.\n<b>Check</b> the numbers.";
-    notes = [
-      {
-        id: "a".repeat(32),
-        projectId: orbit.p.id,
-        project: orbit.p.title,
-        file: "from-the-train.txt",
-        text: note,
-        size: note.length,
-        receivedAt: Date.now() - 300 * minute,
-      },
-    ];
-    const jumps = "Turning the knob quickly skips from 20 to 80.";
+    const jumps = "Turning the knob quickly skips from 20 to 80.\n<b>Check</b> the encoder.";
     pad.decide(pad.bug("Volume jumps", jumps, { minutes: -240 }), pass);
     const wording = {
       title: "Shelves open from chat",
@@ -167,7 +148,10 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
         d.p,
         thread.entries as never,
         cmd as never,
-        { client, by, now: new Date(), guest: false, known: () => true, judged: d.judged } as never,
+        {
+          ...{ client, by, now: new Date(), guest: false, known: () => true, judged: d.judged },
+          asksOwner: (text: string) => asksOwner(text, []),
+        } as never,
       );
       if (!had) threads.push(thread);
       thread.entries.push(entry);
@@ -176,6 +160,15 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
     },
   };
   const discuss = discussionDesk(store as never);
+  /** An agent writes on an issue, for everybody who is there unless `more` says for whom (B150). */
+  function say(d: TriageDesk, item: string, body: string, name: string, more: object = {}) {
+    const rest = { subject: body.slice(0, 60), body, to: null, audience: "project", item, ...more };
+    const action = { type: "start", kind: "update", ...rest };
+    const cmd = { requestId: uuid(), projectId: d.p.id, discussion: null, action };
+    const grant = name.toLowerCase();
+    store.discuss(cmd, `${grant}/one`, { kind: "Agent", name, grant });
+    changes++;
+  }
   /** Builder starts a discussion with the owner. */
   function talk(d: TriageDesk, subject: string, body: string) {
     const to = { kind: "Owner" };
@@ -184,50 +177,35 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
     store.discuss(cmd, "builder/one", { kind: "Agent", name: "Builder", grant: "builder" });
     changes++;
   }
+  const issues = kinds ? fillKinds(synth, say) : undefined;
   if (every) talk(synth, "The case colour", "The black filament is out. Is dark green fine?");
 
   return {
     ids,
+    /** The issue of each kind, by name. */
+    issues,
     ...desks,
     talk,
+    say,
     /** Has the page read what was written since. */
     changed: () => void changes++,
     /** What the page asks the desktop for. */
     desktop: {
       list: () => ({ version: 2, projects: all.map((d) => d.p) }),
-      work: (cmd: { projectId: string; action: { type: string; event?: number } }) => {
-        const result = find(cmd.projectId)?.work(cmd);
-        // As main does: a note that was made an issue waits again once that is taken back.
-        if (result?.ok && cmd.action.type === "undo")
-          for (const [id, { note, event }] of answered)
-            if (note.projectId === cmd.projectId && event === cmd.action.event && noteBack(id))
-              return { ...result, note: "back" as const };
-        return result;
-      },
+      work: (cmd: { projectId: string }) => find(cmd.projectId)?.work(cmd),
       discuss: (cmd: unknown) => discuss(cmd),
       discussionsWaiting: () =>
         waitingForOwner(store as never, [...new Set(threads.map((t) => t.projectId))]),
-      access: () => ({ grants: every ? synth.grants() : [], events: [], changes }),
+      access: () => ({
+        grants: every || synth.connected ? synth.grants() : [],
+        events: [],
+        changes,
+      }),
       inbox: (cmd: { type: string; id?: string }) => {
         if (cmd.type === "list") return { state: { pending } };
         const outcome = cmd.type === "approve" ? "approved" : "denied";
         pending = pending.filter((one) => one.id !== cmd.id);
         return { state: { pending }, outcome };
-      },
-      context: (cmd: { type: string; id?: string }) => {
-        const about = (rest: object = {}) => {
-          const lists = { excluded: [], edited: [], skipped: [], drops: notes };
-          return { state: { enabled: true, folder: "/notes", ...lists }, ...rest };
-        };
-        if (cmd.type === "status") return about();
-        if (cmd.type === "back") return about({ outcome: noteBack(cmd.id) ? "back" : "gone" });
-        const note = notes.find((one) => one.id === cmd.id);
-        if (!note) return about({ outcome: "gone" });
-        notes = notes.filter((one) => one !== note);
-        const d = cmd.type === "accept" ? find(note.projectId) : undefined;
-        d?.act(noteWork(note as never) as WorkInput, 0);
-        answered.set(note.id, { note, event: d?.p.revision });
-        return about(d ? { outcome: "accepted", event: d.p.revision } : { outcome: "dismissed" });
       },
     },
   };

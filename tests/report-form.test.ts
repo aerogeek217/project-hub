@@ -108,7 +108,7 @@ test("under a title of its own all the owner typed is in the description (B146)"
   const what = "It hums.\nOnly at night.";
   expect(reported("bug", text({ what, title: " The lamp hums at night " }))).toEqual({
     title: "The lamp hums at night",
-    description: `What goes wrong\n${what}`,
+    description: `What happened\n${what}`,
   });
   expect(reported("idea", text({ what, more: "Soon.", title: "Quiet lamp" }))).toEqual({
     title: "Quiet lamp",
@@ -148,7 +148,7 @@ test("the first line is the title, and nothing the owner typed is lost (B64)", (
   const long = reported("bug", text({ what: `${words}\nTwice today.`, should: "It stays open." }));
   expect(long).toEqual({
     title,
-    description: `What goes wrong\n${words}\nTwice today.\n\nWhat should happen\nIt stays open.`,
+    description: `What happened\n${words}\nTwice today.\n\nExpected behavior\nIt stays open.`,
   });
 });
 
@@ -210,7 +210,7 @@ test("the parts of a bug stand under their headings, and what is left empty has 
   expect(reported("bug", text({ what, steps }))).toEqual({
     title: "The app closes",
     description:
-      "What goes wrong\nIt was open for an hour.\n\nHow to see it happen\n1. Pull the cable\n2. Look",
+      "What happened\nIt was open for an hour.\n\nSteps to reproduce\n1. Pull the cable\n2. Look",
   });
   const idea = text({ what: "Dark colours\nFor the night.", more: "Follow the system." });
   expect(reported("idea", idea)).toEqual({
@@ -218,7 +218,7 @@ test("the parts of a bug stand under their headings, and what is left empty has 
     description: "For the night.\n\nFollow the system.",
   });
   // Said before anything is sent, with the headings counted.
-  const room = 8000 - "What should happen\n".length;
+  const room = 8000 - "Expected behavior\n".length;
   expect(tooLong("bug", text({ what: "Hum", should: "x".repeat(room) }))).toBe(0);
   expect(tooLong("bug", text({ what: "Hum", should: "x".repeat(room + 3) }))).toBe(3);
 });
@@ -236,8 +236,8 @@ test("the line under the box says what then happens, at every level and whoever 
       expect(row).toMatchObject({ item: { id } });
       expect(said, `${level} ${coordinator}`).toBe(
         row?.kind === "entry" && row.waits === "coordinator"
-          ? "Your coordinator decides where it goes."
-          : "You decide where it goes.",
+          ? "Your coordinator decides what happens next."
+          : "You decide what happens next.",
       );
       says.add(said);
     }
@@ -245,13 +245,13 @@ test("the line under the box says what then happens, at every level and whoever 
   // Before Hub knows who is connected it says only what holds either way.
   const d = new FormDesk(at);
   const unknown = { standard: goesBy(), there: undefined };
-  expect(goesTo(d.p, "bug", false, unknown)).toBe("It goes to the Inbox.");
+  expect(goesTo(d.p, "bug", false, unknown)).toBe("This bug goes to the Inbox.");
   const owner = { ...unknown, standard: goesBy({ level: "hands-on" }) };
-  expect(goesTo(d.p, "bug", false, owner)).toBe("You decide where it goes.");
+  expect(goesTo(d.p, "bug", false, owner)).toBe("You decide what happens next.");
   // The project's own level comes before the one for all projects.
   d.act({ type: "level", level: "hands-on" }, -100);
   const elsewhere = { standard: goesBy({ level: "delegated" }), there: another };
-  expect(goesTo(d.p, "bug", false, elsewhere)).toBe("You decide where it goes.");
+  expect(goesTo(d.p, "bug", false, elsewhere)).toBe("You decide what happens next.");
 });
 
 test("a priority is planned at once and first in Up next, and an idea is parked (B64)", async () => {
@@ -260,7 +260,7 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   const places = { standard: goesBy(), there: another };
   bug.form.write({ what: "The lamp hums", first: true });
   expect(goesTo(bug.d.p, "bug", true, places)).toBe(
-    "It goes to the top of the backlog right away.",
+    "This bug goes to the top of the backlog right away.",
   );
   const first = await bug.save();
   if (!first) throw Error("Not saved");
@@ -326,7 +326,7 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
 
   const quiet = add("Click");
   d.down = 9;
-  const unsure = "Hub couldn't confirm that your Undo was saved.";
+  const unsure = "Hub couldn't confirm that this was undone.";
   expect(await undo(quiet)).toEqual({ ok: false, text: unsure, again: true });
   d.down = 0;
   // Saved, though nobody says so: what is there now does.
@@ -338,12 +338,12 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   desk.submit = async () => ({ ok: false, reason: "limited", why: "The project is full." });
   expect(await undo(other)).toEqual({
     ok: false,
-    text: "SY-5 wasn't taken back. The project is full.",
+    text: "SY-5 is still there. The project is full.",
     again: true,
   });
 });
 
-test("Undo keeps what somebody else has gone on with, and says why (B64)", async () => {
+test("Undo keeps what someone else has gone on with, and says why (B64)", async () => {
   const kept = async (
     said: string,
     meanwhile: (d: FormDesk, id: string) => void,
@@ -359,28 +359,28 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     expect(d.p.revision, said).toBe(revision);
   };
   const accept = (d: FormDesk, id: string) => d.decide(id, { outcome: "accept", note: "Real" }, 2);
-  await kept("SY-1 stays, because Coordinator added it to the plan meanwhile.", accept);
-  await kept("SY-1 stays, because you added it to the plan meanwhile.", (d, id) => {
+  await kept("Hub kept SY-1, because Coordinator already added it to the plan.", accept);
+  await kept("Hub kept SY-1, because you already added it to the plan.", (d, id) => {
     d.act({ type: "accept", id }, 2);
   });
-  await kept("SY-1 went into SY-2 meanwhile. Open it to undo that.", (d, id) => {
+  await kept("SY-1 has been merged into SY-2. Open it to undo that.", (d, id) => {
     const work = d.issue("Quiet the supply");
     d.decide(id, { outcome: "merge", into: work, note: "The same" }, 2);
   });
   // A priority is planned from the start, so nobody decides on it, and work can hang on it at once.
   const hangs = (said: string, meanwhile: (d: FormDesk, id: string) => void) =>
-    kept(`SY-1 stays, because ${said}.`, meanwhile, true);
+    kept(`Hub kept SY-1, because ${said}.`, meanwhile, true);
   await hangs("SY-2 was merged into it", (d, id) => {
     d.decide(d.bug("Buzz"), { outcome: "merge", into: id, note: "The same" }, 2);
   });
   await hangs("SY-2 is under it", (d, id) => {
     d.issue("Swap the coil", { parent: id, kind: "Subtask" });
   });
-  await hangs("SY-2, SY-3, SY-4 and 1 more wait for it", (d, id) => {
+  await hangs("SY-2, SY-3, SY-4 and 1 more are blocked by it", (d, id) => {
     for (const title of ["Scale", "Label", "Case", "Box"]) d.issue(title, { dependencies: [id] });
   });
-  await hangs("work on it has started", (d, id) => d.claim(id, 3));
-  await hangs("it's done already", (d, id) => d.change(id, { stage: "Done" }, 3));
+  await hangs("work on it has already started", (d, id) => d.claim(id, 3));
+  await hangs("it's already done", (d, id) => d.change(id, { stage: "Done" }, 3));
 
   // What was put away is nothing it would take along.
   const { d, add, undo } = reporter();
@@ -391,13 +391,15 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     "Undone. You can still find SY-1 in Issues by its number.",
   );
 
-  // Somebody is quicker while Undo is on its way: it is asked again of what is there now.
+  // Someone is quicker while Undo is on its way: it is asked again of what is there now.
   const late = reporter();
   const last = late.add("Hum");
   late.d.delegate(1);
   late.d.connect();
   accept(late.d, last);
-  expect((await undoReport(late.sends, last)).text).toContain("Coordinator added it to the plan");
+  expect((await undoReport(late.sends, last)).text).toContain(
+    "Coordinator already added it to the plan",
+  );
   expect(late.d.item(last).suggestion).toBe("accepted");
 });
 
@@ -415,11 +417,11 @@ test("the bar has one line, the last thing the owner did, and a late word never 
   };
   const first = { id: "a", text: "Reported A" };
   const second = { id: "b", text: "Reported B" };
-  const taking = { id: "a", text: "Taking it back…", busy: true as const };
+  const taking = { id: "a", text: "Undoing…", busy: true as const };
   const dropped = { id: "a", text: "Undone. A" };
   expect(says(first, second)).toEqual({ says: "Reported B", turn: 2, late: [] });
   // What comes of the same thing is no other thing that they did.
-  expect(says(first, taking)).toEqual({ says: "Taking it back…", turn: 2, late: [] });
+  expect(says(first, taking)).toEqual({ says: "Undoing…", turn: 2, late: [] });
   expect(says(first, taking, dropped)).toEqual({ says: "Undone. A", turn: 2, late: [] });
   expect(says(first, taking, second)).toEqual({ says: "Reported B", turn: 3, late: [] });
   expect(says(first, taking, second, dropped)).toEqual({
@@ -467,10 +469,10 @@ test("up to four pictures stand in the order they were added, and the rest are t
   expect(widths()).toEqual([801, 803]);
   expect(form.said).toBe("Picture 2 added, 803 × 600 pixels.");
   expect(notTakenWords(form.left)).toBe(
-    "“2.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
+    "“2.png” wasn't added. Pictures have to be PNG, JPEG or WebP, and can't be animated.",
   );
   add(4, 5, 6, 7);
-  // Why an earlier one wasn't added is no news any more. The last two wait for what is being read.
+  // Why an earlier one was no longer added is no news. The last two wait for what is being read.
   expect([widths().length, form.left]).toEqual([4, []]);
   await read(4);
   await read(5, "too-large");
@@ -478,7 +480,7 @@ test("up to four pictures stand in the order they were added, and the rest are t
   await read(6);
   expect(widths()).toEqual([801, 803, 804, 806]);
   expect(notTakenWords(form.left)).toBe(
-    "“5.png” wasn't added. Hub takes pictures up to 32 MB, 67 megapixels and 32,768 pixels a side. “7.png” wasn't added. A bug can have up to 4 pictures.",
+    "“5.png” wasn't added. Pictures can be up to 32 MB, 67 megapixels and 32,768 pixels a side. “7.png” wasn't added. A bug can have up to 4 pictures.",
   );
   form.remove(form.pictures[3]?.n ?? 0);
   // One that is removed while it is read never comes back, and its place is free at once.
@@ -500,7 +502,7 @@ test("up to four pictures stand in the order they were added, and the rest are t
   await read(18);
   await read(10);
   expect(notTakenWords(form.left)).toBe(
-    "“17.png” wasn't added. Hub couldn't read the file. Try it again. “11.png” and “12.png” weren't added. A bug can have up to 4 pictures.",
+    "“17.png” wasn't added. Hub couldn't read the file. Try adding it again. “11.png” and “12.png” weren't added. A bug can have up to 4 pictures.",
   );
   add(...[13, 14, 15, 16]);
   expect(notTakenWords(form.left)).toBe("4 files weren't added. A bug can have up to 4 pictures.");
@@ -527,7 +529,7 @@ test("a picture that is still being read goes with the bug, as the form is by th
   await read(2);
   expect(await saving).toMatchObject({ project: { title: "Synth" } });
   expect(sent()).toMatchObject([
-    { description: "How to see it happen\nSwitch it on", pictures: [anew(2).bytes, anew(3).bytes] },
+    { description: "Steps to reproduce\nSwitch it on", pictures: [anew(2).bytes, anew(3).bytes] },
   ]);
   expect([form.busy, form.paused]).toEqual([undefined, false]);
 });
@@ -641,7 +643,9 @@ test("a picture that never finishes reading holds up no other, and never the own
   late.form.remove(late.form.pictures[0]?.n ?? 0);
   late.add(2);
   expect([late.form.busy, late.form.pictures.length]).toEqual(["answer", 1]);
-  expect(notTakenWords(late.form.left)).toBe("“2.png” wasn't added. The bug was just being saved.");
+  expect(notTakenWords(late.form.left)).toBe(
+    "“2.png” wasn't added. The bug was already being saved.",
+  );
   answer?.();
   await settle();
   answer?.();
@@ -863,7 +867,7 @@ test("what was changed after a lost answer never gets lost, nor made twice unask
   expect(await save()).toBeUndefined();
   const [first] = sent();
   expect(form.failed).toEqual({
-    text: "Hub saved this before, as SY-1. What you changed since isn't in it. If you press Report bug now, that adds a second one.",
+    text: "This was already saved as SY-1, without your latest changes. If you press Report bug now, you'll add a second one.",
     earlier: { id: first?.id, name: "SY-1", project: d.p.id },
   });
   expect(count(d, "Hum")).toBe(1);

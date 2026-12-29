@@ -146,10 +146,10 @@ export async function closeEpic(
     ...{ ok: false as const, project: p, text: went?.ok ? `${went.text} ${text}` : text },
     ...(at ? { at } : {}),
   });
-  if (!epic) return no(project, "This isn't an epic any more, so nothing was closed.");
+  if (!epic) return no(project, "This is no longer an epic, so nothing was closed.");
   const done = stageOf(prefs.stages, "Done");
   if (epic.stage === "Done" || !done)
-    return { ok: true, project, text: `${titled(epic)} is closed already.` };
+    return { ok: true, project, text: `${titled(epic)} is already closed.` };
   /** What keeps it open that the owner hasn't seen or has to settle. */
   const wrong = (p: Project, left: boolean) => {
     const { open, first, stay } = closingOf(p, id, now, talk);
@@ -158,7 +158,7 @@ export async function closeEpic(
     const added = others.filter((item) => left || !seen.includes(item.id));
     if (!added.length) return undefined;
     const names = listed(added.slice(0, 3).map((item) => nameOf(p, item.id)));
-    return `${names} ${added.length === 1 ? "is" : "are"} open in ${titled(epic)} by now, so that stays open. Have a look first.`;
+    return `${names} ${added.length === 1 ? "is" : "are"} now open in ${titled(epic)}, so the epic stays open. Have a look first.`;
   };
   /** Nobody could say whether a question waits, so nothing goes on. */
   const unseen = (p: Project, held: Unseen) => ({
@@ -210,7 +210,7 @@ export async function closeEpic(
   const text = [closedWords(p, epic, to, go), ...(went?.after.slice(0, 1) ?? [])].join(" ");
   return { ok: true, project: p, text };
 }
-/** "SY-4 is with Builder and SY-6 waits for your check" */
+/** "SY-4 is with Builder and SY-6 is waiting for your review" */
 function whyOpen(p: Project, first: readonly Left[]) {
   const more = first.length - 3;
   return listed([
@@ -230,7 +230,7 @@ function closedWords(p: Project, epic: Item, to: LeftTo | undefined, gone: reado
   const are = gone.length === 1 ? "is" : "are";
   if (to.to === "drop") return `${closed} ${what} won't be done.`;
   const other = to.to === "epic" && epicAt(p, to.epic);
-  return `${closed} ${what} ${are} ${other ? `in ${titled(other)}` : "without an epic"} now.`;
+  return `${closed} ${what} ${are} now ${other ? `in ${titled(other)}` : "without an epic"}.`;
 }
 /** Opens a closed epic again, under the lane the owner picks or else where it was. */
 export async function reopenEpic(
@@ -246,7 +246,7 @@ export async function reopenEpic(
   const refused = (p: Project, text: string) => {
     const asks = reopenAsks(p, id);
     if (epicAt(p, id)?.stage !== "Done")
-      return { ok: false as const, project: p, text: "It has been opened again already." };
+      return { ok: false as const, project: p, text: "This epic is already open." };
     return {
       ...{ ok: false as const, project: p, text: asks && asks !== sure ? asks : text },
       ...(asks && asks !== sure ? { asks } : {}),
@@ -268,7 +268,7 @@ export async function reopenEpic(
   }, stands);
   if (!sent.ok || !was) return refused(sent.project, sent.ok ? "" : sent.text);
   const under = display([...prefs.lanes], epicAt(sent.project, id)?.lane ?? "");
-  const text = `You opened ${nameOf(sent.project, id)} again, under ${under}.`;
+  const text = `You reopened ${nameOf(sent.project, id)} under ${under}.`;
   // Closed again it would be the owner's own close, so with their yes there is nothing to take back.
   return { ok: true, project: sent.project, text, ...(sure ? {} : { was }) };
 }
@@ -287,7 +287,7 @@ export async function undoReopen(
   };
   const newer = (p: Project): Made => ({
     ...{ ok: false, project: p },
-    text: `${nameOf(p, id)} has changed since, so it stays as it is.`,
+    text: `${nameOf(p, id)} has changed since, so this can't be undone.`,
   });
   if (!stands(project)) return newer(project);
   const sent = await sends.send((p) => {

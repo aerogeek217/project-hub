@@ -2,7 +2,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { checkSettings } from "../../apps/runner/settings";
-import { descriptions } from "../../apps/service/descriptions";
 import type { WorkInput } from "../../packages/contracts/work";
 import { agentGuide } from "../../packages/core/guide";
 import {
@@ -14,6 +13,7 @@ import {
   turnLine,
   workerPrompt,
 } from "../../packages/core/runningWork";
+import { toolTexts as descriptions } from "../../packages/core/toolTexts";
 import { bench } from "../fixtures/requirements";
 
 /* What the page "Running work with agents" shows and copies (B121). */
@@ -95,7 +95,7 @@ test("beside each step it says what Hub can see now (B121)", () => {
   expect(seen).toEqual({
     coordinator: { ok: true, says: "Coordinator has full access now." },
     names: { ok: true, says: "You have 2 names: Coordinator and Worker." },
-    levels: { ok: true, says: "Pocket Synth is on Delegated now." },
+    levels: { ok: true, says: "An agent approves finished work in Pocket Synth now." },
     runs: { ok: true, says: "Runner last reported 3 min ago. 1 agent is running now." },
   });
 });

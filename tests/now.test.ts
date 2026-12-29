@@ -1,12 +1,10 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
-import type { DroppedNote } from "../packages/contracts/context";
 import type { PendingRequest } from "../packages/contracts/inbox";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { agentsView, closedUnchecked } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
 import { agentReviews, checkText, sentBy } from "../packages/core/checks";
-import { contextPages } from "../packages/core/context";
 import { fieldsOf } from "../packages/core/control";
 import { crew } from "../packages/core/crew";
 import {
@@ -125,16 +123,6 @@ function session(name: string, status: string, minutes: number, projectId?: stri
     quietMs: null,
   };
 }
-const note = (projectId: string, minutes: number): DroppedNote => ({
-  id: "a".repeat(32),
-  projectId,
-  project: "Lamp",
-  file: "note.md",
-  text: "Left a note\nsecond",
-  size: 18,
-  receivedAt: ms(minutes),
-});
-
 test("needs you lists every kind in its order, oldest first, and widens Review to no reviewer (B58)", () => {
   const synth = new Build("Synth");
   const human = synth.add({ title: "Named review" }, { min: -50 });
@@ -176,13 +164,11 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
     { type: "handoff", id: wire, worker: person("Mika"), note: "Needs a soldering iron" },
     { min: -55, client: "g2" },
   );
-  const dropped = note(lamp.p.id, -60);
   const projects = [synth.p, lamp.p];
   const rows = needsYou({
     projects,
     now: ms(0),
     pending: [pending("Run later?", -2, null), pending("Run first?", -5, synth.p.id)],
-    drops: [dropped],
     sessions: [session("busy", "working", -9), session("asking", "needs-you", -7, lamp.p.id)],
   });
   const [inSynth, inLamp] = projects.map(({ id }) => id);
@@ -192,8 +178,6 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
     ["session", "asking", undefined, inLamp],
     ["verify", "Agent review", "SY-2", inSynth],
     ["verify", "Named review", "SY-1", inSynth],
-    // A note waits for the owner to say what becomes of it, as a report does (B64).
-    ["note", "note.md", undefined, inLamp],
     ["triage", "Try a ladder filter", "SY-4", inSynth],
     ["handoff", "Wire", "LA-1", inLamp],
     ["revisit", "Lamp", undefined, inLamp],
@@ -211,7 +195,6 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
   expect(rows.find((r) => r.kind === "revisit")?.since).toBeNull();
   expect(rows[0]?.since).toBe(ms(-5));
   // Row IDs match the request page's, so a row can open there selected.
-  expect(rows.find((r) => r.kind === "note")?.id).toBe(`drop:${dropped.id}`);
   expect(rows.find((r) => r.title === "Named review")).toMatchObject({
     id: `${synth.p.id}:${checks.get(human)}`,
     itemId: human,
@@ -255,12 +238,12 @@ test("work an agent put back is unclaimed, and no claim that ran out (B58, H27)"
   b.run({ type: "release", id, note: "Not for me" }, { ...opts, min: 5 });
   expect(b.item(id).stage).toBe("Doing");
   expect(moving([b.p], ms(6))).toEqual([]);
-  expect(inHand(b, ms(6))).toEqual([["Filter", "Being worked on", false]]);
-  // Given to somebody it is theirs, though nobody has claimed it.
+  expect(inHand(b, ms(6))).toEqual([["Filter", "Unassigned", false]]);
+  // Given to someone it is theirs, though nobody has claimed it.
   const fields = { ...fieldsOf(b.item(id)), worker: agent("Tester"), assignee: agent("Tester") };
   b.run({ type: "edit", id, fields }, { min: 7 });
   expect(moving([b.p], ms(8))).toEqual([]);
-  expect(inHand(b, ms(8))).toEqual([["Filter", "Being worked on", false]]);
+  expect(inHand(b, ms(8))).toEqual([["Filter", "In progress", false]]);
   // A claim that ran out stays so, whoever writes on the work.
   b.run({ type: "claim", id, worker: agent("Builder") }, { ...opts, min: 10 });
   b.run({ type: "comment", id, note: "How is it going?" }, { min: 60 });
@@ -361,7 +344,7 @@ test("how work stands reads the same wherever it shows, waiting before blocked (
   expect(standing(b, [review, named, doing, blocked, todo, later], ms(0))).toEqual([
     ["Filter sweep", "waiting", "Waiting for you"],
     ["Wire jack", "waiting", "Waiting for Alex"],
-    ["Tune resonance", "inWork", "Being worked on"],
+    ["Tune resonance", "inWork", "In progress"],
     ["Case", "blocked", "Blocked"],
     ["Pick knobs", "todo", "To do"],
     // Later is planned as well (B65).
@@ -420,7 +403,7 @@ test("work in hand is what agents, sessions and people hold, in their words (B58
   expect(inHand(b, ms(2), holds)).toEqual([
     ["Wire jack", "Waiting for your permission", true],
     ["Tune resonance", "Working", false],
-    ["Paint case", "Being worked on", false],
+    ["Paint case", "In progress", false],
     ["Filter sweep", "Waiting for you", true],
   ]);
   // Only the agent's own task is a task; the owner's subtask the agent works on is not (B59).
@@ -581,13 +564,6 @@ test("an agent's review stays out of Needs you and says quietly who has it (B58)
   // On Agents nobody waits for the owner: Builder sent the work, and goes on.
   const crewed = crew({ projects, told: [], now: ms(0), today: ms(-600) });
   expect(crewed.map((row) => [row.name, row.state])).toEqual([["Builder", "working"]]);
-  // The context folder's NOW.md leaves it out too.
-  const page = contextPages(projects, { now: at(0) }).get("NOW.md") ?? "";
-  const waits = page.split("## Waiting on the owner")[1]?.split("\n## ")[0] ?? "";
-  expect(waits).toContain("Wire jack");
-  expect(waits).toContain("Pick knobs");
-  expect(waits).not.toContain("Filter sweep");
-  expect(waits).not.toContain("Paint case");
 });
 
 test("owner work waiting on a person under an agent's review still waits (B58)", () => {
@@ -902,8 +878,6 @@ test("agent reviews stay out of every owner count (B60)", () => {
   expect(crew({ projects, told: [], now: ms(0), today: ms(-600) }).map((r) => r.state)).toEqual(
     expect.not.arrayContaining(["waits"]),
   );
-  const page = contextPages(projects, { now: at(0) }).get("NOW.md") ?? "";
-  expect(page).toContain("Nothing waits on the owner.");
   // Work with no agent as its worker names the first agent reviewing it.
   b.edit(sweep, { worker: null }, { min: -60 });
   expect(moving([b.p], ms(0)).map((r) => [r.agent, r.text])).toEqual([["Checker", words]]);
@@ -1078,7 +1052,7 @@ test("a check passed on by a reviewer names the worker and what it delivered (B6
     concerns: [],
     reviewed: { by: "Checker", note: "Fine by me" },
   });
-  expect(said([b.p]).at(-1)).toEqual(["verify", "Wire jack", "Check “Wire jack”", "Checker"]);
+  expect(said([b.p]).at(-1)).toEqual(["verify", "Wire jack", "Review “Wire jack”", "Checker"]);
 });
 
 test("work an agent closed before the owner checked it shows for a week, subtasks included (B60)", () => {

@@ -14,7 +14,6 @@ button.item-row:hover{background:#f1f5f3}
 .item-row>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
 .item-row .tile-status{margin:0;font-size:11px}
 .key{font-family:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:11.5px;font-weight:600;color:#53635e}
-.project-bar .prefix{font-size:11.5px;font-weight:650;color:#53635e;border:1px solid #d9e0dc;border-radius:5px;padding:1px 6px;margin-left:-10px}
 .item-row .key{flex:none}
 .focus-alert{margin:0;font-size:12.5px;color:#8a2f1d}
 .suggestion-row{display:grid;gap:8px;padding:10px 12px;margin:8px 0;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}
@@ -28,8 +27,6 @@ button.item-row:hover{background:#f1f5f3}
 .focus-sessions b,.focus-sessions small{overflow-wrap:anywhere}
 .focus-sessions .waiting-text{color:#5b6965}
 .focus-sessions .text-link{font-size:12px;padding:0}
-.harness-settings label.check{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:10px}
-.harness-settings label.check input{width:auto;margin:0}
 .harness-state{margin:4px 0 10px;color:#3e5149}
 .harness-state.absent,.harness-state.slow,.harness-state.oversized,.harness-state.invalid{color:#8a4b14}
 /* Sessions on work (ADR 0030, B29). */
@@ -41,10 +38,10 @@ button.item-row:hover{background:#f1f5f3}
 .session-details dd{margin:0;overflow-wrap:anywhere}
 .session-details pre.waiting-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f4f6f5;padding:6px;border-radius:6px;margin:0}
 .rows-choice{display:flex;align-items:center;gap:6px;font-size:13px}
-/* Agents page: Sessions and Sources (ADR 0030) */
-.agent-panel.page.sessions,.agent-panel.page.sources{max-width:none}
+/* Agents page: Sessions (ADR 0030) */
+.agent-panel.page.sessions{max-width:none}
 .agent-head{flex-wrap:wrap}
-.agent-panel .sessions-view,.agent-panel .sources-view,.sessions-view section{padding:0}
+.agent-panel .sessions-view,.sessions-view section{padding:0}
 .sessions-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,330px);gap:22px;align-items:start}
 .sessions-view>p,.sessions-view>button{grid-column:1/-1}
 .sessions-main{min-width:0;display:flex;flex-direction:column;gap:10px}
@@ -65,27 +62,14 @@ button.item-row:hover{background:#f1f5f3}
 .sessions-table tr.stale td{color:#8a9893}
 .sessions-table tr.selected td{background:#eef6f2}
 .sessions-table .text-link{text-align:left;padding:0}
-.sources-view{display:flex;flex-direction:column;gap:8px;max-width:900px}
-.sources-view h3{margin:14px 0 2px}
 .machine-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
 .machine-cards article{border:1px solid #e3e9e6;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
 .machine-cards p{margin:0;font-size:13px;line-height:1.45}
 .machine-cards .advice{color:#7a4600}
 .local-notice,.sessions-view .local-notice{border:1px solid #cfe0d8;background:#f4faf7;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;max-width:720px}
 .local-notice p{margin:0;font-size:13px;line-height:1.5}
+.local-notice ul{margin:0;padding-left:20px;font-size:13px;line-height:1.6}
 .local-notice code{font-size:12px;overflow-wrap:anywhere}
-.local-sources{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.local-sources li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
-.local-sources small{color:#5b6b64;overflow-wrap:anywhere}
-.agent-panel section.answering{display:flex;flex-direction:column;gap:6px;padding:0}
-.agent-panel .answering label.check{flex:none;display:flex;flex-direction:row;align-items:center;gap:8px;width:auto;border:0;padding:4px 0;background:none;color:inherit;font-size:13px}
-.answering label.check input{width:auto;margin:0;flex:none}
-.agent-panel .answering .source-line{margin:0;font-size:13px}
-.agent-panel .source-line small{display:inline}
-.agent-panel .answering details{margin:4px 0}
-.answering h3{margin:14px 0 2px}
-.answering .commands pre{margin:0;white-space:pre-wrap}
-.answering .commands{margin:0;padding:8px 10px;background:#f4f6f5;border:1px solid #e3e9e6;border-radius:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .capabilities td small,.capabilities th small{display:block;color:#5b6965;font-weight:400}
 .capabilities [data-level=yes]{color:#14513f;font-weight:600}
 .capabilities [data-level=no],.capabilities [data-level=partly]{color:#8a4b14}
@@ -99,19 +83,63 @@ button.item-row:hover{background:#f1f5f3}
 @media(max-width:600px){.sessions-table :is(th,td):nth-child(3){display:none}.sessions-table td:first-child{min-width:80px}.sessions-table :is(th,td){padding:6px 5px}}
 .agent-panel label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;width:auto;border:0;padding:0;background:none}
 .agent-panel label.rows-choice select{width:auto;min-width:0}
-.agent-panel .harness-settings label:not(.check){flex:0 0 140px}
-.context-settings{display:flex;flex-direction:column;gap:8px}
-.context-settings h4{margin:12px 0 0;font-size:13px}
-.context-settings .grow{flex:1;display:flex;flex-direction:column;gap:2px}
-.context-settings .link{background:none;border:0;padding:0;color:#14513f;text-decoration:underline;cursor:pointer;font-size:13px}
-.context-projects,.edited-files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
-.edited-files code{overflow-wrap:anywhere}
-:is(.context-settings,.link-settings) label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
-:is(.context-settings,.link-settings) label.check input{width:auto;margin:0}
-.context-settings .row{display:flex;align-items:flex-end;gap:8px}
-.context-settings .grow{text-align:left}
-.context-settings>*{text-align:left}
-.context-settings .grow{align-items:stretch}.context-settings .grow>span,.context-settings .grow{justify-content:flex-start}
+/* Sync between computers (B103) */
+.server-settings{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left}
+.server-settings :is(p,h4){margin:0}
+.server-settings h4{margin-top:8px;font-size:13px}
+.server-settings [role=alert]:empty{position:absolute;padding:0}
+.server-settings form{margin:0;padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:100%;max-width:520px}
+.server-settings label{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;text-align:left}
+.server-settings .row{justify-content:flex-start;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;width:100%}
+.server-settings .row .grow{flex:1 1 200px;width:auto;min-width:0}
+.server-code .req-copy code{flex:none;font-size:20px;letter-spacing:.06em}
+.server-computers{list-style:none;margin:0;padding:0;width:100%;max-width:640px}
+.server-computers li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #e5ede9}
+.server-computers .grow{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.server-computers small{display:block;color:#4d655c}
+.server-computers em{margin-left:8px;padding:1px 7px;border-radius:9px;background:#fbeeea;color:#8a2f1d;font-size:12px;font-style:normal}
+/* Whose computers count here (B106) */
+.server-computers .server-counts{color:inherit}
+.server-computers .server-counts:is([data-counts=unknown],[data-counts=disputed],[data-counts=removed]){color:#8a2f1d}
+.server-first{display:contents;scroll-margin-top:16px}
+.server-first:has(>*){display:flex;flex-direction:column;gap:10px;width:100%}
+.server-note{display:flex;flex-direction:column;align-items:flex-start;gap:10px;box-sizing:border-box;width:100%;max-width:640px;border:1px solid #b9d6c8;border-radius:10px;padding:14px;background:#f3faf6}
+.server-note[data-tone=warn]{border-color:#efcabf;background:#fbeeea;color:#8a2f1d}
+.server-note p{overflow-wrap:anywhere}
+.server-note h4{margin:0}
+.server-settings .server-leaves{flex:1 0 100%;max-width:none;box-sizing:border-box;border:1px solid #cfded7;border-radius:10px;padding:14px}
+.server-leaves fieldset{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;border:0;padding:0}
+.server-leaves legend{padding:0 0 4px;font-size:13px;font-weight:600}
+.server-settings .server-leaves label.check{display:flex;flex-direction:row;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+.server-leaves label.check input{flex:none;width:auto;margin:2px 0 0}
+.server-leaves label.check span{min-width:0}
+.server-settings .server-leaves .row button{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
+/* Keys of agents in the cloud (B105) */
+.agent-panel .cloud-keys{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px 0 16px;text-align:left}
+.cloud-keys :is(p,h3,h4,dl,ol,fieldset){margin:0}
+.cloud-keys h4{margin-top:8px;font-size:14px}
+.cloud-keys [role=alert]:empty{position:absolute;padding:0}
+.cloud-keys .server-computers{max-width:none}
+.key-steps{display:flex;flex-wrap:wrap;gap:8px}
+.cloud-keys .check b{display:block}
+.cloud-keys .server-computers details{flex:1 0 100%;margin:0}
+.agent-panel .cloud-keys form{padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:12px;width:100%;max-width:560px}
+.agent-panel .cloud-keys label:not(.check){flex:none;width:100%;max-width:320px}
+.cloud-keys fieldset{display:flex;flex-direction:column;gap:6px;min-width:0;border:0;padding:0}
+.cloud-keys legend{padding:0 0 4px;color:#506a60;font-size:12px}
+.agent-panel .cloud-keys label.check{flex:none;display:flex;flex-direction:row;align-items:flex-start;gap:8px;width:auto;border:0;padding:0;background:none;color:inherit;font-size:13px}
+.cloud-keys label.check input{flex:none;width:auto;margin:2px 0 0}
+.agent-panel .made-key{display:flex;flex-direction:column;align-items:flex-start;gap:10px;box-sizing:border-box;width:100%;border:1px solid #b9d6c8;border-radius:10px;padding:14px;background:#f3faf6}
+.made-key h4{margin:0}
+.cloud-setup{display:flex;flex-direction:column;gap:12px;width:100%;margin-top:8px;font-size:13px}
+.cloud-setup fieldset{flex-flow:row wrap;gap:4px 16px}
+.cloud-setup legend{float:left;width:100%}
+.cloud-setup dt{font-weight:600}
+.cloud-setup dd{margin:2px 0 12px;line-height:1.5}
+.cloud-setup dd p{margin:0 0 6px}
+.cloud-setup ol{padding-left:20px}
+.cloud-setup figure{margin:6px 0}
+.cloud-setup code{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Remembered app setup (ADR 0038) */
 .app-setup {

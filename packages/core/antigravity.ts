@@ -17,7 +17,7 @@ export type AntigravityRecord = {
   cwd?: string;
   model?: string;
 };
-/** Working without a sign for this long says nothing any more: Antigravity may have been closed. */
+/** Working without a sign for this long says nothing now: Antigravity may have been closed. */
 export const antigravitySilentMs = 3_600_000;
 
 const events: Record<string, AntigravityKind> = {

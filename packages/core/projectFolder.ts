@@ -32,8 +32,10 @@ export function hadFolder(holders: readonly Holder[]) {
   const had = holders.filter(({ removed }) => removed).map(({ title }) => quoted(title));
   const [one = "", ...more] = had;
   if (!one) return undefined;
-  const [have, back] = more.length ? ["they have", "one of them"] : ["it has", one];
-  return `You removed ${listed(had)} from Hub, and ${have} this folder. This adds a new project. To get ${back} back instead, open Projects, press the three dots and choose Removed projects.`;
+  const [have, back] = more.length
+    ? ["they're still linked", "one of them"]
+    : ["it's still linked", one];
+  return `You removed ${listed(had)} from Hub, but ${have} to this folder. This adds a new project. To get ${back} back instead, open Projects, press the three dots and choose Removed projects.`;
 }
 /**
  * Whether the folder can be the new project's: `held` when a project in Hub has it, and `removed`
@@ -45,6 +47,6 @@ export const folderIs = ({ holders }: Pick<ChosenFolder, "holders">) =>
 export function heldWords({ holders }: Pick<ChosenFolder, "holders">) {
   const names = listed(holders.map(({ title }) => quoted(title, 60)));
   if (folderIs({ holders }) === "held")
-    return `${names} ${holders.length > 1 ? "have" : "has"} this folder in Hub already, so a new project can't start from it.`;
-  return `You removed ${names} from Hub, and ${holders.length > 1 ? "they have" : "it has"} this folder.`;
+    return `${names} already ${holders.length > 1 ? "have" : "has"} this folder, so you can't start a new project from it.`;
+  return `You removed ${names} from Hub, but ${holders.length > 1 ? "they're still linked" : "it's still linked"} to this folder.`;
 }

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, openPicture } from "./fixtures/idea-page";
-import { choose, everyIssue, goTo, issue, issuesView, settingsButton, view } from "./fixtures/nav";
+import { choose, everyIssue, goTo, issue, issuesView, openSettings, view } from "./fixtures/nav";
 
 /* The owner names the columns and the statuses, and every page says those names (B154, ADR 0078). A
    stubbed desktop answers by the store's rules. Everything in it is made up. */
@@ -21,20 +21,29 @@ function rename(d: IdeaDesk) {
 }
 /** Whatever is in the page with a name of Hub's own in it, also what only a screen reader says. */
 const hubs = (page: Page) =>
-  page.evaluate((words) => {
-    const theirs = new RegExp(`(^|[^\\p{L}])(${words.join("|")})($|[^\\p{L}])`, "u");
-    const said: string[] = [];
-    for (const el of document.querySelectorAll("body *")) {
-      if (el.closest("script,style")) continue;
-      for (const name of ["aria-label", "title", "placeholder", "data-drop"])
-        said.push(el.getAttribute(name) ?? "");
-      for (const node of el.childNodes)
-        if (node.nodeType === Node.TEXT_NODE) said.push(node.textContent ?? "");
-    }
-    return [...new Set(said.filter((one) => theirs.test(one)))];
-  }, Object.keys(own));
+  page.evaluate(
+    (words) => {
+      const theirs = new RegExp(`(^|[^\\p{L}])(${words.join("|")})($|[^\\p{L}])`, "u");
+      const said: string[] = [];
+      for (const el of document.querySelectorAll("body *")) {
+        if (el.closest("script,style")) continue;
+        // What agents are at in an epic is a part of its page, and no status that can be renamed.
+        if (el.matches('[data-part="doing"], [data-part="doing"] > h2')) continue;
+        for (const name of ["aria-label", "title", "placeholder", "data-drop"])
+          said.push(el.getAttribute(name) ?? "");
+        // "Review" is also what the owner is asked to do, in the Inbox and on a button. Any other
+        // name of Hub's still counts there.
+        const asks = el.matches('.ip-word, select[aria-label="Kind"] option, .epic-go');
+        for (const node of el.childNodes)
+          if (node.nodeType === Node.TEXT_NODE && !(asks && node.textContent === "Review"))
+            said.push(node.textContent ?? "");
+      }
+      return [...new Set(said.filter((one) => theirs.test(one)))];
+    },
+    [...Object.keys(own), "In progress"],
+  );
 /** Words that only look like one: the next row of the Inbox, a check, and what a project is at. */
-const others = /^(Next( \(J\))?|Review .+|Now: )$/;
+const others = /^(Next( \(J\))?|Review:? .+|Now: )$/;
 /** Opens everything that is folded, so that what it says is there. */
 const unfold = (page: Page) =>
   page.evaluate(() => {
@@ -79,7 +88,9 @@ test("every page has the owner's own names for the columns and the statuses (B15
   await page.keyboard.press("Escape");
   await openPicture(page);
   await button(view(page), "Print the case").first().click();
-  await expect(view(page)).toContainText("while the epic is under Someday");
+  await expect(view(page)).toContainText(
+    "While the epic is under Someday, agents won't work on these issues.",
+  );
   await clean(page, "an epic under Later");
   for (const name of ["List", "Board", "Backlog"] as const) {
     await openPicture(page);
@@ -87,7 +98,7 @@ test("every page has the owner's own names for the columns and the statuses (B15
     if (name === "List") await everyIssue(page);
     await clean(page, name);
     if (name === "Backlog")
-      await expect(view(page)).toContainText("1 waits for an epic under Someday");
+      await expect(view(page)).toContainText("1 issue in an epic under Someday");
   }
   // What an agent moves while the owner is in the page stays where it stood and says so.
   await openPicture(page);
@@ -111,15 +122,14 @@ test("every page has the owner's own names for the columns and the statuses (B15
   await clean(page, "Agents");
   await goTo(page, "Projects");
   await clean(page, "Projects");
-  await settingsButton(page).click();
-  const box = page.getByRole("dialog", { name: "Settings" });
-  for (const name of ["Issue statuses", "When epics are planned"]) {
-    await button(box, name).click();
+  const box = await openSettings(page, "Statuses and labels");
+  for (const name of ["Issue statuses", "Roadmap columns"]) {
+    await box.getByRole("tab", { name }).click();
     if (name === "Issue statuses") {
       // Help opens on focus too, and Escape closes only that.
       const [about, tip] = [button(box, "About this list"), box.getByRole("tooltip")];
       await about.focus();
-      await expect(tip).toContainText("everything it waits for is in To check or Shipped.");
+      await expect(tip).toContainText("everything that blocks it is in Shipped.");
       await page.keyboard.press("Escape");
       await expect(tip).toHaveCount(0);
       await expect(box).toBeVisible();

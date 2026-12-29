@@ -15,7 +15,6 @@ import {
 import { Conflict, details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
-import { contextPages } from "../packages/core/context";
 import { feedNow } from "../packages/core/feed";
 import { groomWords } from "../packages/core/groom";
 import { agentGuide } from "../packages/core/guide";
@@ -209,13 +208,13 @@ test("an idea ends once, and only a dropped one opens again", () => {
 
 /* What a copied conversation says */
 
-const from = "Hub copied this from an idea that was in no project";
-const how = "Each message stands in a quote, below who wrote it.";
+const from = "Hub copied this from an idea that wasn't in a project";
+const how = "Each message is quoted, with its author above it.";
 /** Whatever ends a line for a window, a terminal or a program that reads the text. */
 const breaks = ["\r\n", "\n", "\v", "\f", "\r", "\u001c", "\u001d", "\u001e", "\u0085"];
 const ends = /(\r\n|\u2028|\u2029|(?!\t)\p{Cc})/u;
 /**
- * A copy as somebody reads it who only knows that a line with a mark is quoted: what stands
+ * A copy as someone reads it who only knows that a line with a mark is quoted: what stands
  * outside a quote, a line each, and what each quote says without its marks.
  */
 function read(text: string) {
@@ -363,7 +362,7 @@ test("nothing in a message passes for Hub's words or for another message, and no
       ]);
     else
       expect(description).toBe(
-        `${from}. Its first message is too long to stand here, so the whole conversation is in the comments.`,
+        `${from}. Its first message is too long to fit here, so the whole conversation is in the comments.`,
       );
     const parts = comments.map((one, i) => {
       const [top, ...others] = read(one);
@@ -479,7 +478,7 @@ test("a first message goes in the description up to the last character that fits
   expect(sized(1 + room)).toMatchObject({ comments: [] });
   expect(sized(1 + room).description).toHaveLength(descriptionMost);
   const over = sized(2 + room);
-  expect(over.description).toContain("too long to stand here");
+  expect(over.description).toContain("too long to fit here");
   expect(over.comments).toHaveLength(1);
 });
 
@@ -534,7 +533,7 @@ test("an issue of the owner's that was always in Later with nothing on it is an 
   l.move(area, { parent: top });
   l.act(issue("Tune it", { parent: area, lane: "Now", priority: "High" }));
   expect(l.plain()).toEqual([l.id, second]);
-  // Nor what somebody writes of the area in passing, by its key or its ID.
+  // Nor what someone writes of the area in passing, by its key or its ID.
   const about = `The rest of ${itemKeys(l.state.p).get(area)} (${top}) is as it was`;
   const other = l.act(issue("Quiet the case"));
   l.act({ type: "comment", id: other, note: about }, asBuilder);
@@ -690,9 +689,9 @@ const planned: Record<string, (l: Later) => void> = {
     l.act({ type: "release", id: l.id });
     l.move(l.id, { stage: "To do", worker: null });
   },
-  "somebody holds it": (l) =>
+  "someone holds it": (l) =>
     put(l, l.id, { lease: { client: "g/build", until: now.toISOString() } }),
-  "somebody held it": (l) => {
+  "someone held it": (l) => {
     put(l, l.id, { lease: { client: "g/build", until: now.toISOString() } });
     put(l, l.id, { lease: null });
   },
@@ -701,7 +700,7 @@ const planned: Record<string, (l: Later) => void> = {
   "it was accepted from triage": (l) => put(l, l.id, { suggestion: "accepted" }),
   "it is parked": (l) => put(l, l.id, { suggestion: "parked" }),
   "it was put away": (l) => l.act({ type: "dismiss", id: l.id }),
-  "it is a bug somebody reported": (l) => put(l, l.id, { origin: "report" }),
+  "it is a bug someone reported": (l) => put(l, l.id, { origin: "report" }),
   "it has a milestone": (l) => {
     const milestone = l.act({
       type: "create",
@@ -715,8 +714,8 @@ const planned: Record<string, (l: Later) => void> = {
     l.move(l.id, { due: tomorrow });
     l.move(l.id, { due: null });
   },
-  "it is somebody's": (l) => l.move(l.id, { assignee: builder }),
-  "it was somebody's": (l) => {
+  "it is someone's": (l) => l.move(l.id, { assignee: builder }),
+  "it was someone's": (l) => {
     l.move(l.id, { assignee: builder });
     l.move(l.id, { assignee: null });
   },
@@ -736,7 +735,7 @@ const planned: Record<string, (l: Later) => void> = {
     l.act({ type: "hold", id: l.id, reason: "No parts" });
     l.act({ type: "unhold", id: l.id });
   },
-  "it is given to somebody in a session": (l) => put(l, l.id, { assignment: { session: uuid() } }),
+  "it is given to someone in a session": (l) => put(l, l.id, { assignment: { session: uuid() } }),
   "it has something delivered": (l) => put(l, l.id, { candidate: "a".repeat(40) }),
   "a check is open": (l) => put(l, l.id, { check: { id: uuid() } }),
   "a question holds it": (l) => put(l, l.id, { heldFor: uuid() }),
@@ -750,7 +749,7 @@ const planned: Record<string, (l: Later) => void> = {
   },
   "it is in the owner's documents": (l) => put(l, l.id, { ref: "SYN-7" }),
   "it has a field that comes later": (l) => put(l, l.id, { estimate: 3 }),
-  "somebody asks something about it": (l) => {
+  "someone asks something about it": (l) => {
     asked(l, question);
     expect(openOn(l.state.p, l.id)).toHaveLength(1);
   },
@@ -785,7 +784,7 @@ const planned: Record<string, (l: Later) => void> = {
     const from = { type: "item", id: l.id } as const;
     l.act({ type: "requirement", fields: { title: "Two voices" }, from } as WorkInput);
   },
-  "it comes next in somebody's session": (l) => {
+  "it comes next in someone's session": (l) => {
     const id = l.act(issue("Tune it"));
     put(l, id, { assignment: { session: uuid(), followUp: l.id } });
   },
@@ -820,13 +819,13 @@ const planned: Record<string, (l: Later) => void> = {
   },
   "its area was claimed and nothing else changed": (l) => put(l, l.area(), {}, "claim"),
   "its area is under way, with a priority": (l) => l.area({ stage: "Doing", priority: "High" }),
-  "its area is somebody's": (l) => l.area({ assignee: builder }),
+  "its area is someone's": (l) => l.area({ assignee: builder }),
   "its area belongs to a milestone": (l) => {
     const fields = { kind: "Milestone", title: "First batch" };
     l.area({ milestone: l.act({ type: "create", fields } as WorkInput) });
   },
   "its area is on hold": (l) => l.act({ type: "hold", id: l.area(), reason: "After the show" }),
-  "somebody commented on its area": (l) =>
+  "someone commented on its area": (l) =>
     l.act({ type: "comment", id: l.area(), note: "For release 2" }),
   "other work waits for its area": (l) => l.act(issue("Ship it", { dependencies: [l.area()] })),
   "its area has a level of its own": (l) =>
@@ -1036,7 +1035,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(awayWords(item())).toBe("Won't do");
       // Put back it is the idea it was, and still nothing for triage. No agent can do that.
       expect(canGoBack(b.state.p, item(), now), what).toBe(true);
-      expect(backWords(b.state.p, item())).toBe("Put back as an idea");
+      expect(backWords(b.state.p, item())).toBe("Restore as idea");
       const call = { type: "triage", id, outcome: "back", note: "Needed" } as const;
       expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
       b.act({ type: "triage", id, outcome: "back" });
@@ -1330,7 +1329,9 @@ test("a plan for a part ends once nobody works on what it is in, and says why", 
     for (const plan of plans) {
       const { resolution } = b.request(plan);
       expect(resolution, what).toMatchObject({ outcome: "ended", by: { actor: "Owner" } });
-      expect(planSettled(p, b.request(plan)), what).toBe(`${words}, so this plan needs no answer.`);
+      expect(planSettled(p, b.request(plan)), what).toBe(
+        `${words}, so you don't need to answer this plan.`,
+      );
     }
     // The parts are as they were, and the write's own entry comes last.
     for (const one of [part, deep]) {
@@ -1382,8 +1383,8 @@ test("every plan for a part ends, however many there are, and a new one can be s
   // The same once the owner has said that the whole of it won't be done.
   b.act({ type: "dismiss", id });
   for (const [one, why] of [
-    [part, "The owner put PS-1 above this away, so leave it."],
-    [id, "The owner put this away, so leave it."],
+    [part, "The owner dropped PS-1 above this, so leave it."],
+    [id, "The owner dropped this, so leave it."],
   ] as const)
     expect(refusal(() => sent(b, one))).toEqual({ reason: "invalid", why });
   b.act({ type: "accept", id });
@@ -1393,7 +1394,7 @@ test("every plan for a part ends, however many there are, and a new one can be s
   expect(b.request(plan).resolution).toMatchObject({ outcome: "ended" });
 });
 
-test("a plan for a part stays while somebody can still work there", () => {
+test("a plan for a part stays while someone can still work there", () => {
   const b = at("hands-on");
   const id = b.act(issue("Quiet the case"));
   const part = b.act(step("Cut the foam", id));
@@ -1459,7 +1460,7 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   };
   expect(found()).toEqual({ open: [hum, hiss], stays: [] });
   park(b, hiss);
-  expect(found()).toEqual({ open: [hum], stays: [[hiss, "kept for later, stays open"]] });
+  expect(found()).toEqual({ open: [hum], stays: [[hiss, "kept for later, so it stays open"]] });
   // Nor does an agent that reads the work find it among the bugs to fix there.
   const store = await openCatalog(":memory:");
   try {
@@ -1479,20 +1480,19 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
 test("agents are told whom Later keeps waiting, and that an idea isn't planned", async () => {
   const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const told = await descriptions();
-  const readme = contextPages([], { now }).get("README.md") ?? "";
-  for (const text of [agentGuide, readme]) {
+  for (const text of [agentGuide]) {
     expect(text).toContain("Leave the issues of an epic under Later alone");
     expect(text).toContain("Only what is accepted is planned: a parked idea isn't.");
     expect(text).toContain("`idea` suggests what the product could do.");
   }
   // Nothing they read calls an idea work for later, or Later the place for ideas.
-  for (const text of [agentGuide, readme, issueStandard, skill, ...Object.values(told)])
+  for (const text of [agentGuide, issueStandard, skill, ...Object.values(told)])
     expect(text).not.toMatch(/Later holds|for later/);
   for (const words of Object.values(triageSays))
     if (typeof words === "string") expect(words).not.toMatch(/for later/);
   expect(told.triage).toContain("park (keep it as an idea, which isn't planned)");
   // The schema of `plan` has all four decisions, and the tool says whose they are.
-  expect(told.schema).toContain("only the owner can promote, move, drop or bring back an idea");
+  expect(told.schema).toContain("only the owner can promote, move, drop or restore an idea");
 });
 
 test("words about what is parked don't say that it was put away", () => {

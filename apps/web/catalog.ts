@@ -1,15 +1,21 @@
 import { z } from "zod";
 import {
+  type CatalogNews,
   type Change,
   catalogNews,
+  type Differing,
   type LocationResult,
   locationResult,
+  notesResult,
   type Portfolio,
   type Project,
   project,
   type Result,
   result,
+  type StateRequest,
+  type StateResult,
   snapshot,
+  stateResult,
   type WorkResult,
   workResult,
 } from "../../packages/contracts";
@@ -27,6 +33,7 @@ import {
   discussionsWaiting,
   waitingFound,
 } from "../../packages/contracts/discussions";
+import { type ServerRequest, serverState } from "../../packages/contracts/joined";
 import {
   type Location,
   type LocationAction,
@@ -51,6 +58,7 @@ import {
   type ProjectsResult,
   projectsResult,
 } from "../../packages/contracts/projects";
+import { type PublishingRequest, publishingState } from "../../packages/contracts/publishing";
 import {
   type GithubKeysRequest,
   githubKeysResult,
@@ -66,7 +74,9 @@ import { sortLater } from "../../packages/core/ideas";
 import { keptOf } from "../../packages/core/images";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLocation } from "../../packages/core/locations";
+import { notesAtOnce } from "../../packages/core/notes";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
+import { asRead, readAnew } from "../../packages/core/readings";
 import { usesOf } from "../../packages/core/removedUses";
 import { requests } from "../../packages/core/requests";
 import { afterLook, type Finishing, type Held, lookTwice } from "../../packages/core/settle";
@@ -84,6 +94,7 @@ const key = "hub.demo.v2";
 
 import {
   defaults,
+  inProgress,
   type Preferences,
   preferences,
   upgradePreferences,
@@ -103,11 +114,13 @@ const browserData = snapshot.extend({
   away: z.strictObject({ project, at: z.iso.datetime() }).array().default([]),
   /** Whether ideas in Later are kept as such, as the catalog does it once for schema 36 (B65). */
   sorted: z.literal(true).optional(),
+  /** Whether Doing is called In progress, as the catalog does it once for schema 46 (B183). */
+  named: z.literal(true).optional(),
 });
 type BrowserData = z.infer<typeof browserData>;
 /** The demo before its first write, built once so its sample requests keep their times (B60). */
 let fresh: Project[] | undefined;
-/** What an older demo stored, sorted and stored at once, so that later work in Later stays planned. */
+/** What an older demo stored, sorted, so that later work in Later stays planned. */
 function sortDemo(data: BrowserData): BrowserData {
   const linked = new Set(
     data.discussions.flatMap(({ entries }) =>
@@ -116,19 +129,28 @@ function sortDemo(data: BrowserData): BrowserData {
   );
   const now = new Date();
   const projects = data.projects.map((p) => sortLater(p, linked, now));
-  const sorted = { ...data, projects, sorted: true as const };
+  return { ...data, projects, sorted: true };
+}
+/** What the catalog does once in an upgrade, for what an older demo stored, and stored at once. */
+function upgradeDemo(data: BrowserData): BrowserData {
+  const { definitions } = data;
+  const upgraded = {
+    ...(data.sorted ? data : sortDemo(data)),
+    ...(definitions && !data.named ? { definitions: inProgress(definitions) } : {}),
+    named: true as const,
+  };
   try {
-    localStorage.setItem(key, JSON.stringify(sorted));
+    localStorage.setItem(key, JSON.stringify(upgraded));
   } catch {
-    // The browser has no room left. The demo still opens, and sorts again the next time.
+    // The browser has no room left. The demo still opens, and does this again the next time.
   }
-  return sorted;
+  return upgraded;
 }
 function readDemo(): BrowserData {
   const raw = localStorage.getItem(key);
   if (raw) {
     const data = browserData.parse(JSON.parse(raw));
-    return data.sorted ? data : sortDemo(data);
+    return data.sorted && data.named ? data : upgradeDemo(data);
   }
   fresh ??= demoProjects(new Date());
   return {
@@ -138,6 +160,7 @@ function readDemo(): BrowserData {
     discussions: [],
     away: [],
     sorted: true,
+    named: true,
   };
 }
 export function demoSettings(input?: Preferences) {
@@ -145,7 +168,7 @@ export function demoSettings(input?: Preferences) {
   const legacy = localStorage.getItem("hub.definitions.v1");
   const current =
     ("definitions" in data && data.definitions) ||
-    (legacy ? upgradePreferences(JSON.parse(legacy)) : defaults());
+    (legacy ? inProgress(upgradePreferences(JSON.parse(legacy))) : defaults());
   if (!input) return current;
   const updated = new Map<string, Project>();
   const write = (p: Project) => updated.set(p.id, p);
@@ -321,20 +344,116 @@ let read: Project[] = [];
  * A big catalog comes in parts, and `heard` is called with each that isn't the last.
  */
 let unread: { id: string; title: string }[] = [];
+/** Those whose saved state differs from their history, as Hub said last (B160). */
+let differs: Differing[] = [];
+export const differingProjects = () => differs;
+/**
+ * What was read of a project before Hub said that it differs can come from the wrong state. So the
+ * questions for the projects are numbered. `wholeAt` says with which one a project was last read
+ * whole, and `doubted` from which one on that is enough, also once the state was rebuilt.
+ */
+let questions = 0;
+const wholeAt = new WeakMap<Project, number>();
+const doubted = new Map<string, number>();
+/** What Hub reads a project from, or that it has only the markers of some details (B104). */
+const readFrom = (id: string, of: readonly Differing[]) => {
+  const one = of.find((p) => p.id === id);
+  return !one || one.damaged ? "state" : one.lost ? "lost" : "history";
+};
+/**
+ * Hub says which of them differ. What was asked before question `from` doesn't count for a new one,
+ * and neither for one that has all of its details again. A state that was rebuilt gives what the
+ * history gave.
+ */
+function hear(now: Differing[], from: number) {
+  for (const { id } of [...differs, ...now]) {
+    const [before, after] = [readFrom(id, differs), readFrom(id, now)];
+    if (before === after || (before === "history" && after === "state")) continue;
+    doubted.set(id, from);
+    readAnew(id);
+  }
+  differs = now;
+}
+/** What was read of a project until now doesn't count, since it changed without a new entry (B106). */
+export function readsAnew(id: string) {
+  doubted.set(id, questions + 1);
+  readAnew(id);
+}
+const isSure = (p: Project) => (wholeAt.get(p) ?? 0) >= (doubted.get(p.id) ?? 0);
+/** `joined`, and it keeps with which question each project was last read whole. */
+function fitted(news: CatalogNews, had: readonly Project[], question: number) {
+  const before = new Map(had.map((p) => [p.id, p]));
+  const came = new Set(news.projects);
+  const rows = joined(news, had);
+  for (const p of rows ?? []) {
+    const was = before.get(p.id);
+    if (p === was) continue;
+    // Where only what is new came, the rest of it is as old as before.
+    wholeAt.set(p, was && !came.has(p) ? (wholeAt.get(was) ?? 0) : question);
+  }
+  return rows;
+}
+/** Those that can't be read stay as they were, at their place in `order` (B141). */
+function withUnread(rows: Project[], news: CatalogNews, before: readonly Project[]) {
+  const old = (news.unread ?? []).flatMap(
+    ({ id }) => (!rows.some((p) => p.id === id) && before.find((p) => p.id === id)) || [],
+  );
+  if (!old.length || !news.order) return rows;
+  const all = new Map([...rows, ...old].map((p) => [p.id, p]));
+  return news.order.flatMap((id) => all.get(id) ?? []);
+}
+/** The whole notes of these entries, by revision (B160). The demo has no other. */
+export async function readNotes(projectId: string, revisions: readonly number[]) {
+  const read = new Map<number, string>();
+  for (let from = 0; from < revisions.length; from += notesAtOnce) {
+    const some = revisions.slice(from, from + notesAtOnce);
+    for (const [revision, note] of notesResult.parse(
+      await window.portfolio?.notes?.({ projectId, revisions: some }),
+    ))
+      read.set(revision, note);
+  }
+  return read;
+}
+const askStates = async (input: StateRequest) => {
+  const answer = stateResult.parse(await window.portfolio?.states?.(input));
+  // What was asked until now can have been answered before Hub knew.
+  hear(answer.differs, questions + 1);
+  return answer;
+};
+/** Compares every saved state with its history, and gives those that differ. */
+export const checkStates = async () => (await askStates({ type: "check" })).differs;
+/** Nothing once these have a saved state again that is what their history gives, or why they don't. */
+export async function rebuildStates(ids: string[]): Promise<NotRebuilt | undefined> {
+  const { differs: left, why } = await askStates({ type: "rebuild", ids });
+  // Of one that lost details no rebuild helps, and the page says so (B104).
+  return left.some(({ id, lost }) => !lost && ids.includes(id)) ? (why ?? "failed") : undefined;
+}
+export type NotRebuilt = NonNullable<StateResult["why"]>;
 /** The projects that couldn't be read the last time, and whether they show as they were. */
 export const unreadProjects = () =>
   unread.map(({ id, title }) => ({ title, shows: read.some((p) => p.id === id) }));
 export async function load(heard?: () => void): Promise<Project[]> {
   if (!demo) {
-    const from = async (had: Project[]): Promise<Project[] | undefined> => {
-      const news = catalogNews.parse(await window.portfolio?.list(revisionsOf(had)));
-      const rows = joined(news, had);
+    const from = async (rows: Project[]): Promise<Project[] | undefined> => {
+      const had = rows.filter(isSure);
+      const question = ++questions;
+      const reply = await window.portfolio?.list(revisionsOf(had));
+      // A long history takes a second to look through, and it was looked through as it was read.
+      const news = reply?.checked
+        ? { ...catalogNews.parse({ ...reply, projects: [] }), projects: reply.projects }
+        : catalogNews.parse(reply);
+      const fits = fitted(news, had, question);
+      const now = fits && withUnread(fits, news, read);
       unread = news.unread ?? [];
+      const settled = (p: Project) => isSure(p) || unread.some(({ id }) => id === p.id);
+      hear(news.differs ?? [], question);
+      for (const p of now ?? []) if (doubted.has(p.id) && isSure(p)) asRead(p.id, p.history);
+      if (now && !now.every(settled)) return from(now);
       if (unread.length && unread.length === news.order?.length)
         throw Error("None of the projects can be read");
-      if (!rows || !news.more) return rows;
+      if (!now || !news.more) return now;
       heard?.();
-      return from(rows);
+      return from(now);
     };
     const rows = (await from(read)) ?? (await from([]));
     if (!rows) throw Error("The catalog didn't fit together");
@@ -366,9 +485,16 @@ export const readCommits = async (input: CommitsRequest): Promise<CommitsResult>
 export const canOpen = () => !demo && !!window.portfolio?.place;
 export const openPlace = async (input: PlaceRequest) =>
   placeResult.parse(await window.portfolio?.place?.(input));
+/** The server that this computer joins (B103). Desktop only. */
+export const askServer = async (input: ServerRequest) =>
+  serverState.parse(await window.portfolio?.server?.(input));
 /** The owner's GitHub keys: which are saved, never a key. Desktop only. */
 export const githubKeys = async (input: GithubKeysRequest) =>
   githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));
+/** Whether this window can publish a project (PH-113): the demo and an older desktop can't. */
+export const publishingReady = () => !demo && !!window.portfolio?.publishing;
+export const publishing = async (input: PublishingRequest) =>
+  publishingState.parse(await window.portfolio?.publishing?.(input));
 /** Reads or keeps a picture by its place in a request (B61). The demo draws its two and keeps them in the browser. */
 export async function askPicture(input: PictureRequest): Promise<PictureResult> {
   if (!demo) return pictureResult.parse(await window.portfolio?.images?.(input));
@@ -390,8 +516,24 @@ export async function askPicture(input: PictureRequest): Promise<PictureResult> 
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
 }
+/**
+ * What a write gave, whole again. Hub sends only the entries after the revision that was written at,
+ * and `had` is the project as the page had it then (B160).
+ */
+async function whole<T extends object>(reply: T, had: Project | undefined): Promise<T> {
+  const { project: now } = reply as { project?: Project };
+  if (!now || now.history[0]?.revision === 1) return reply;
+  const news: CatalogNews = { version: 2, projects: [now], order: [now.id] };
+  const [p] = (had && isSure(had) && joined(news, [had])) || [];
+  // What the page has can be behind what it wrote at, as after two writes in a row.
+  const project = p ?? (await load()).find(({ id }) => id === now.id);
+  if (!project) throw Error("The project didn't fit together");
+  return { ...reply, project };
+}
+const lastRead = (id: string | undefined) => read.find((p) => p.id === id);
 export async function submit(command: Change, jpeg?: string): Promise<Result> {
-  if (!demo) return result.parse(await window.portfolio?.save(command, jpeg));
+  if (!demo)
+    return whole(result.parse(await window.portfolio?.save(command, jpeg)), lastRead(command.id));
   return submitDemo(command, jpeg);
 }
 /** The demo's own, with the folder the project starts from, if it has one. */
@@ -438,7 +580,11 @@ export async function changeLocation(
   action: LocationAction,
   sample?: Location,
 ): Promise<LocationResult> {
-  if (!demo) return locationResult.parse(await window.portfolio?.manageLocation(action));
+  if (!demo)
+    return whole(
+      locationResult.parse(await window.portfolio?.manageLocation(action)),
+      lastRead(action.projectId),
+    );
   const projects = await load();
   const current = projects.find((p) => p.id === action.projectId);
   if (!current) return { ok: false, reason: "conflict" };
@@ -493,7 +639,7 @@ export async function submitWork(
         p,
         action,
         { look: () => askedNow(p.id), known: () => waitsNow, anyway },
-        async () => workResult.parse(await window.portfolio?.work(parsed.data)),
+        async () => whole(workResult.parse(await window.portfolio?.work(parsed.data)), p),
       );
     const projects = await load();
     const current = projects.find((row) => row.id === p.id);
@@ -596,7 +742,6 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
     function review() {
       return resolveFolders(
         { directories: examples, items: [], limited: false, skipped: 1 },
-        [],
         edits.overrides,
         (l) => projects.some((p) => p.locations.some((r) => duplicate(l, r))),
       );
@@ -622,12 +767,6 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "design":
       case "title":
       case "details":
-      case "watches":
-      case "configureWatch":
-      case "watch":
-      case "unwatch":
-      case "watched":
-      case "poll":
         return { kind: "error", reason: "invalid" };
       case "discard":
         edits = new FolderEdits();
@@ -635,9 +774,6 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "scan":
         edits = new FolderEdits();
         return { kind: "scan", report: review() };
-      case "boundary":
-      case "resetBoundaries":
-        return { kind: "error", reason: "invalid" };
       case "arrange":
         if (!edits.correct(review().directories ?? [], cmd.operation, cmd.ids))
           throw new Conflict();

@@ -1,11 +1,13 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { idleWords, putBack } from "./assignments";
 import { holdWords, inAgentReview, onHold, reviewText, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { hubNames, type Names } from "./names";
 import { moving, stateWords } from "./now";
 import { type RequirementView, requirements } from "./requirements";
 import { facts, isTop, shownUnder } from "./rollup";
+import { restWords } from "./wakePage";
 import { blockedBy } from "./work";
 
 /**
@@ -16,7 +18,7 @@ import { blockedBy } from "./work";
 /** A piece of open work's stage in words. Only Waiting is amber. */
 export type ChipState = "waiting" | "inWork" | "blocked" | "held" | "todo";
 
-/** What is said of work that somebody has in hand. Waiting on a person is the only amber state. */
+/** What is said of work that someone has in hand. Waiting on a person is the only amber state. */
 export type Held = { wait: boolean; text: string };
 
 /**
@@ -61,7 +63,7 @@ export function stageText(
     return inAgentReview(item) ? reviewText(item) : "In review";
   return state === "waiting"
     ? reviewText(item)
-    : { inWork: "Being worked on", blocked: "Blocked", todo: names["To do"] }[state];
+    : { inWork: names.Doing, blocked: "Blocked", todo: names["To do"] }[state];
 }
 
 /** The requirements an item is linked to, but for those the owner dropped, in the order they were linked (B62). */
@@ -76,7 +78,12 @@ export const servedBy = (p: Project, item: Item): RequirementView[] =>
  * what linked sessions that need you wait on, then what other linked sessions hold, then the rest in
  * Doing or Review. Agent tasks have no words of their own; they roll up into the owner's work (B59).
  */
-export function inWork(p: Project, now: number, holds: SessionHold[] = []): Map<string, Held> {
+export function inWork(
+  p: Project,
+  now: number,
+  holds: SessionHold[] = [],
+  names: Names = hubNames,
+): Map<string, Held> {
   const f = facts(p);
   const said = new Map<string, Held>();
   for (const r of moving([p], now, new Map([[p.id, holds]])))
@@ -95,14 +102,14 @@ export function inWork(p: Project, now: number, holds: SessionHold[] = []): Map<
       ? holdWords
       : waiting(item) || item.stage === "Review"
         ? reviewText(item)
-        : "Being worked on";
+        : (restWords(item, now) ?? (putBack(p, item) ? idleWords(item) : names.Doing));
     said.set(item.id, { text, wait: waiting(item) });
   }
   return said;
 }
 
 /**
- * How an agent task is marked wherever it shows: "Builder's own issue", by the
+ * How an agent task is marked wherever it shows: "Subtask by Builder", by the
  * agent Hub recorded, not the creator the item names. Null for the owner's work (B59).
  */
 export function agentMark(p: Project, item: Item) {
@@ -110,5 +117,5 @@ export function agentMark(p: Project, item: Item) {
   if (!f.agent.has(item.id)) return null;
   const made = f.created.get(item.id);
   const by = made?.agent ?? made?.by;
-  return by ? `${by}'s own issue` : "An agent's own issue";
+  return by ? `Subtask by ${by}` : "Subtask by an agent";
 }

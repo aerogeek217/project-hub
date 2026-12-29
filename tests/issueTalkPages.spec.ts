@@ -2,17 +2,30 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane, row } from "./fixtures/inbox";
 import { showWhose, start, topic, topicRow, topics } from "./fixtures/messages";
-import { entry, goTo, issue, issueRow, needYou, view } from "./fixtures/nav";
+import {
+  allSaid,
+  entry,
+  find,
+  goTo,
+  issue,
+  issueRow,
+  needYou,
+  says,
+  strip,
+  view,
+} from "./fixtures/nav";
 
 /* What Messages, the Inbox and an approval make of talk on an issue (B150, W28), with a synthetic
    catalog and Hub's real rules. */
 const soon = { timeout: 15_000 };
 type Hub = Awaited<ReturnType<typeof openHub>>;
-const talk = (page: Page) => issue(page).locator('details[data-fold="Messages"]');
-const thread = (page: Page, says: string | RegExp) =>
-  talk(page).locator(".here-list > li").filter({ hasText: says });
+const talk = (page: Page) => issue(page).getByRole("region", { name: "Conversation" });
+const thread = (page: Page, words: string | RegExp) =>
+  talk(page).locator(".here-list > li").filter({ hasText: words });
 const last = (page: Page) =>
-  view(page).getByText("Messages about an issue are on that issue. Search finds them here too.");
+  view(page).getByText(
+    "Messages about an issue are on that issue's page. You can also search for them here.",
+  );
 const on = (item: string, body: string, more: object = {}) => ({
   action: { type: "start", item, body, ...more },
 });
@@ -36,6 +49,7 @@ async function open(page: Page, title: string) {
   await goTo(page, "Issues");
   await issueRow(page, title).click();
   await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
+  await allSaid(issue(page));
 }
 const grants = [{ name: "Builder" }, { name: "Nav" }];
 const news = { kind: "update" };
@@ -125,22 +139,27 @@ test("a question on an issue is in the Inbox once, with its key, and leads to th
   await goTo(page, "Inbox");
   await expect(row(page, "Blue or green?")).toContainText("RA-1");
   await openRow(page, "Blue or green?");
-  await expect(pane(page)).toContainText("A question from Nav on RA-1.");
-  await pane(page).getByRole("button", { name: "Open the issue" }).click();
-  await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
-  await expect(thread(page, "Blue or green?").getByRole("listitem").first()).toBeFocused();
-  // Above the title it says so once, and the way from there is the form in the thread.
-  await issue(page).locator(".panel-asks").getByRole("button", { name: "Answer" }).click();
+  // It opens as the issue itself, the conversation at the question (B181).
+  const nav = "Nav asked you something here, and you haven't answered yet.";
+  await expect(says(pane(page))).toHaveText(nav);
+  await expect(pane(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
+  await expect(pane(page).getByRole("list", { name: "Messages about this" })).toContainText(
+    "Blue or green?",
+  );
+  await find(page, "RA-1");
+  await expect(says(issue(page))).toHaveText(nav);
+  // At the top it says so once, and the way from there is the form in the thread.
+  await strip(issue(page)).getByRole("button", { name: "Answer" }).click();
   const answer = thread(page, "Blue or green?").getByRole("form", { name: "Your answer" });
   await expect(answer.getByRole("textbox")).toBeFocused();
   await answer.getByRole("textbox").fill("Green.");
   await answer.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
-  await expect(issue(page).locator(".panel-asks")).toHaveCount(0);
+  await expect(says(issue(page))).not.toContainText("asked you");
   hub.close();
 });
 
-test("a message that only names the owner on an issue goes once they say they've seen it (B150)", async ({
+test("a message that only names the owner on an issue goes with one press at the top (B184, W21)", async ({
   page,
 }) => {
   const hub = await openHub(page, {
@@ -151,15 +170,17 @@ test("a message that only names the owner on an issue goes once they say they've
     },
   });
   await open(page, "Rear cover");
-  const above = issue(page).locator(".panel-asks");
-  await expect(above).toContainText("A message from Nav.", soon);
-  await above.getByRole("button", { name: "Read it" }).click();
-  await expect(thread(page, "squeaks").getByRole("listitem").first()).toBeFocused();
+  const above = strip(issue(page));
+  await expect(above).toContainText("Nav wrote to you. Reply or mark it as read.", soon);
+  await expect(above.locator(".sheet-turn")).toHaveText("New message");
+  // The topic has the same button, for an issue with several.
+  await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as read" })).toBeVisible();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await thread(page, "squeaks").getByRole("button", { name: "Mark as seen" }).click();
+  await above.getByRole("button", { name: "Mark as read" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
-  await expect(above).toHaveCount(0);
-  await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as seen" })).toHaveCount(
+  await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeFocused();
+  await expect(above).not.toContainText("wrote to you");
+  await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as read" })).toHaveCount(
     0,
   );
   hub.close();
@@ -187,10 +208,10 @@ test("Approve waits for a question on the issue, and leads to it there (B150, W2
   });
   await goTo(page, "Inbox");
   await openRow(page, /Rear cover/);
-  await expect(pane(page)).toContainText("Builder asked you something about this", soon);
+  await expect(pane(page)).toContainText("Builder has a question about this", soon);
   await pane(page).getByRole("button", { name: "Approve and close" }).click({ force: true });
   await expect(pane(page)).toContainText(
-    "Builder asked you something about this. Answer that first, and then you can approve it.",
+    "Builder has a question about this. Answer it first, then you can approve.",
   );
   await expect(pane(page).getByRole("button", { name: "Answer it" })).toBeFocused();
   await pane(page).getByRole("button", { name: "Answer it" }).click();
@@ -198,7 +219,7 @@ test("Approve waits for a question on the issue, and leads to it there (B150, W2
   await expect(answer.getByRole("textbox")).toBeFocused();
   await answer.getByRole("textbox").fill("Green.");
   await answer.getByRole("button", { name: "Answer", exact: true }).click();
-  await expect(pane(page)).not.toContainText("Builder asked you something about this", soon);
+  await expect(pane(page)).not.toContainText("Builder has a question about this", soon);
   hub.close();
 });
 
@@ -221,13 +242,13 @@ test("the owner moves a topic to the issue it names, and back (B150)", async ({ 
     await topic(page).getByRole("button", { name: "More for this topic" }).click();
     await topic(page).getByRole("button", { name, exact: true }).click();
   };
-  await choose("Move to an issue…");
-  const form = topic(page).getByRole("form", { name: "Move to an issue" });
+  await choose("Move to issue…");
+  const form = topic(page).getByRole("form", { name: "Move to issue" });
   await expect(form.getByRole("combobox")).toHaveValue(/.+/);
   await expect(form.locator("option:checked")).toHaveText("RA-2 Rear cover");
   await form.getByRole("button", { name: "Move", exact: true }).click();
   await expect(topic(page)).toContainText("You moved this to RA-2 Rear cover");
-  // It's on the issue with its title, its writer and its number, and not among the others any more.
+  // It's on the issue with its title, its writer and its number, and no longer among the others.
   await topic(page).getByRole("button", { name: "Open RA-2" }).click();
   await expect(thread(page, "brass hinge")).toContainText("Hinges");
   await expect(thread(page, "brass hinge")).toContainText("Nav");
@@ -239,9 +260,7 @@ test("the owner moves a topic to the issue it names, and back (B150)", async ({ 
   expect(entries?.[0]?.id).toBe(id);
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   await choose("Move off RA-2");
-  await expect(topic(page)).toContainText(
-    "moved this back among the topics about the whole project",
-  );
+  await expect(topic(page)).toContainText("made this a topic about the whole project again");
   await goTo(page, "Agents");
   await goTo(page, "Messages");
   await expect(topicRow(page, "Hinges").locator(".key")).toHaveCount(0);
@@ -262,10 +281,10 @@ test("a question that names nobody comes to the owner once they have the issue (
   await expect(thread(page, "Which hinge?")).toContainText("Nobody has answered yet");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0));
   await issue(page)
-    .getByRole("combobox", { name: "Who", exact: true })
+    .getByRole("combobox", { name: "Assignee", exact: true })
     .selectOption({ label: "You" });
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
-  await expect(issue(page).locator(".panel-asks")).toContainText("A question from Nav.");
+  await expect(says(issue(page))).toContainText("Nav asked you something here");
   await expect(thread(page, "Which hinge?").getByRole("button", { name: "Answer" })).toBeVisible();
   hub.close();
 });
@@ -282,10 +301,8 @@ test("Messages says what is true when all there is stands on issues, or was read
   });
   await goTo(page, "Messages");
   await expect(view(page)).toContainText("No topics here", soon);
-  await expect(view(page)).toContainText(
-    "Everything your agents and you wrote so far is on an issue.",
-  );
-  await expect(view(page)).not.toContainText("Nobody has written");
+  await expect(view(page)).toContainText("All messages so far are on issues.");
+  await expect(view(page)).not.toContainText("No messages for you here yet");
   // Away from Messages first, or the new topic could open there and be the one to come back to.
   await goTo(page, "Issues");
   // Something for them on an issue, which they have read since.
@@ -293,7 +310,7 @@ test("Messages says what is true when all there is stands on issues, or was read
   hub.agent("Nav", "discuss", start("How we name files", "By date.", news));
   await open(page, "Rear cover");
   await expect(thread(page, "The paint is here")).toBeVisible(soon);
-  await thread(page, "The paint is here").getByRole("button", { name: "Mark as seen" }).click();
+  await thread(page, "The paint is here").getByRole("button", { name: "Mark as read" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
   // A narrow window opens no topic by itself, so none stands beside the list once it's wide.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -303,7 +320,7 @@ test("Messages says what is true when all there is stands on issues, or was read
   await expect(view(page)).toContainText("Nothing new for you here.");
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(view(page)).toContainText(
-    "You've read what was written to you. What is about an issue is on that issue.",
+    "You're all caught up. Messages about an issue are on that issue's page.",
   );
   await expect(view(page)).not.toContainText("only written to each other");
   hub.close();

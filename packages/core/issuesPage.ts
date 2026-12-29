@@ -1,10 +1,10 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
-import { workedLast } from "./assignments";
+import { hasNow, idleWords, putBack, stepLeft, workedLast } from "./assignments";
 import { type Choice, chosenOnly, type LeftOut } from "./choice";
 import { awaitingDecision, onHold, returnedWords, waiting } from "./focus";
-import { holderOf, isBug, owner, personId } from "./issuePanel";
+import { isBug, owner, personId } from "./issuePanel";
 import { itemNumbers, parseKey } from "./keys";
 import { knownKeys } from "./keyText";
 import { rankBy } from "./next";
@@ -26,6 +26,7 @@ import { lastTouched, ownerOf, perProject } from "./tiers";
 import { awayWords } from "./triagePage";
 import { ownName } from "./typeName";
 import { putAway } from "./undo";
+import { type WaitsNow, waitNote } from "./wakePage";
 import { blockedBy } from "./work";
 
 /*
@@ -82,7 +83,12 @@ export type IssueRow = {
   under?: string;
   /** The epic it is in. */
   epic?: { id: string; title: string };
-  /** Who has it or works on something of their own for it, or who did it last once it was sent off. */
+  /**
+   * Who has it or works on something of their own for it, or who did it last once it was sent off.
+   * Nobody has what was put back while it was in work (B182).
+   */
+  /** Someone works on something of their own for it, such as an agent on a step. */
+  onStep?: true;
   who?: Participant;
   priority: string;
   changed: string;
@@ -109,7 +115,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
     const done = item.stage === "Done";
     const close = done ? closed.get(item.id)?.at : undefined;
     const sent = done || item.stage === "Review";
-    const who = holderOf(item) ?? (sent ? workedLast(p, item) : undefined);
+    const who = hasNow(p, item) ?? (sent ? workedLast(p, item) : undefined);
     const away = awayWords(item);
     const epic = items.get(epicAbove(p, item.id) ?? "");
     rows.set(item.id, {
@@ -134,17 +140,19 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
   }
   // Nobody has it, but an agent works on something of its own for it: then it is theirs.
   const steps = [...rows.values()].filter((row) => row.under && row.item.stage === "Doing");
-  for (const { under = "", who } of steps.sort((a, b) => (a.changed < b.changed ? 1 : -1))) {
+  for (const { under = "", who, item } of steps.sort((a, b) => (a.changed < b.changed ? 1 : -1))) {
     const above = rows.get(under);
-    if (above?.open && !above.who && who) above.who = who;
+    if (!above?.open || !who || stepLeft(above.project, item, above.item)) continue;
+    above.onStep = true;
+    above.who ??= who;
   }
   return rows;
 });
 
 const isOwner = (who: Participant | undefined) => !!who && personId(who) === personId(owner);
-/** What somebody is called in a row. */
+/** What someone is called in a row. */
 export const whoWords = (who: Participant | undefined) =>
-  !who ? "Nobody" : isOwner(who) ? "You" : who.name;
+  !who ? "Unassigned" : isOwner(who) ? "You" : who.name;
 /** Everybody who has something, for choosing one. The owner comes on their own. */
 export function whoIn(projects: readonly Project[]) {
   const all = new Map<string, Participant>();
@@ -291,29 +299,26 @@ export function finder(projects: readonly Project[], typed: string) {
 function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   const { item, key: name, project } = row;
   const { filters, choice, steps } = input;
-  const leaves = (is: string) => `${name} ${is}, so the filters leave it out.`;
+  const leaves = (is: string) => `${name} ${is}, so the filters hide it.`;
   if (choice.size && !choice.has(project.id))
-    return `${name} is in ${project.title}, which you haven't picked at the top.`;
-  if (row.gone) return leaves("went away with an answer that you took back");
+    return `${name} is in ${project.title}, which isn't selected at the top.`;
+  if (row.gone) return leaves("was removed when you undid an answer");
   if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
     return leaves(item.into ? "was merged into something else" : "won't be done");
-  if (row.under && !steps) return `${name} is one of the agents' own issues, and those are hidden.`;
+  if (row.under && !steps) return `${name} is an agent subtask, and those are hidden.`;
   const kinds: Record<IssueRow["sign"], string> = {
     ...{ task: "a task", bug: "a bug", idea: "an idea", epic: "an epic" },
     ...{ milestone: "a milestone", subtask: "a subtask" },
   };
   if (!ofType(row, filters.type)) return leaves(`is ${kinds[row.sign]}`);
-  if (row.away)
-    return leaves(item.suggestion === "open" ? "isn't sorted yet" : "is kept for later");
+  if (row.away) return leaves(item.suggestion === "open" ? "is new" : "is kept for later");
   if (!board && !ofStatus(row, filters.status, input)) {
     const at = placeName(row, input);
     const stands = row.sign === "epic" ? `is under ${at}` : `has the status ${at}`;
     return leaves(item.stage === "Done" ? "is done" : stands);
   }
   if (!ofWho(row, filters.who))
-    return leaves(
-      row.who ? `is with ${isOwner(row.who) ? "you" : row.who.name}` : "is with nobody",
-    );
+    return leaves(row.who ? `is with ${isOwner(row.who) ? "you" : row.who.name}` : "is unassigned");
   if (!ofEpic(row, filters.epic))
     return leaves(row.epic ? `is in ${quoted(row.epic.title, 60)}` : "isn't in an epic");
   return undefined;
@@ -411,7 +416,7 @@ export function letThrough(input: IssuesInput, board = false): Let {
 function hiddenWords(n: number, more: boolean, what: string) {
   const one = n === 1;
   const counted = more ? "more" : one ? "issue" : "issues";
-  return `${n} ${counted} ${one ? "has" : "have"} ${what}, but the filters leave ${one ? "it" : "them"} out.`;
+  return `${n} ${counted} ${one ? "has" : "have"} ${what}, but the filters hide ${one ? "it" : "them"}.`;
 }
 /**
  * How many issues of a project aren't done yet, agents' own left out: what the list shows of it
@@ -440,12 +445,12 @@ export const isFiltered = (
 export type Listed = IssueRow & {
   /** It is there only because an agent's own issue under it is. */
   context?: true;
-  /** Its issue isn't in Hub any more, so there is nothing to open. */
+  /** Its issue is no longer in Hub, so there is nothing to open. */
   gone?: true;
   /** Where it belongs by now, while it still stands where it was. */
   moved?: string;
 };
-export const goneWords = "This issue isn't in Hub any more";
+export const goneWords = "This issue is no longer in Hub";
 export type IssueList = Omit<Let, "rows"> & {
   rows: Listed[];
   /** How many fit, and how many of those are agents' own. */
@@ -510,7 +515,7 @@ export function issueList(input: IssuesInput, sort: Sort): IssueList {
 
 /** What a type is called in the filter: "Tasks", and one of the owner's own by the name they gave. */
 export const typeOption = (kind: Definition) => (ownName(kind) ? kind.name : `${kind.name}s`);
-/** "12 issues", "1 bug", "5 issues, 2 of them agents' own". */
+/** "12 issues", "1 bug", "5 issues, 2 of them agent subtasks". */
 export function countWords(
   count: number,
   steps: number,
@@ -523,12 +528,18 @@ export function countWords(
   const all = `${count} ${called}${count === 1 ? "" : "s"}`;
   if (!steps) return all;
   if (steps === count)
-    return `${all}, ${count === 1 ? "an agent's own" : "all of them agents' own"}`;
-  return `${all}, ${steps} of them agents' own`;
+    return `${all}, ${count === 1 ? "an agent subtask" : "all of them agent subtasks"}`;
+  return `${all}, ${steps} of them ${steps === 1 ? "an agent subtask" : "agent subtasks"}`;
 }
 
-/** What an issue waits for or was sent back for, in a few words. `wait` is for the owner to act on. */
-export function noteOf(row: IssueRow): { text: string; wait?: true } | undefined {
+/**
+ * What an issue waits for or was sent back for, in a few words, or that nobody goes on with it.
+ * `wait` is for the owner to act on, and `ready` stands out because only someone to do it is missing.
+ */
+export function noteOf(
+  row: IssueRow,
+  at: WaitsNow,
+): { text: string; wait?: true; ready?: true } | undefined {
   const { item, project, open, under, away } = row;
   if (!open || away) return undefined;
   if (awaitingDecision(item)) return { text: "Waiting for your answer", wait: true };
@@ -537,15 +548,18 @@ export function noteOf(row: IssueRow): { text: string; wait?: true } | undefined
   if (asks === "plan") return { text: "Waiting for you to read a plan", wait: true };
   if (asks === "question") return { text: "Waiting for your answer", wait: true };
   if (waiting(item) && !under) return { text: "Waiting for you", wait: true };
+  const waits = waitNote(project, item, at);
+  if (waits) return waits;
   const blocked = waitsForText(blockersOf(row).map((id) => facts(project).keys.get(id) ?? id));
   if (blocked) return { text: blocked };
-  return facts(project).returned.has(item.id) ? { text: returnedWords } : undefined;
+  if (facts(project).returned.has(item.id)) return { text: returnedWords };
+  return !row.onStep && putBack(project, item) ? { text: idleWords(item) } : undefined;
 }
-/** "Waiting for PS-3 and PS-4", and of more than that the first. */
+/** "Blocked by PS-3 and PS-4", and of more than that the first. */
 export function waitsForText(names: readonly string[]) {
   const [first, ...more] = names;
   if (!first) return undefined;
-  return `Waiting for ${listed(more.length > 1 ? [first, `${more.length} more`] : [...names])}`;
+  return `Blocked by ${listed(more.length > 1 ? [first, `${more.length} more`] : [...names])}`;
 }
 export const overdue = isOverdue;
 
@@ -555,10 +569,10 @@ export const looseWords = (n: number) =>
 
 /** Nothing shows: why, and what to do. */
 export function noneWords(projects: number, any: boolean) {
-  if (!projects) return "Add a project first. Its issues show here.";
+  if (!projects) return "Add a project first. Its issues will show up here.";
   return any
-    ? "No issue fits these filters."
-    : "There are no issues yet. Use New issue at the top to write the first one.";
+    ? "No issues match these filters."
+    : "No issues yet. Use New issue at the top to add the first one.";
 }
 /** Whether there is any issue at all that isn't an agent's own. */
 export const anyIssue = (projects: readonly Project[]) =>

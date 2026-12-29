@@ -92,7 +92,7 @@ export function issueNews(d: Discussion, spot: Spot, raw: readonly Notice[], me:
       // An outcome ends what was said before it, but for the question that is asked again.
       const askedAgain = m === opening && again && !d.answered;
       if (last && last.revision > m.revision && !askedAgain) continue;
-      // A question to somebody else is theirs. What is written below it isn't.
+      // A question to someone else is theirs. What is written below it isn't.
       if (m === opening && d.kind !== "update" && d.to && !me.isMe(d.to)) continue;
     }
     if (m === opening && asks) continue;

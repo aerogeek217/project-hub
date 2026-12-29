@@ -1,10 +1,10 @@
 # 0048 · Common transitions take one write
 
-Accepted. Implemented in B73. Covers W03 and A04. Agreed with the coordinator of [AircraftMX](../aircraftmx-coordination.md) on 21 December 2026.
+Accepted. Implemented in B73. Covers W03 and A04. Agreed with the coordinator of a real project in [the coordination drill](../coordination-drill.md) on 21 December 2026.
 
 **Problem.** Every write needs the project's current revision, and a project with several agents moves between any two writes. Three everyday steps took two writes or a whole item:
 
-- An agent's start was `claim` and then `progress` for the kickoff note. Its stop was `progress` and then `release`, or `review` and then `release`. In AircraftMX four workers pausing at once hit repeated revision conflicts between their two writes.
+- An agent's start was `claim` and then `progress` for the kickoff note. Its stop was `progress` and then `release`, or `review` and then `release`. In that project, workers that paused at the same time hit repeated revision conflicts between their two writes.
 - Sending a review back was a comment that began "Changes requested:". The item stayed in Review, so nothing told a worker's session that it had work again.
 - Marking a review Done was an edit, which replaces every field. A coordinator acting for the owner had to read the item and resend its scope, parent, dependencies and assignees, and a field left out was lost.
 

@@ -60,7 +60,7 @@ export type AgentsFrom = {
 export type AgentsAbout = {
   next: AgentWork[];
   finished: AgentWork[];
-  /** `left` says why one isn't in this list any more, while it still stands where it was. */
+  /** `left` says why one is no longer in this list, while it still stands where it was. */
   closed: (ReturnType<typeof closedUnchecked>[number] & { left?: string })[];
   /** Those that go, those that went silent, and those that ended since yesterday. */
   runs: { all: Run[]; going: Run[]; silent: Run[]; ended: Run[] };
@@ -148,7 +148,7 @@ function stoppedLeft(
     return "The work session is over";
   const { went, open } = standing(p, was.id);
   if (went > (stoppedAt(was.event) ?? 0)) return "No longer stopped";
-  return open.length ? undefined : "Nothing in it is open any more";
+  return open.length ? undefined : "No open issues left";
 }
 /** Everything about all of them where it stood, with what each says as it is now (B141). */
 export function aboutNow(
@@ -171,7 +171,7 @@ export function aboutNow(
       workNow(row, is.next, projects, (item) => {
         const { worker, stage } = item;
         if (worker && claimed(item, now)) return `${workerName(worker)} has started on it`;
-        return stage === "To do" ? "No agent has this next any more" : moved(item);
+        return stage === "To do" ? "No longer up next" : moved(item);
       }),
     ),
     finished: had.finished.map((row) =>
@@ -229,7 +229,7 @@ export function decidedNow(
     const { undo: _undo, leaves: _leaves, ...stays } = row;
     const p = projects.find(({ id }) => id === row.project.id);
     const is = !!p && workspace(p).items.has(row.item.id);
-    return { ...stays, why: is ? "Somebody has changed that since." : `${goneWords}.` };
+    return { ...stays, why: is ? "Someone has since changed this." : `${goneWords}.` };
   });
 }
 /** Which parts of the page show now, and how much of each. */

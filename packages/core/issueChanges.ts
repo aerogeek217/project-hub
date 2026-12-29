@@ -5,7 +5,7 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import { fieldsOf, refusalText } from "./control";
 import { counted } from "./focus";
 import { claimed, givenTo, holderOf, personId } from "./issuePanel";
-import { moveIssue } from "./issuesBoard";
+import { moveIssue, waitAsks } from "./issuesBoard";
 import { whoWords } from "./issuesPage";
 import { namesOf, type Names as OwnNames } from "./names";
 import { askFor, epicIn } from "./picture";
@@ -13,7 +13,15 @@ import { listed, quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends, Sent } from "./sends";
-import { asksFirst, heldBy, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
+import {
+  asksFirst,
+  heldBy,
+  notYet,
+  stepWhy,
+  type Unseen,
+  unseenWords,
+  unsettledSteps,
+} from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { ownerTriage, stranded } from "./triage";
 import { answerEntry, nameOf, ofAll, readOfEntry, titleShown } from "./triagePage";
@@ -45,6 +53,11 @@ export type ChangeContext = {
   talk?: DiscussionsWaiting | undefined;
   /** They go on where the messages of the project can't be read (B150). */
   anyway?: boolean | undefined;
+  /**
+   * The waits they agreed to lose, as `waitAsks` put each of them to them (B182). One that an agent
+   * began since isn't among them.
+   */
+  lost?: ReadonlyMap<string, string> | undefined;
   prefs: Pick<Preferences, "stages" | "priorities"> & Partial<Pick<Preferences, "review">>;
 };
 /** What it takes to say whether a change fits. Without the statuses only Hub's own are known. */
@@ -79,7 +92,7 @@ export function isThere(item: Item, change: Change, now: number): boolean {
   }
 }
 /** What Hub's own status one of the owner's stands for. */
-const semanticOf = (id: string, { prefs }: Fitting) =>
+export const semanticOf = (id: string, { prefs }: Pick<Fitting, "prefs">) =>
   (prefs?.stages.find((one) => one.id === id)?.semantic ?? id) as Item["stage"];
 /**
  * Why something can't be changed like this, as the end of a sentence that starts with its key, such
@@ -108,11 +121,7 @@ function ownStop(
   if (item.suggestion === "dismissed") return "won't be done";
   const who = heldBy(item, now);
   if (who && to !== "hold" && to !== "unhold") return `is with ${who}`;
-  const unplanned = waitsInTriage(item)
-    ? "isn't sorted yet"
-    : parked(item)
-      ? "is kept for later"
-      : undefined;
+  const unplanned = waitsInTriage(item) ? "is new" : parked(item) ? "is kept for later" : undefined;
   if (item.stage === "Done" && takenIn(item)) return "is done";
   const asks = asksFirst(p, item, undefined)?.why;
   /**
@@ -129,7 +138,10 @@ function ownStop(
     case "status": {
       const is = semanticOf(change.id, context);
       return (
-        unplanned ?? asksFirst(p, item, is, talk)?.why ?? (is === "Done" ? step(talk) : undefined)
+        unplanned ??
+        asksFirst(p, item, is, talk)?.why ??
+        notYet(p, item, is) ??
+        (is === "Done" ? step(talk) : undefined)
       );
     }
     case "who":
@@ -137,7 +149,7 @@ function ownStop(
     case "hold":
       return unplanned ?? asks ?? (item.hold ? "is on hold already" : undefined);
     case "unhold":
-      return item.heldFor ? "waits for your answer" : undefined;
+      return item.heldFor ? "is waiting for your answer" : undefined;
     case "epic":
       return notToEpic(p, item, change.epic);
     case "park":
@@ -175,7 +187,7 @@ function notParked(p: Project, item: Item, now: number) {
   const { items } = facts(p);
   if (!ownerTriage(p, item, { outcome: "park" }, items, new Date(now))) return undefined;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return "isn't a single issue";
-  return item.stage === "To do" ? "has something started in it" : started(item);
+  return item.stage === "To do" ? "has a child issue that's already started" : started(item);
 }
 function notToEpic(p: Project, item: Item, epic: string | null) {
   const above = item.parent ? facts(p).items.get(item.parent) : undefined;
@@ -207,12 +219,12 @@ export function fitsOf(p: Project, ids: readonly string[], change: Change, conte
   }
   return { fits, left };
 }
-const gone: Stop = { why: "isn't in Hub any more" };
+const gone: Stop = { why: "is no longer in Hub" };
 /** One that stays as it is, and why. `at` is the step in it that has to be settled first. */
 export type Left = { id: string; why: string; at?: string };
 /** How many of those that weren't changed are named. */
 const leftShown = 3;
-/** "SY-4 is with Builder, SY-6 waits for your check." */
+/** "SY-4 is with Builder, SY-6 is waiting for your review." */
 export function leftWords(p: Project, left: readonly Left[]) {
   if (!left.length) return "";
   const by = new Map<string, string[]>();
@@ -238,7 +250,7 @@ function several(why: string, n: number) {
   return from ? why.replace(from, to ?? "") : why;
 }
 
-/** What was changed, for taking back this and no later change of somebody else's. */
+/** What was changed, for taking back this and no later change of someone else's. */
 export type Changed = { id: string; change: Change; was: Item };
 type One =
   | {
@@ -291,7 +303,7 @@ async function changeOne(
   change: Change,
   context: ChangeContext,
 ): Promise<One> {
-  const { now, prefs, talk, anyway } = context;
+  const { now, prefs, talk, anyway, lost } = context;
   const item = itemIn(project, id);
   const no = (p: Project): Stop | undefined => {
     const is = itemIn(p, id);
@@ -302,9 +314,11 @@ async function changeOne(
   if (isThere(item, change, now)) return { ok: true, project };
   if (change.to === "status") {
     const to = prefs.stages.find((one) => one.id === change.id);
-    if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
+    if (!to) return { ok: false, project, why: "wasn't changed: that status no longer exists" };
+    const asks = waitAsks(project, [id], to.semantic as Item["stage"], now);
+    const sure = lost?.get(id) === asks ? asks : undefined;
     const moved = await moveIssue(sends, project, id, to, prefs, {
-      ...{ from: statusOf(item), now, talk, anyway },
+      ...{ from: statusOf(item), now, talk, anyway, sure },
     });
     const { ok, project: then, held, at } = moved;
     if (!ok) {
@@ -347,7 +361,7 @@ async function changeOne(
   }
   const p = sent.project;
   const after = waits.length
-    ? `${listed(waits.map((one) => nameOf(p, one.id)))} ${waits.length === 1 ? "waits" : "wait"} for ${nameOf(p, id)}, and can't go on now.`
+    ? `${listed(waits.map((one) => nameOf(p, one.id)))} ${waits.length === 1 ? "is" : "are"} blocked by ${nameOf(p, id)} and can't continue now.`
     : undefined;
   return {
     ...{ ok: true, project: p },
@@ -387,17 +401,17 @@ function didWords(p: Project, change: Change, ids: readonly string[], of: number
         : `Moved ${what} to ${display([...names.stages], change.id)}.`;
     case "priority":
       return change.id === undefined
-        ? `${what} ${is === "is" ? "has" : "have"} the priority of the project now.`
+        ? `${what} now ${is === "is" ? "has" : "have"} the project's priority.`
         : `Set the priority of ${what} to ${display([...names.priorities], change.id)}.`;
     case "who":
       return change.who
-        ? `Gave ${what} to ${whoWords(change.who) === "You" ? "you" : change.who.name}.`
-        : `${what} ${is} with nobody now.`;
+        ? `Assigned ${what} to ${whoWords(change.who) === "You" ? "you" : change.who.name}.`
+        : `${what} ${is} now unassigned.`;
     case "epic": {
       const epic = change.epic && itemIn(p, change.epic);
       return epic
         ? `Moved ${what} to ${quoted(epic.title, titleShown)}.`
-        : `Took ${what} out of the epic.`;
+        : `Removed ${what} from the epic.`;
     }
     case "hold":
       return `Put ${what} on hold.`;
@@ -501,7 +515,7 @@ export async function changeMany(
   };
 }
 const stoppedWords = (p: Project, rest: readonly string[]) =>
-  `Hub stopped there, so ${rest.length === 1 ? nameOf(p, rest[0] ?? "") : `the ${rest.length} after it`} ${rest.length === 1 ? "stays" : "stay"} as before.`;
+  `Hub stopped there, so ${rest.length === 1 ? nameOf(p, rest[0] ?? "") : `the other ${rest.length}`} ${rest.length === 1 ? "wasn't" : "weren't"} changed.`;
 
 /** Whether it still is as the change left it, so that taking it back undoes nobody else's. */
 function stillSo(p: Project, { id, change, was }: Changed, now: number) {
@@ -524,7 +538,7 @@ async function undoOne(
   const newer = (p: Project): Undone => ({
     ok: false,
     project: p,
-    why: itemIn(p, id) ? "has changed since, so it stays as it is" : "isn't in Hub any more",
+    why: itemIn(p, id) ? "has changed since, so that can't be undone" : "is no longer in Hub",
   });
   if (!stillSo(project, changed, now)) return newer(project);
   if (change.to === "status") {
@@ -535,7 +549,7 @@ async function undoOne(
     const { ok, project: then, text } = moved;
     if (ok) return { ok, project: then };
     const unsure = moved.unsure ? { unsure: true, stop: true as const } : {};
-    return { ok, project: then, why: endWords(text), ...unsure };
+    return { ok, project: then, why: moved.why ?? endWords(text), ...unsure };
   }
   const back = (item: Item): WorkInput | undefined => {
     if (change.to === "hold") return { type: "unhold", id };
@@ -582,7 +596,7 @@ function backWords(
       : `as ${single ? "it was" : "they were"} before`;
   return `${one ? nameOf(p, id) : ofAll(back.length, changed.length)} ${single ? "is" : "are"} ${where}`;
 }
-/** Takes back what was changed, the last one first. What somebody has changed since stays. */
+/** Takes back what was changed, the last one first. What someone has changed since stays. */
 export async function undoMany(
   sends: Sends,
   project: Project,

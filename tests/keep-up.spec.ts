@@ -4,8 +4,10 @@ import { leave } from "./fixtures/idea-page";
 import { pane as inboxPane, rows as inboxRows, openRow } from "./fixtures/inbox";
 import { says, start } from "./fixtures/messages";
 import {
+  edit,
   entry,
   expectNeedYou,
+  expectStatus,
   fold,
   goTo,
   issue,
@@ -18,7 +20,7 @@ import {
   projectLink,
   projectLinks,
   ready,
-  status,
+  strip,
   view,
   writeBox,
 } from "./fixtures/nav";
@@ -110,11 +112,11 @@ test("what is said in Messages is in the menu, and with the issue it is about, a
 
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  const messages = issue(page).locator("summary", { hasText: "Messages" });
+  const messages = issue(page).getByRole("button", { name: "Show it", exact: true });
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
-  await expect(messages).toHaveText("Messages");
+  await expect(messages).toHaveCount(0);
   hub.agent("App", "discuss", { discussion: topic, action: { type: "link", item: id } });
-  await expect(messages).toHaveText("Messages (1)", soon);
+  await expect(messages).toBeVisible(soon);
   await messages.click();
   const list = issue(page).getByRole("list", { name: "Topics about this" });
   await expect(list).toContainText("Which bus?");
@@ -235,7 +237,6 @@ test("a form stops nothing outside it, and keeps what is typed, the focus and th
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  const messages = await fold(page, "Messages");
   const note = writeBox(page).getByRole("textbox");
   await note.fill("Try 5 ms");
   await note.press("ArrowLeft");
@@ -249,7 +250,7 @@ test("a form stops nothing outside it, and keeps what is typed, the focus and th
   // Nobody changed this issue, so it can be sent.
   await writeBox(page).getByRole("button", { name: "Send" }).click();
   await expect(note).toHaveValue("");
-  await expect(messages.getByRole("listitem").first()).toContainText("Try 5 ms");
+  await expect(await fold(page, "Messages")).toContainText("Try 5 ms");
   hub.close();
 });
 
@@ -296,9 +297,9 @@ test("an issue shows at once what an agent changes, also while the owner writes 
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
   progress(hub, id, "Halfway there");
-  const activity = await fold(page, "Activity");
+  const activity = await fold(page, "History");
   await expect(activity.locator("article").first()).toContainText("Halfway there", soon);
-  await expect(status(page)).toHaveValue(/.+/);
+  await expectStatus(page, "In progress");
   await fold(page, "Messages");
   const note = writeBox(page).getByRole("textbox");
   await note.fill("Try 5 ms");
@@ -355,12 +356,11 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  const edit = issue(page).getByRole("button", { name: "Edit" });
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
   const title = issue(page).getByLabel("Title", { exact: true });
   const description = issue(page).getByRole("textbox", { name: "Description" });
   const news = issue(page).locator(".panel-news");
-  await edit.click();
+  await edit(page);
   await title.fill("Filter sweep, slower");
   // Something else in the project, and another field of the same issue.
   hub.report("Hum at 50 Hz");
@@ -376,7 +376,7 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await expect(issue(page)).toContainText("From low to high");
 
   // The same field: both are shown, and the owner says which.
-  await edit.click();
+  await edit(page);
   await title.fill("Filter sweep, half as fast");
   await description.fill("From high to low");
   changes(hub, id, { title: "Filter sweep, twice as fast" });
@@ -387,7 +387,7 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await expect(asks).toContainText("This has changed while you were editing");
   await expect(asks).toContainText("Now: Filter sweep, twice as fast");
   await expect(asks).toBeFocused();
-  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await asks.getByRole("button", { name: "Use latest version" }).click();
   await expect(title).toHaveValue("Filter sweep, twice as fast");
   await expect(description).toHaveValue("From high to low");
   await expect(save).toBeFocused();
@@ -396,7 +396,7 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await expect(news).toContainText("three times", soon);
   await save.click();
   await expect(asks).toContainText("Now: Filter sweep, three times as fast");
-  await issue(page).getByRole("button", { name: "Save mine" }).click();
+  await issue(page).getByRole("button", { name: "Keep my version" }).click();
   await expect(heading).toHaveText("Filter sweep, half as fast");
   await expect(issue(page)).toContainText("From high to low");
   hub.close();
@@ -429,15 +429,14 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  const edit = issue(page).getByRole("button", { name: "Edit" });
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
-  const waits = issue(page).getByRole("group", { name: "Waits for" });
+  const waits = issue(page).getByRole("group", { name: "Blocked by" });
   const box = (name: string) => waits.getByRole("checkbox", { name });
-  const files = issue(page).getByRole("textbox", { name: "Files it changes" });
+  const files = issue(page).getByRole("textbox", { name: "Affected files" });
   const none = issue(page).getByRole("checkbox", { name: "Changes no files" });
   const asks = issue(page).getByRole("alert");
   const open = async () => {
-    await edit.click();
+    await edit(page);
     await moreFields(page);
   };
 
@@ -452,7 +451,7 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await box("Jack").uncheck();
   await files.fill("src/knob");
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(saved()).toEqual([[knob, lid], ["src/knob"]]);
 
   // Scout took one out after the owner's first press, and the owner puts it back.
@@ -466,20 +465,20 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await box("Knob").check();
   await files.fill("src/lid\nsrc/knob");
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(saved()).toEqual([
     [lid, jack, knob],
     ["src/lid", "src/knob"],
   ]);
 
-  // A box that is back as it was isn't theirs any more, so what Scout does with it stays.
+  // A box that is back as it was is no longer theirs, so what Scout does with it stays.
   await open();
   await box("Jack").uncheck();
   await box("Jack").check();
   lists([lid, knob], ["src/lid", "src/knob"]);
   await expect(box("Jack")).not.toBeChecked(soon);
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(saved()[0]).toEqual([lid, knob]);
 
   // Each takes out what the other left. Hub asks, and the form says the list of the owner.
@@ -496,12 +495,12 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await expect(box("Knob")).toBeChecked();
   await expect(box("Lid")).not.toBeChecked();
   expect(saved()).toEqual([[lid], []]);
-  await issue(page).getByRole("button", { name: "Save mine" }).click();
-  await expect(edit).toBeVisible();
+  await issue(page).getByRole("button", { name: "Keep my version" }).click();
+  await expect(strip(page)).toBeVisible();
   expect(saved()).toEqual([[knob], ["src/lid", "src/knob", "src/jack"]]);
 
   // A question that was answered isn't asked again.
-  await edit.click();
+  await edit(page);
   await expect(asks).toHaveCount(0);
   await expect(save).toBeVisible();
   hub.close();
@@ -529,15 +528,14 @@ test("the list that Hub asks about is the owner's only once they say so (B142)",
   await ready(page);
   await goTo(page, "Issues");
   const row = issueRow(page, "Filter sweep");
-  const edit = issue(page).getByRole("button", { name: "Edit" });
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
-  const mine = issue(page).getByRole("button", { name: "Save mine" });
-  const waits = issue(page).getByRole("group", { name: "Waits for" });
+  const mine = issue(page).getByRole("button", { name: "Keep my version" });
+  const waits = issue(page).getByRole("group", { name: "Blocked by" });
   const box = (name: string) => waits.getByRole("checkbox", { name });
-  const version = issue(page).getByRole("textbox", { name: "Version to check of Knob" });
+  const version = issue(page).getByRole("textbox", { name: "Version to review of Knob" });
   const question = issue(page).locator(".editor-clash");
   const open = async () => {
-    await edit.click();
+    await edit(page);
     await moreFields(page);
   };
   await row.click();
@@ -562,7 +560,7 @@ test("the list that Hub asks about is the owner's only once they say so (B142)",
   await expect(box("Lid")).not.toBeChecked();
   await expect(box("Knob")).not.toBeChecked();
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(item()?.dependencies).toEqual([jack]);
 
   // It asks again when nobody has answered it, also once they pressed something else in it.
@@ -598,7 +596,7 @@ test("the list that Hub asks about is the owner's only once they say so (B142)",
   await expect(question).toContainText("RA-3");
   await issue(page).getByLabel("Due date").fill("2026-03-03");
   await mine.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(item()).toMatchObject({ dependencies: [jack, knob], retests });
   hub.close();
 });
@@ -622,25 +620,24 @@ test("naming a file says that the work changes some (B72)", async ({ page }) => 
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  const edit = issue(page).getByRole("button", { name: "Edit" });
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
-  const named = issue(page).getByRole("textbox", { name: "Files it changes" });
+  const named = issue(page).getByRole("textbox", { name: "Affected files" });
   const none = issue(page).getByRole("checkbox", { name: "Changes no files" });
-  await edit.click();
+  await edit(page);
   await moreFields(page);
   await expect(none).toBeChecked();
   await named.pressSequentially("src/sweep");
   await expect(none).not.toBeChecked();
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(files("Filter sweep")).toEqual(["src/sweep"]);
   // Ticked after that, it is what they said last.
-  await edit.click();
+  await edit(page);
   await moreFields(page);
   await named.fill("src/sweep\nsrc/knob");
   await none.check();
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(files("Filter sweep")).toEqual([]);
 
   // The same in a new issue, also after the panel was closed.
@@ -652,7 +649,7 @@ test("naming a file says that the work changes some (B72)", async ({ page }) => 
   await named.fill("src/lid");
   await expect(none).not.toBeChecked();
   await save.click();
-  await expect(edit).toBeVisible();
+  await expect(strip(page)).toBeVisible();
   expect(files("Lid")).toEqual(["src/lid"]);
   hub.close();
 });
@@ -708,7 +705,7 @@ test("a document that an agent changes while the owner writes in it says so in i
   // The owner never touched what it is about, so that isn't asked, and stays as Scout wrote it.
   await expect(asks).not.toContainText("The change it's about");
   await expect(text).toHaveValue("Three poles");
-  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await asks.getByRole("button", { name: "Use latest version" }).click();
   await expect(text).toHaveValue("Four poles");
   await view(page).getByLabel("Title", { exact: true }).fill("Which filter");
   hub.report("Hum at 50 Hz");
@@ -791,7 +788,8 @@ test("nothing the owner reads in a long list of issues moves, nor in the panel b
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Part 60").click();
-  const activity = await fold(page, "Activity");
+  const activity = await fold(page, "History");
+  await activity.getByRole("button", { name: /^Show all \d+$/ }).click();
   const entryAt = activity.locator("article", { hasText: "Step 6" });
   const rowAt = issueRow(page, "Part 30");
   await entryAt.evaluate((e) => e.scrollIntoView({ block: "center" }));
@@ -835,7 +833,7 @@ test("a project that can't be read is named, and everything else keeps up", asyn
   hub.report("Knob squeaks", air);
   const box = page.locator(".may-be-old");
   await expect(box).toHaveText(
-    "Hub can't read Air data right now, so what you see of it may be old. All your other projects are up to date.Try again",
+    "Hub can't read Air data right now, so what you see for it may be out of date. All your other projects are up to date.Try again",
     soon,
   );
   // The others go on.
@@ -846,6 +844,190 @@ test("a project that can't be read is named, and everything else keeps up", asyn
   await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
   broken = false;
   await expect(box).toBeEmpty({ timeout: 8000 });
+  hub.close();
+});
+
+test("the window reads the rest of an agent's long notes where they show (B160)", async ({
+  page,
+}) => {
+  let id = "";
+  let broken = false;
+  let asked = 0;
+  const long = (n: number) => `Step ${n}. ${"The case is sanded and oiled. ".repeat(40)}Done ${n}.`;
+  const hub: Hub = await openHub(page, {
+    also: {
+      notes(input) {
+        const { projectId, revisions } = input as { projectId: string; revisions: number[] };
+        asked = Math.max(asked, revisions.length);
+        if (broken) throw Error("Down");
+        return [...hub.store.notes(projectId, revisions)];
+      },
+    },
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Oak case");
+      for (let n = 1; n <= 55; n++) progress(hub, id, long(n));
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Oak case").click();
+  const howFar = page.locator("section.sheet-text", { hasText: "Progress" });
+  await howFar.getByRole("button", { name: "Show all" }).click();
+  await expect(howFar).toContainText("Done 55.");
+  const activity = await fold(page, "History");
+  await activity.getByRole("button", { name: /^Show all \d+$/ }).click();
+  await expect(activity.locator("article", { hasText: "Step 1." })).toContainText("Done 1.");
+  for (const n of [2, 30, 54]) await expect(activity).toContainText(`Done ${n}.`);
+  expect(asked).toBe(50);
+  // When the rest can't be read, it says so, and what there is of it stays.
+  broken = true;
+  progress(hub, id, long(56));
+  const last = activity.locator("article", { hasText: "Step 56." });
+  await expect(last).toContainText("(Hub couldn't read the rest of this note.)", soon);
+  await expect(last).not.toContainText("Done 56.");
+  hub.close();
+});
+
+/** What the owner can ask of the saved states, as the desktop answers it (B160). */
+const states = (hub: () => Hub, full: () => boolean = () => false) => ({
+  states(input: unknown) {
+    const { type, ids = [] } = input as { type: string; ids?: string[] };
+    if (type === "rebuild" && !full()) for (const id of ids) hub().store.rebuildState(id);
+    return { differs: hub().store.differs(), ...(full() ? { why: "full" } : {}) };
+  },
+});
+
+test("a project whose saved state differs is named until the owner has it rebuilt (B160)", async ({
+  page,
+}) => {
+  let full = true;
+  const hub: Hub = await openHub(page, {
+    also: states(
+      () => hub,
+      () => full,
+    ),
+    before: (hub) => {
+      hub.grants = [];
+      hub.issue("Filter sweep");
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await expect(issueRow(page, "Filter sweep")).toBeVisible();
+  const box = page.locator(".may-be-old");
+  await expect(box).toBeEmpty();
+  hub.store.differ(hub.id, 1);
+  await expect(box).toHaveText(
+    "The saved state of Radio doesn't match its history. Nothing is lost. Hub uses the history until you rebuild the saved state.Rebuild it",
+    soon,
+  );
+  // Work goes on meanwhile.
+  hub.issue("Softer attack");
+  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  await box.getByRole("button", { name: "Rebuild it" }).click();
+  await expect(box).toContainText("The rebuild failed because the disk is full.");
+  full = false;
+  await box.getByRole("button", { name: "Try again" }).click();
+  await expect(box).toBeEmpty(soon);
+  await expect(issueRow(page, "Filter sweep")).toBeVisible();
+  hub.close();
+});
+
+test("details of a folder that are missing are said, with nothing to press, and not made up (B104)", async ({
+  page,
+}) => {
+  const said =
+    "Some details about the folders or old file checks of Radio are missing or don't match its history. Its folders stay linked. An older backup may still have the details.";
+  const hub: Hub = await openHub(page, {
+    also: states(() => hub),
+    before(hub) {
+      alone(hub);
+      const place = { kind: "folder" as const, path: "D:\\Quince Lane\\Radio", platform: "win32" };
+      const at = { projectId: hub.id, expectedRevision: hub.store.get(hub.id)?.revision };
+      hub.store.setLocation(
+        { ...at, action: "attach", kind: "folder" },
+        { ...place, id: crypto.randomUUID(), rootDevice: "1", device: "1", fileId: "2" },
+      );
+      hub.store.differ(hub.id, 1, true);
+      // As the store gives such an entry when its details aren't there.
+      const { list } = hub;
+      hub.list = (had) => {
+        const news = list(had);
+        const projects = news.projects.map((p) => ({
+          ...p,
+          history: p.history.map(({ location, ...e }) =>
+            location ? { ...e, computer: "location" as const } : e,
+          ),
+        }));
+        return { ...news, projects };
+      };
+    },
+  });
+  await ready(page);
+  const box = page.locator(".may-be-old");
+  await expect(box).toHaveText(said);
+  await expect(box.getByRole("button")).toHaveCount(0);
+  await openProject(page, "Radio");
+  await projectLink(page, "History");
+  const change = view(page).locator(".project-history article").first();
+  await expect(change).toContainText("You changed a folder or repository of this project");
+  await expect(change).toContainText("This computer doesn't have the details.");
+  await projectLink(page, "Details");
+  const folders = await openPart(page, "Folders and repositories");
+  await expect(folders).toContainText("D:\\Quince Lane\\Radio");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText(said);
+  await expect(dialog).not.toContainText("Every saved state matches its history.");
+  await expect(dialog.getByRole("button", { name: "Rebuild it" })).toHaveCount(0);
+  hub.close();
+});
+
+test("a history that can't be read is said, with nothing to press, and the project stays (B160)", async ({
+  page,
+}) => {
+  const said =
+    "Hub can't read part of the history of Radio, probably because its file on disk is damaged. The project still works, but Hub may not be able to make new backups. For help, see Catalog and recovery in Hub's guide.";
+  const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
+  await ready(page);
+  await goTo(page, "Issues");
+  const box = page.locator(".may-be-old");
+  await expect(box).toBeEmpty();
+  // As the store says it after it compared them.
+  hub.store.differs = () => [{ id: hub.id, title: "Radio", damaged: true }];
+  hub.issue("Softer attack");
+  await expect(box).toHaveText(said, soon);
+  await expect(box.getByRole("button")).toHaveCount(0);
+  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText(said);
+  await expect(dialog).not.toContainText("Every saved state matches its history.");
+  await expect(dialog.getByRole("button", { name: "Rebuild it" })).toHaveCount(0);
+  hub.close();
+});
+
+test("the owner checks the saved states in Settings, and rebuilds one there (B160)", async ({
+  page,
+}) => {
+  const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
+  await ready(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText("Every saved state matches its history.");
+  hub.store.differ(hub.id, 1);
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText("The saved state of Radio doesn't match its history.");
+  await dialog.getByRole("button", { name: "Rebuild it" }).click();
+  await expect(dialog).toContainText("Every saved state matches its history.");
+  expect(hub.store.differs()).toEqual([]);
   hub.close();
 });
 
@@ -864,7 +1046,7 @@ test("when Hub can't read for ten seconds, a line says that this may be old, wit
     },
   });
   await ready(page);
-  const line = page.getByText(/may be old/);
+  const line = page.getByText(/may be out of date/);
   down = true;
   hub.report("Softer attack");
   await until(6000);

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane, rows } from "./fixtures/inbox";
 import { openTopic, replyText, says, start, topic as topicPane } from "./fixtures/messages";
-import { fold, goTo, ideaIn, issue, issueRow, ready, status } from "./fixtures/nav";
+import { goTo, ideaIn, issue, issueRow, ready, status } from "./fixtures/nav";
 
 /* The owner never answers something they haven't seen (B141, W21). */
 
@@ -58,7 +58,7 @@ test("a check in the panel takes no answer once a newer version came, until it i
 }) => {
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
-  const checks = await fold(page, "Questions and checks");
+  const checks = issue(page);
   const approve = checks.getByRole("button", { name: "Approve and close", exact: true });
   const before = await restOn(approve);
 
@@ -84,12 +84,12 @@ test("a check in the panel takes no answer once a newer version came, until it i
 test("a check in the panel that an agent took back says so, and is put away", async ({ page }) => {
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
-  const checks = await fold(page, "Questions and checks");
+  const checks = issue(page);
   await expect(
     checks.getByRole("button", { name: "Approve and close", exact: true }),
   ).toBeVisible();
   hub.agent("Scout", "claim", { id, expectedRevision: revision(hub) });
-  const close = checks.getByRole("button", { name: "Close", exact: true });
+  const close = checks.locator(".stop-line").getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeVisible(soon);
   await expect(
     checks.getByRole("button", { name: "Approve and close", exact: true }),
@@ -172,7 +172,7 @@ test("a message that is open in the Inbox shows what the agent adds, and an answ
   // A double press is one, so it doesn't send what the first one held back.
   await send.dblclick();
   await expect(pane(page).getByRole("alert")).toHaveText(
-    "App wrote more while you were writing, so your reply isn't sent yet. Read it, then press Answer again.",
+    "App wrote more while you were writing, so your reply hasn't been sent yet. Read that first, then press Answer again.",
   );
   await expect(said).toBeInViewport();
   await stands(send, at);
@@ -241,7 +241,7 @@ test("in Messages a reply waits for what came while it was written, and one more
     return read.ok ? read.discussions[0]?.length : 0;
   };
   await send.click();
-  await expect(talk.getByRole("alert")).toContainText("so your reply isn't sent yet");
+  await expect(talk.getByRole("alert")).toContainText("so your reply hasn't been sent yet");
   await expect(talk.getByText("the chip is gone")).toBeInViewport();
   expect(count()).toBe(2);
   await send.click();
@@ -295,7 +295,7 @@ test("what an agent asks shows in the panel without moving what the pointer is o
     ...{ id, expectedRevision: revision(hub), question: "Which filter?", default: "Low" },
     options: [{ title: "Low" }, { title: "Band" }],
   });
-  await expect(issue(page)).toContainText("A question from Scout", soon);
+  await expect(issue(page)).toContainText("Scout asked you a question", soon);
   await stands(status(page), box);
   // A moment later too, once everything that belongs to it is drawn.
   await page.waitForTimeout(1000);

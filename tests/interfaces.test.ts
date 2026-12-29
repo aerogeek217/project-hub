@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(34);
+        expect(rows[1].result.tools).toHaveLength(35);
         const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
         expect(pictures.inputSchema.required ?? []).toEqual([]);
         // Where to save, what stays out, and what to do when the folder is out of reach (B61).
@@ -1122,7 +1122,7 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     // The owner reads who works on it, but only while that claim runs.
     const names = (id: string) => refusalText(db.get(p.id) as Project, id, "claimed");
     expect(names(gate)).toBe(
-      "Nothing was saved, because g1 is working on PS-3 right now. Wait until g1 is done, or open PS-3 and take it from g1 first.",
+      "Nothing was saved, because g1 is working on PS-3 right now. Wait until g1 is done, or open PS-3 and take over first.",
     );
     expect(names(wire)).toBeUndefined();
 
@@ -1160,7 +1160,7 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     owner({ type: "edit", id: late, fields: { kind: "Issue", title: "Late", resources: ["src"] } });
     expect(takeOver(late)).toMatchObject({ ok: false, reason: "reserved" });
     expect(refusalText(db.get(p.id) as Project, late, "reserved")).toBe(
-      "Nothing was saved, because PS-1 is being worked on and changes “src”, which PS-9 changes too. Finish PS-1 first, move it back to To do, or open it and let others change its files.",
+      "Nothing was saved, because PS-1 is in progress and changes “src”, which PS-9 changes too. Finish PS-1 first, move it back to To do, or open it and release its files.",
     );
   } finally {
     db.close();
@@ -1229,7 +1229,7 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     db,
     async (ctx, method, input) => {
       if (method === "save") return { ok: true, project: db.save(input) };
-      if (method === "destinations") return { kind: "error", reason: "cancelled" };
+      if (method === "manageLocation") return { ok: false, reason: "cancelled" };
       if (method === "work") return { ok: true, project: db.work(input, ctx.client ?? "") };
       if (method === "backup") {
         await wait;
@@ -1285,7 +1285,15 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
       { type: "remove", account: "demo" },
     ])
       expect(await call("desktop", { method: "githubKeys", input })).toMatchObject({ ok: false });
-    for (const method of ["pulls", "githubKeys"])
+    // Nor does one join a server, or let in or remove a computer (B103).
+    for (const input of [
+      { type: "status" },
+      { type: "join", address: "https://hub.example.com", name: "Desk" },
+      { type: "approve", code: "0000-0000-0000" },
+      { type: "leave" },
+    ])
+      expect(await call("desktop", { method: "server", input })).toMatchObject({ ok: false });
+    for (const method of ["pulls", "githubKeys", "server"])
       expect(await call("schema", { method })).toMatchObject({ ok: false });
     // Docs from linked folders are the window's only (B66): no client method reads files.
     expect(
@@ -1341,19 +1349,18 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     expect(await call("desktop", progress)).toMatchObject({ ok: true });
     expect(
       await call("desktop", {
-        method: "destinations",
+        method: "manageLocation",
         input: {
-          action: "move",
+          action: "relink",
           projectId,
           expectedRevision: 4,
-          id: crypto.randomUUID(),
           locationId: crypto.randomUUID(),
         },
       }),
     ).toMatchObject({ reason: "cancelled" });
     expect(sessions.status().events[0]).toMatchObject({
       status: "Cancelled",
-      action: "destinations · move",
+      action: "manageLocation · relink",
     });
     const pending = call("desktop", { method: "backup" });
     await expect.poll(() => sessions.status().events[0]?.status).toBe("Running");

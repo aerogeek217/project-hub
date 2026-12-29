@@ -44,7 +44,7 @@ export class IdeaDesk extends FormDesk {
       return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
     }
   }
-  /** Somebody writes to the journal: the owner, or an agent by name. Gives the ID of the entry. */
+  /** Someone writes to the journal: the owner, or an agent by name. Gives the ID of the entry. */
   async tell(action: Action, agent?: string) {
     const requestId = crypto.randomUUID() as string;
     const by: Writer = agent ? { actor: "Agent", agent } : { actor: "Owner" };

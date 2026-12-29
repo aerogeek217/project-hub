@@ -13,6 +13,7 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, type Preferences } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { namesIn } from "../../packages/core/activity";
+import { cloudBox } from "../../packages/core/cloudSays";
 import { dayOf, moment } from "../../packages/core/dates";
 import {
   asPlaced,
@@ -35,6 +36,7 @@ import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
+import { CloudChoice, CloudLine, useCloudChoice } from "./CloudWork";
 import { CommitList, commitsFold } from "./Commits";
 import { demo } from "./catalog";
 import { copyText } from "./copy";
@@ -45,9 +47,10 @@ import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
 import { KeepsSize } from "./KeepsSize";
 import { entryLine } from "./Knowledge";
-import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
+import { ProjectTop } from "./ProjectTop";
+import { Publishing } from "./Publishing";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
 import { type ProjectPageState, RequirementsPart } from "./RequirementsPart";
@@ -57,6 +60,7 @@ import type { Sync } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { type Crumb, Crumbs, type Navigation, type ProjectView } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { SyncLine } from "./SyncSwitch";
 import { saveFields } from "./saveFields";
 import { useFocus } from "./useFocus";
 import { useStill } from "./useStill";
@@ -233,7 +237,7 @@ export function ProjectDetails({
           {project.key && <small className="prefix">{project.key}</small>}
           <Status project={project} update={update} />
         </Crumbs>
-        <ChecksButton project={project} standard={prefs.review} now={now} update={update} />
+        <ProjectTop project={project} now={now} update={update} />
         <button type="button" className="soft" onClick={edit}>
           Edit project
         </button>
@@ -264,6 +268,8 @@ export function ProjectDetails({
           </button>
         </p>
       </nav>
+      <SyncLine project={project} />
+      <CloudLine project={project} />
       {view ? (
         <div className="project-sub">{pages[view]()}</div>
       ) : (
@@ -327,12 +333,12 @@ function Status({ project, update }: { project: Project; update: (p: Project) =>
     choose(undefined);
     if (saved?.ok) {
       update(saved.project);
-      return { ok: true, project: saved.project, text: `${name} is ${named(status)} now.` };
+      return { ok: true, project: saved.project, text: `${name} is now ${named(status)}.` };
     }
     if (saved?.reason !== "clash")
       return { ok: false, text: `Hub couldn't change the status of ${name}. Try again.` };
     update(saved.now);
-    const text = `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`;
+    const text = `Someone else already set ${name} to ${named(saved.now.status)}, so your change wasn't saved.`;
     return { ok: false, text };
   }
   return (
@@ -466,6 +472,7 @@ function Details({
             >
               <Locations project={project} update={update} />
             </Fold>
+            <Publishing key={project.id} project={project} />
             <Repository
               key={JSON.stringify(project.locations)}
               project={project}
@@ -509,8 +516,8 @@ function ForAgents({
   return (
     <>
       <p>
-        Hub gives its guide for working on issues to every agent you connect, and you can copy it
-        here for any other.
+        Every agent you connect gets Hub's guide for working on issues. Copy it here for any other
+        agent.
       </p>
       <div className="actions">
         <button type="button" className="soft" onClick={() => setCopied(copyText(guide))}>
@@ -518,7 +525,7 @@ function ForAgents({
         </button>
         {rules && (
           <button type="button" className="text-link" data-nav="project:rules" onClick={rules}>
-            Rules for agents here
+            Project rules
           </button>
         )}
         {!demo && (
@@ -528,7 +535,7 @@ function ForAgents({
         )}
         <small role="status">
           {copied && "Copied"}
-          {copied === false && "Hub couldn't copy it. Here it is to select."}
+          {copied === false && "Couldn't copy. Select the text below instead."}
         </small>
       </div>
       {copied === false && (
@@ -553,6 +560,7 @@ function About({
   openWorkflow: (id: string) => void;
 }) {
   const prefs = useContext(Config);
+  const syncs = useCloudChoice(project.id);
   const facts: [string, ReactNode][] = [
     [
       fieldNames.nextAction,
@@ -573,6 +581,7 @@ function About({
       project.categories.length > 0 && marks(prefs.categories, project.categories),
     ],
     [fieldNames.tags, project.tags.length > 0 && marks(prefs.tags, project.tags)],
+    [cloudBox.choice, syncs && <CloudChoice key="cloud" project={project} />],
   ];
   return (
     <section className="project-about" data-keeps aria-label="About this project">
@@ -580,9 +589,7 @@ function About({
         {project.brief ? (
           <Markdown className="brief" text={project.brief} />
         ) : (
-          <p className="quiet">
-            Nothing here yet about what this project is for. You can write that with Edit project.
-          </p>
+          <p className="quiet">No description yet. Add one with Edit project.</p>
         )}
         <dl>
           {facts
@@ -603,14 +610,14 @@ function About({
                 if (promotion.action.type === "promote") openIdea(promotion.action.ideaId);
               }}
             >
-              The idea it came from
+              Original idea
             </button>
             <button
               type="button"
               className="text-link"
               onClick={() => openWorkflow(promotion.requestId)}
             >
-              Its workflow
+              Workflow
             </button>
           </p>
         )}
@@ -648,7 +655,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
     <section className="project-history" aria-labelledby="project-history">
       <h2 id="project-history">Change history ({project.history.length})</h2>
       {entries.slice(0, limit).map((entry) => {
-        const { github, location } = entry;
+        const { github, location, computer } = entry;
         const paths = [location?.before?.path, location?.after?.path].filter((path) => !!path);
         return (
           <article key={entry.revision}>
@@ -663,15 +670,16 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
               <p>
                 {location.before
                   ? location.after
-                    ? "Linked to another place: "
+                    ? "Linked folder changed: "
                     : "No longer linked: "
                   : "Linked: "}
                 <bdi>{paths.join(" → ")}</bdi>
               </p>
             )}
+            {computer && <p>This computer doesn't have the details.</p>}
             {changedFields(entry, prefs).map(({ name, now, was }) => (
               <p key={name}>
-                {name}: <bdi>{now || "nothing any more"}</bdi>
+                {name}: <bdi>{now || "nothing now"}</bdi>
                 {now && was && short(was) && (
                   <>
                     {" "}

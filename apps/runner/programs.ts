@@ -22,7 +22,7 @@ const alone =
 
 /**
  * What a run is told. Fixed text for each role, with only the item's key and the project's ID
- * filled in, so nothing that somebody wrote in Hub can reach a command line (rule 9).
+ * filled in, so nothing that someone wrote in Hub can reach a command line (rule 9).
  */
 export function instruction(task: Task, turn?: string): string {
   const ids = task.role === "coordinator" ? task.projectIds : [task.projectId];
@@ -45,8 +45,8 @@ export function instruction(task: Task, turn?: string): string {
   const which = `item ${key} of the project with the ID ${projectId}`;
   if (task.role === "reviewer")
     return [
-      `You are a reviewer in Project Hub. Check the finished work on ${which}. You did not do this work.`,
-      `Use the tools of the ${serverName} server. Call standard first and follow what it says about checking finished work. Then find the item in queue, under review.`,
+      `You are a reviewer in Project Hub. Review the finished work on ${which}. You did not do this work.`,
+      `Use the tools of the ${serverName} server. Call standard first and follow what it says about reviewing finished work. Then find the item in queue, under review.`,
       "Don't claim it. Read what was asked with inspect, and what was delivered with requests.",
       "This folder is a worktree of the project at the branch of that work, or at the main branch if it has none. Look at the change itself, at the commit that the item names as its candidate, run the tests, and try to break it.",
       heavy,

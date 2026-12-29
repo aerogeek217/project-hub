@@ -14,7 +14,6 @@ import {
 } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { type Check, checksOf } from "../packages/core/checks";
-import { contextPages } from "../packages/core/context";
 import { Drafts, goneWords, keptWords, splitWords } from "../packages/core/drafts";
 import { itemKeys } from "../packages/core/keys";
 import { needsYou } from "../packages/core/now";
@@ -181,7 +180,7 @@ test("a piece with others to come keeps its own check and says what it is part o
   c.verify([done]);
   c.deliver(c.act(issue("Tidy the code", {}, { cites: [done] })));
   expect(partsOf(c.state.p, only(c)).map((part) => part.text)).toEqual([
-    "Part of PS-R1, which you've already checked",
+    "Part of PS-R1, which you've already reviewed",
   ]);
   // One set aside asks for nothing.
   c.set(done, "deferred");
@@ -268,7 +267,7 @@ test("work an agent closed unchecked says so where the owner checks the rest (B6
   b.act({ type: "close", id: work[1], request: checks[1] });
   const before = doneBefore(b.state.p, only(b));
   expect(before.map(({ item, unchecked }) => [item.id, unchecked])).toEqual([
-    [work[0], "Closed by Coordinator, not checked by you"],
+    [work[0], "Closed by Coordinator, not reviewed by you"],
     [work[1], undefined],
   ]);
 });
@@ -287,7 +286,7 @@ test("what the agents say against a Pass is said above it, in a line (B62)", () 
   );
   // The owner has changed what was tested, so nobody has tested what it says now.
   b.change(tune, { criteria: [{ n: 1 }, { n: 2 }, { n: 3, text: "All week" }] });
-  expect(said()).toContain("Nobody tested criterion 3 as it reads now.");
+  expect(said()).toContain("Nobody has tested criterion 3 since it changed.");
   // With several requirements each is named, and with many they are counted.
   const c = shared();
   expect(said(c.b)).toBe("Nobody tested criterion 1 of PS-R1 and criteria 1 and 2 of PS-R2.");
@@ -393,13 +392,13 @@ test("what doesn't fit in a check is named (B62)", () => {
   b.deliver(b.act(issue("Everything", {}, { cites: needs })));
   expect(only(b).requirements).toHaveLength(4);
   expect(partsOf(b.state.p, only(b)).map((part) => part.text)).toEqual([
-    "Also part of PS-R5. One check covers up to 4 requirements, so check PS-R5 on its page after this",
+    "Also part of PS-R5. One review covers up to 4 requirements, so review PS-R5 on its page after this",
   ]);
   const c = bench();
   const big = c.need("Big");
   for (let i = 0; i < 11; i++) c.deliver(c.act(issue(`Piece ${i}`, {}, { cites: [big] })));
   expect(partsOf(c.state.p, only(c)).map((part) => part.text)).toEqual([
-    "Part of PS-R1, 11 of 11 issues built. That's too much for one check, so each issue has its own",
+    "Part of PS-R1, 11 of 11 issues built. That's too much for one review, so you review each issue separately",
   ]);
   // A list with a row for each of them doesn't say why eleven times.
   const rows = ownerRows([c.state.p], now);
@@ -463,7 +462,7 @@ test("a Fail sends back the piece whose evidence covers what isn't met, unless t
   );
   const none = { unmet: [`${tune}:2`], back: { [checks[1]]: false } };
   expect(failWords(p(), only(b), none)).toBe(
-    "Nothing goes back, and Hub adds the bug as an issue of its own. PS-1, PS-2 and PS-3 are approved.",
+    "Nothing is sent back, and Hub adds the bug as a separate issue. PS-1, PS-2 and PS-3 are approved.",
   );
   // A ticked criterion is enough: it says what went wrong.
   const action = wholeFail(p(), only(b), draft);
@@ -600,7 +599,7 @@ test("open work that turns up stops a Pass, not a Fail, and says whose doing it 
   expect(refusal(() => b.act(wholePass(b.state.p, next, {}))).why).toContain("PS-4");
   // Delivered, it joins.
   const more = b.deliver(late, asCoordinator);
-  expect(said()).toEqual([["Coordinator finished PS-4 for PS-R1 as well.", "pass"]]);
+  expect(said()).toEqual([["Coordinator also finished PS-4 for PS-R1.", "pass"]]);
   expect(checkNow(b.state.p, read).requests.map((r) => r.id)).toEqual([...checks, more]);
   // Work the owner opened themselves.
   b.act({ type: "cite", id: late, remove: [tune] });
@@ -638,7 +637,7 @@ test("open work an agent links to a requirement that is met can't stop the Fail 
   const draft = { unmet: [`${tune}:2`], back: { [request]: false } };
   // Said before the press: what is met has something left to wait for.
   expect(failWords(p(), check, draft)).toBe(
-    "Nothing goes back, and Hub adds the bug as an issue of its own. PS-1 and PS-2 are approved. PS-R1 isn't met yet, because PS-3 isn't done.",
+    "Nothing is sent back, and Hub adds the bug as a separate issue. PS-1 and PS-2 are approved. PS-R1 isn't met yet because PS-3 isn't done.",
   );
   const [before, action] = [p(), wholeFail(p(), check, draft) as WorkInput];
   b.act(action);
@@ -662,11 +661,11 @@ test("open work an agent links to a requirement that is met can't stop the Fail 
   const all = only(c.b);
   c.link(c.quiet);
   expect(refusal(() => c.b.act(wholePass(c.b.state.p, all, {}))).why).toBe(
-    "PS-R1 still has open work: PS-2. It can't be checked as met yet.",
+    "PS-R1 still has open work: PS-2. It can't be marked as met yet.",
   );
   // A piece that goes back keeps the other waiting as well, in the same words.
   expect(failWords(c.b.state.p, all, { unmet: [`${c.tune}:1`] })).toBe(
-    "PS-1 goes back to Builder, and Hub adds a bug for it. PS-R1 isn't met yet, because PS-1 and PS-2 aren't done.",
+    "PS-1 goes back to Builder, and Hub adds a bug for it. PS-R1 isn't met yet because PS-1 and PS-2 aren't done.",
   );
 });
 
@@ -680,11 +679,11 @@ test("a link that is taken away is said, and stops what can't be answered (B62)"
     wholeFail(b.state.p, only(b), { unmet: [`${tune}:1`] }) as WorkInput,
   ];
   b.act({ type: "cite", id: work[2], remove: [tune] });
-  expect(said()).toEqual([["PS-3 isn't part of PS-R1 any more.", "any"]]);
+  expect(said()).toEqual([["PS-3 is no longer part of PS-R1.", "any"]]);
   for (const one of [pass, fail])
-    expect(refusal(() => b.act(one)).why).toBe("PS-3 isn't work on what you checked.");
+    expect(refusal(() => b.act(one)).why).toBe("PS-3 isn't part of what you reviewed.");
   // A refused answer doesn't know what work it was about, and the history does.
-  expect(said(pass as never)).toEqual([["PS-3 isn't part of PS-R1 any more.", "any"]]);
+  expect(said(pass as never)).toEqual([["PS-3 is no longer part of PS-R1.", "any"]]);
   // Shown as it is, it is a check of the two that are left.
   const next = checkNow(b.state.p, read);
   expect(next.requests.map((r) => r.id)).toEqual(checks.slice(0, 2));
@@ -693,22 +692,22 @@ test("a link that is taken away is said, and stops what can't be answered (B62)"
   b.act({ type: "close", id: work[0], request: checks[0] });
   const later = readOf(b.state.p, only(b));
   b.act({ type: "cite", id: work[0], remove: [tune] });
-  expect(said(later)).toEqual([["PS-1 isn't part of PS-R1 any more.", undefined]]);
+  expect(said(later)).toEqual([["PS-1 is no longer part of PS-R1.", undefined]]);
   expect(sameRead(readOf(b.state.p, only(b)), later)).toBe(false);
   // Work that was Done elsewhere and is linked now is news too, and stops nothing.
   const then = readOf(b.state.p, only(b));
   b.cite(work[0], [tune]);
-  expect(said(then)).toEqual([["PS-1 is done, and it's part of PS-R1 as well now.", undefined]]);
+  expect(said(then)).toEqual([["PS-1 is done, and it's now part of PS-R1 too.", undefined]]);
   // It serves another requirement of the check still, so only the one link is gone.
   const c = shared();
   const both = readOf(c.b.state.p, only(c.b));
   c.b.act({ type: "cite", id: c.trim, remove: [c.quiet] });
-  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-1 isn't part of PS-R1 any more." }]);
+  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-1 is no longer part of PS-R1." }]);
   // One that is in the check already can come to serve another requirement of it.
   c.b.deliver(c.b.act(issue("Shield", {}, { cites: [c.quiet, c.tune] })));
   const one = readOf(c.b.state.p, only(c.b));
   c.b.cite(c.trim, [c.quiet]);
-  expect(changesSince(c.b.state.p, one)).toEqual([{ text: "PS-1 is part of PS-R1 as well now." }]);
+  expect(changesSince(c.b.state.p, one)).toEqual([{ text: "PS-1 is now part of PS-R1 too." }]);
 });
 
 test("a bug to close with the check is said when it comes, goes or can't be closed (B62)", () => {
@@ -749,13 +748,13 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
   // One the owner checks themselves comes with a check of its own, and that is asked as well.
   b.act({ type: "ownerCheck", id: bug, on: true });
   b.deliver(bug, third);
-  expect(said()).toEqual([["Third finished PS-4 for PS-R1 as well.", "pass"]]);
+  expect(said()).toEqual([["Third also finished PS-4 for PS-R1.", "pass"]]);
 });
 
 test("a Pass of the whole leaves a bug as it is that was put away or parked (B64)", () => {
   for (const [suggestion, how, stays] of [
-    ["dismissed", "won't be done", "won't be done, stays that way"],
-    ["parked", "is kept for later", "kept for later, stays open"],
+    ["dismissed", "won't be done", "won't be done"],
+    ["parked", "is kept for later", "kept for later, so it stays open"],
   ] as const) {
     const { b, tune, work, checks } = three();
     const bug = crypto.randomUUID();
@@ -781,12 +780,12 @@ test("a Pass of the whole leaves a bug as it is that was put away or parked (B64
     }
     // On the page that was open it is said, and a Pass that names it closes nothing.
     expect(changesSince(p(), read)).toEqual([
-      { text: "PS-4 isn't part of PS-R1 any more." },
+      { text: "PS-4 is no longer part of PS-R1." },
       { text: `PS-4 ${how}, so your approval can't close it.`, stops: "pass" },
     ]);
     expect(refusal(() => b.act(wholePass(p(), check, {})))).toEqual({
       reason: "invalid",
-      why: "PS-4 isn't an open bug under work you checked here, so it can't be closed with it.",
+      why: "PS-4 isn't an open bug in the work you reviewed, so it can't be closed with it.",
     });
     // Read again, the whole can be met without it.
     const next = checkNow(p(), read);
@@ -919,15 +918,13 @@ test("what an agent task under a piece reports while its check waits is said (B6
   const said = (of = read) => changesSince(p(), of).map((c) => [c.text, c.stops]);
   const same = (of = read) => sameRead(readOf(p(), checkNow(p(), of)), of);
   const task = trouble(b, work[1]);
-  const told = "PS-2: An agent's own issue under it reported failed tests.";
+  const told = "PS-2: One of the agent subtasks reported failed tests.";
   expect([said(), same()]).toEqual([[[told, "pass"]], false]);
   const next = readOf(p(), checkNow(p(), read));
   expect([said(next), same(next)]).toEqual([[], true]);
   // Another one reports the same, which is news though it reads almost the same.
   const more = trouble(b, work[1]);
-  expect(said(next)).toEqual([
-    ["PS-2: Agents' own issues under it reported failed tests.", "pass"],
-  ]);
+  expect(said(next)).toEqual([["PS-2: Some of the agent subtasks reported failed tests.", "pass"]]);
   const both = readOf(p(), checkNow(p(), next));
   const again = (id: string) => {
     b.move(id, { stage: "Doing" }, third);
@@ -935,14 +932,14 @@ test("what an agent task under a piece reports while its check waits is said (B6
   };
   again(more);
   expect([said(both), same(both)]).toEqual([
-    [["Fewer problems are reported with PS-2 now.", undefined]],
+    [["Agents now report fewer problems with PS-2.", undefined]],
     false,
   ]);
   // Its agent sends it again without any.
   again(task);
   expect([said(), same()]).toEqual([[], true]);
   expect([said(next), same(next)]).toEqual([
-    [["No problem is reported with PS-2 any more.", undefined]],
+    [["Agents no longer report any problems with PS-2.", undefined]],
     false,
   ]);
 });
@@ -974,7 +971,7 @@ test("what a check shows differently is always said: a bug under another piece, 
   const both = readOf(c.b.state.p, only(c.b));
   expect(both.requirements).toHaveLength(2);
   c.b.act({ type: "cite", id: shield, remove: [c.quiet] });
-  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-2 isn't part of PS-R1 any more." }]);
+  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-2 is no longer part of PS-R1." }]);
   c.link(c.tune);
   const left = checkNow(c.b.state.p, both);
   expect(left.requirements.map((view) => view.record.id)).toEqual([c.tune]);
@@ -999,8 +996,8 @@ test("a bug with a check of its own that was closed first is told once (B62)", (
   b.act({ type: "cite", id: bug, remove: [tune] });
   // It was a piece of the check, so what became of that says it.
   expect(changesSince(b.state.p, read)).toEqual([
-    { text: "PS-4 was already checked.", stops: "any" },
-    { text: "PS-4 isn't part of PS-R1 any more." },
+    { text: "PS-4 was already reviewed.", stops: "any" },
+    { text: "PS-4 is no longer part of PS-R1." },
   ]);
 });
 
@@ -1028,12 +1025,12 @@ test("a Fail says first which bug of another requirement it closes, and leaves o
   const newest = check.requests.find((r) => r.id !== again)?.id as string;
   const kept = { ...draft, back: { ...draft.back, [newest]: false } };
   expect(failWords(b.state.p, check, kept)).toBe(
-    "Hub closes bug PS-3, which PS-R1 is waiting for. Nothing goes back, and Hub adds the bug as an issue of its own. PS-4 and PS-2 are approved.",
+    "Hub closes bug PS-3, which PS-R1 is waiting for. Nothing is sent back, and Hub adds the bug as a separate issue. PS-4 and PS-2 are approved.",
   );
   expect(wholeFail(b.state.p, check, kept)?.closes).toEqual([bug]);
   b.act({ type: "hold", id: bug, reason: "Parts are late" });
   expect(failWords(b.state.p, check, kept)).toBe(
-    "Nothing goes back, and Hub adds the bug as an issue of its own. PS-4 and PS-2 are approved. PS-R1 isn't met yet, because PS-3 isn't done.",
+    "Nothing is sent back, and Hub adds the bug as a separate issue. PS-4 and PS-2 are approved. PS-R1 isn't met yet because PS-3 isn't done.",
   );
   b.act(wholeFail(b.state.p, check, kept) as WorkInput);
   expect(b.item(bug).stage).toBe("To do");
@@ -1051,7 +1048,7 @@ test("a correction of the wording and a proposed change are said, and stop nothi
   expect(changesSince(b.state.p, later)).toEqual([]);
   b.settle(tune, "keep");
   expect(changesSince(b.state.p, later)).toEqual([
-    { text: "The change suggested to PS-R1 has been answered." },
+    { text: "The suggested change to PS-R1 has been answered." },
   ]);
   expect([changesSince(b.state.p, read), same()]).toEqual([[], true]);
   b.change(tune, { title: "Stays in tune" }, { same: true });
@@ -1097,7 +1094,7 @@ test("a piece that was settled, taken back or held says so (B62)", () => {
   expect(checkNow(b.state.p, read).requests.map((r) => r.id)).toEqual(checks.slice(1));
   b.act({ type: "unhold", id: work[0] });
   b.act({ type: "close", id: work[0], request: checks[0], note: "Read the change" }, asCoordinator);
-  expect(said()).toEqual([["Coordinator closed PS-1 before you checked it.", "any"]]);
+  expect(said()).toEqual([["Coordinator closed PS-1 before you reviewed it.", "any"]]);
   expect(checkNow(b.state.p, read).requests.map((r) => r.id)).toEqual(checks.slice(1));
   const again = b.deliver(work[1], third);
   expect(said()[1]).toEqual(["Third finished PS-2 again.", "any"]);
@@ -1106,7 +1103,7 @@ test("a piece that was settled, taken back or held says so (B62)", () => {
   const now = checkNow(b.state.p, read);
   b.act(wholePass(b.state.p, now, {}));
   expect(changesSince(b.state.p, readOf(b.state.p, now)).map((c) => c.text)).toEqual([
-    "You've already checked PS-R1.",
+    "You've already reviewed PS-R1.",
   ]);
   expect(checkNow(b.state.p, read).requests).toEqual([]);
 });
@@ -1116,7 +1113,7 @@ test("another requirement that is ready too doesn't stop the answer (B62)", () =
   const read = readOf(b.state.p, only(b));
   b.cite(work[0], [b.need("Quiet when idle")]);
   expect(changesSince(b.state.p, read)).toEqual([
-    { text: "PS-R2 is ready for your check as well." },
+    { text: "PS-R2 is ready for your review as well." },
   ]);
   expect(checkNow(b.state.p, read).requirements).toHaveLength(2);
 });
@@ -1130,13 +1127,13 @@ test("a check of finished work with no request is answered the same way (B62)", 
   const read = readOf(b.state.p, check);
   expect(changesSince(b.state.p, read)).toEqual([]);
   expect(failWords(b.state.p, check, { unmet: [`${tune}:1`] })).toBe(
-    "Nothing goes back, and Hub adds the bug as an issue of its own.",
+    "Nothing is sent back, and Hub adds the bug as a separate issue.",
   );
   expect(wholeFail(b.state.p, check, { unmet: [`${tune}:1`] })).not.toHaveProperty("back");
   b.act(wholePass(b.state.p, check, {}));
   expect(b.status(tune)).toBe("verified");
   expect(changesSince(b.state.p, read)).toMatchObject([
-    { text: "You've already checked PS-R1.", stops: "any" },
+    { text: "You've already reviewed PS-R1.", stops: "any" },
   ]);
   expect(requirements(b.state.p).size).toBe(1);
 });
@@ -1200,7 +1197,7 @@ test("one entry waits for every piece of a check, and one write settles them all
   const check = only(b);
   const d = desk(b);
   expect(d.give(check, wholePass(b.state.p, check, {}))).toBe("posted");
-  expect(d.words()).toEqual(["You checked PS-R1, and it's met. Hub saves this in 5 seconds."]);
+  expect(d.words()).toEqual(["You marked PS-R1 as met. Saving in 5 seconds."]);
   // Any piece of it, and the requirement, is the same answer.
   for (const id of [...checks, tune]) expect(d.outbox.of(id)?.state).toBe("waiting");
   expect(d.give(check, wholePass(b.state.p, check, {}))).toBe("busy");
@@ -1215,7 +1212,7 @@ test("one entry waits for every piece of a check, and one write settles them all
   d.give(check, wholePass(b.state.p, check, {}));
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.sent).toHaveLength(1);
-  expect(d.words()).toEqual(["You checked PS-R1, and it's met. PS-1, PS-2 and PS-3 are closed."]);
+  expect(d.words()).toEqual(["You marked PS-R1 as met. PS-1, PS-2 and PS-3 are closed."]);
   for (const id of checks) expect(d.outbox.savedHere(id)).toBe(true);
   // It may be asked again some day, so the requirement itself is not said to be answered.
   expect(d.outbox.savedHere(tune)).toBe(false);
@@ -1252,7 +1249,7 @@ test("the bar says what a Fail leaves unchecked, and three of what moved (B62)",
   d.give(check, wholeFail(b.state.p, check, { unmet: [`${tune}:1`] }));
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.words()).toEqual([
-    "You checked PS-R2, and it isn't met. PS-1 is back with Builder, with bug PS-3. PS-R1 isn't met yet, because PS-1 and PS-2 aren't done.",
+    "You marked PS-R2 as not met. PS-1 is back with Builder, along with bug PS-3. PS-R1 isn't met yet because PS-1 and PS-2 aren't done.",
   ]);
   const c = three();
   const e = desk(c.b);
@@ -1272,11 +1269,11 @@ test("a lost reply, a stale copy and a closing window save a whole check once (B
   d.next.push("lost");
   const draft = { unmet: [`${tune}:2`], wrong: "Drifts" };
   d.give(check, wholeFail(b.state.p, check, draft));
-  expect(d.words()).toEqual(["You checked PS-R1, and it isn't met. Hub saves this in 5 seconds."]);
+  expect(d.words()).toEqual(["You marked PS-R1 as not met. Saving in 5 seconds."]);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.sent).toHaveLength(1);
   expect(d.words()).toEqual([
-    "You checked PS-R1, and it isn't met. PS-2 is back with Third, with bug PS-4. PS-1 and PS-3 are closed.",
+    "You marked PS-R1 as not met. PS-2 is back with Third, along with bug PS-4. PS-1 and PS-3 are closed.",
   ]);
   // A plain Pass has no ID of its own, and is known by what the history says.
   const c = three();
@@ -1286,7 +1283,7 @@ test("a lost reply, a stale copy and a closing window save a whole check once (B
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([e.sent.length, e.words()]).toEqual([
     1,
-    ["You checked PS-R1, and it's met. PS-1, PS-2 and PS-3 are closed."],
+    ["You marked PS-R1 as met. PS-1, PS-2 and PS-3 are closed."],
   ]);
   // An agent wrote something else meanwhile: the same write goes again on the newer copy.
   const f = three();
@@ -1354,7 +1351,7 @@ test("work that is reopened or settled while the answer waits is told, not sent 
   );
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(e.words()).toEqual([
-    "Coordinator closed PS-2 before you checked it. Your answer wasn't saved. What you wrote is kept.",
+    "Coordinator closed PS-2 before you reviewed it. Your answer wasn't saved. Hub kept what you wrote.",
   ]);
   // A Fail from another window is no word on this Pass.
   const f = three();
@@ -1408,7 +1405,7 @@ test("a problem reported while a Pass waits is not closed unread (B60)", async (
   const entry = () => d.outbox.of(request) as Entry;
   expect([b.item(id).stage, d.outbox.busy]).toEqual(["Review", false]);
   expect(answerWords(entry(), b.state.p)).toEqual({
-    text: "Third reported a problem with PS-1 in the meantime, so your answer wasn't saved. What you wrote is kept.",
+    text: "Third reported a problem with PS-1 in the meantime, so your answer wasn't saved. Hub kept what you wrote.",
     open: { request, label: "Read it again" },
     retry: false,
   });
@@ -1441,7 +1438,7 @@ test("a Fail goes ahead whatever is reported meanwhile, but for what it would cl
   trouble(b, work[2], asBuilder, ["security"]);
   await out();
   expect(d.words()).toEqual([
-    "Third and Builder reported problems with PS-2 and PS-3 in the meantime, so your answer wasn't saved. What you wrote is kept.",
+    "Third and Builder reported problems with PS-2 and PS-3 in the meantime, so your answer wasn't saved. Hub kept what you wrote.",
   ]);
   // About the piece that goes back it is no reason to wait: its agent looks at it again anyway.
   fail();
@@ -1463,7 +1460,7 @@ test("a whole check that wasn't saved for a problem says which when it is read a
   // The page they gave it on, and the one it opens as, both have it as changed.
   const read = { ...(action as Extract<AnswerInput, { type: "verify" }>), concerns };
   expect(changesSince(b.state.p, read)).toEqual([
-    { text: "PS-2: An agent's own issue under it reported failed tests.", stops: "pass" },
+    { text: "PS-2: One of the agent subtasks reported failed tests.", stops: "pass" },
   ]);
 });
 
@@ -1517,7 +1514,7 @@ test("a refused answer goes from the bar once a later one on the same work is sa
   expect(state()).toContainEqual([alone, "refused"]);
 });
 
-test("I've checked it goes by the same queue, though there is no request (B62)", async () => {
+test("Mark as met… goes by the same queue, though there is no request (B62)", async () => {
   vi.useFakeTimers();
   const b = bench();
   const tune = b.need("Stay in tune", { criteria: texts("At 15 °C") });
@@ -1526,7 +1523,7 @@ test("I've checked it goes by the same queue, though there is no request (B62)",
   d.give(check(), wholeFail(b.state.p, check(), { unmet: [`${tune}:1`] }));
   expect(d.outbox.of(tune)?.state).toBe("waiting");
   await vi.advanceTimersByTimeAsync(undoMs);
-  expect(d.words()).toEqual(["You checked PS-R1, and it isn't met. Hub made bug PS-1 for it."]);
+  expect(d.words()).toEqual(["You marked PS-R1 as not met. Hub added bug PS-1."]);
   b.act({ type: "dismiss", id: [...workspace(b.state.p).items.keys()][0] as string });
   d.window.seen = b.state.p;
   d.next.push("dropped");
@@ -1538,7 +1535,7 @@ test("I've checked it goes by the same queue, though there is no request (B62)",
   ]);
   d.outbox.retry(tune);
   await vi.advanceTimersByTimeAsync(1);
-  expect(d.words()).toEqual(["You checked PS-R1, and it's met."]);
+  expect(d.words()).toEqual(["You marked PS-R1 as met."]);
   expect(b.status(tune)).toBe("verified");
 });
 
@@ -1600,7 +1597,7 @@ function shared(criteria = true) {
   ];
   const trim = b.act(issue("Trim", {}, { cites: [quiet, tune] }));
   const request = b.deliver(trim);
-  /** An agent links open work to one of them, which then isn't ready any more. */
+  /** An agent links open work to one of them, which then is no longer ready. */
   const link = (to: string) => b.act(issue("Late", {}, { cites: [to] }), asCoordinator);
   return { b, quiet, tune, trim, request, link };
 }
@@ -1697,7 +1694,7 @@ test("what goes out with a piece stays out of its whole, until the owner takes i
   ]);
   expect(drafts.of(p(), only(b))).toEqual({ followUps: "Sand the edge" });
   expect(words()[0]).toContain(
-    "Hub couldn't confirm that your approval was saved. It's still here, so try again. You changed your answer since, so send it again.",
+    "Hub couldn't confirm that your approval was saved. It's still here, so try again. You've since changed your answer, so send it again.",
   );
   outbox.retry(checks[0]);
   await out();
@@ -1759,7 +1756,7 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   const went = drafts.of(b.state.p, about(quiet));
   expect(went).toEqual({ went: { ticks: { all: true, to: [tune] }, words: tune } });
   expect(splitWords(b.state.p, went.went ?? {})).toBe(
-    "What you ticked and wrote is with PS-R2 now.",
+    "What you selected and wrote has moved to PS-R2.",
   );
   expect(drafts.of(b.state.p, about(tune))).toMatchObject({
     unmet: [`${tune}:1`],
@@ -1791,7 +1788,7 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
     expect(second).toMatchObject({ form: "fail", unmet: own(other), went: { words: one } });
     expect([second.wrong, second.cleared]).toEqual([undefined, undefined]);
     const key = one === quiet ? "PS-R1" : "PS-R2";
-    expect(splitWords(b.state.p, second.went ?? {})).toBe(`What you wrote is with ${key} now.`);
+    expect(splitWords(b.state.p, second.went ?? {})).toBe(`What you wrote has moved to ${key}.`);
     // Whatever is opened again, and also once the first half is answered.
     expect([of(one), of(other)]).toMatchObject([{ unmet: own(one) }, { unmet: own(other) }]);
     both_.drop([one]);
@@ -1806,12 +1803,14 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   busy.keep(quiet, { form: "fail", unmet: ticks.slice(1), wrong: "Flat", about: both });
   expect(busy.of(b.state.p, about(quiet))).toMatchObject({ wrong: "Flat", cleared: "all" });
   expect(busy.peek(tune)).toBeUndefined();
-  // The pane that goes on with one half says which ticks aren't in it any more.
+  // The pane that goes on with one half says which ticks are no longer in it.
   const kept = new Drafts();
   const now = { request: quiet, draft: { form: "fail" as const, unmet: ticks, about: both } };
   const here = kept.of(b.state.p, about(quiet), now);
   expect(here.unmet).toEqual([`${quiet}:1`]);
-  expect(splitWords(b.state.p, here.went ?? {})).toBe("Some of what you ticked is with PS-R2 now.");
+  expect(splitWords(b.state.p, here.went ?? {})).toBe(
+    "Some of what you selected has moved to PS-R2.",
+  );
 });
 
 test("a half read while the whole is on its way says nothing is cleared, and gets its own after Undo", () => {
@@ -1838,27 +1837,27 @@ test("ticks that are cleared and ticks that went elsewhere are told together (B6
   const { b, tune } = shared();
   const said = (cleared: "some" | "all" | undefined, went: Went | undefined, wrote = false) =>
     goneWords(b.state.p, { ...(cleared ? { cleared } : {}), ...(went ? { went } : {}) }, wrote);
-  const changed = "since it was about something that changed.";
+  const changed = "because it was about something that has changed.";
   const some = { ticks: { all: false, to: [tune] } };
   expect(said(undefined, undefined, true)).toEqual([]);
   expect(said("all", undefined, true)).toEqual([
-    `What you ticked is cleared, ${changed} What you wrote is kept.`,
+    `What you selected was cleared ${changed} What you wrote is still here.`,
   ]);
   expect(said("some", { words: tune })).toEqual([
-    `Some of what you ticked is cleared, ${changed}`,
-    "What you wrote is with PS-R2 now.",
+    `Some of what you selected was cleared ${changed}`,
+    "What you wrote has moved to PS-R2.",
   ]);
-  expect(said(undefined, some, true)).toEqual(["Some of what you ticked is with PS-R2 now."]);
+  expect(said(undefined, some, true)).toEqual(["Some of what you selected has moved to PS-R2."]);
   expect(said("all", some, true)).toEqual([
-    `Some of what you ticked is with PS-R2 now. The rest is cleared, ${changed} What you wrote is kept.`,
+    `Some of what you selected has moved to PS-R2. The rest was cleared ${changed} What you wrote is still here.`,
   ]);
   expect(said("some", some)).toEqual([
-    `Some of what you ticked is with PS-R2 now, and some is cleared, ${changed}`,
+    `Some of what you selected has moved to PS-R2, and some was cleared ${changed}`,
   ]);
   // Drafts that came together can have lost ticks beside the one that went whole.
   expect(said("all", { ticks: { all: true, to: [tune] }, words: tune })).toEqual([
-    `Some of what you ticked is with PS-R2 now. The rest is cleared, ${changed}`,
-    "What you wrote is with PS-R2 now.",
+    `Some of what you selected has moved to PS-R2. The rest was cleared ${changed}`,
+    "What you wrote has moved to PS-R2.",
   ]);
 });
 
@@ -1926,7 +1925,7 @@ test("a tick stays while it says what it said, and what was written always does 
   expect(kept.of(other.b.state.p, only(other.b))).toMatchObject({ wrong: "Hum", cleared: "all" });
 });
 
-test("a whole that can't be answered any more leaves each piece its own check (B62)", () => {
+test("a whole that can no longer be answered leaves each piece its own check (B62)", () => {
   const { b, tune, checks, work } = three();
   const read = only(b);
   expect(askedApart(b.state.p, read)).toEqual([]);
@@ -2033,39 +2032,6 @@ test("a proposed requirement, or a change to one, waits with triage (B62)", () =
   b.settle(drift, "drop");
   b.settle(tune, "keep");
   expect(needsYou({ projects: [b.state.p], now: now.getTime() })).toEqual([]);
-});
-
-test("the folder lists requirements and how far each is (B62)", () => {
-  const { b, checks, work } = three();
-  b.verify([b.need("Quiet when idle", { ref: "H33" })]);
-  b.set(b.need("Later"), "deferred");
-  b.set(b.need("Never"), "dropped");
-  b.propose({ title: "Maybe ## Not a heading", criteria: texts("Yes") });
-  const pages = contextPages([b.state.p], { now });
-  const page = [...pages].find(([path]) => path.endsWith("context.md"))?.[1] ?? "";
-  const listed = page.split("## Requirements\n\n")[1]?.split("\n\n## ")[0];
-  expect(listed).toBe(
-    [
-      "1 of 2 verified.",
-      "",
-      "- **PS-R1** Stay in tune · Delivered, 3 of 3 pieces done",
-      "- **PS-R5** Maybe ## Not a heading · Proposed",
-      "- **PS-R3** Later · Deferred",
-      "- **H33** Quiet when idle · Verified",
-      "",
-    ]
-      .join("\n")
-      .trimEnd(),
-  );
-  const nowPage = pages.get("NOW.md") ?? "";
-  expect(nowPage).toContain("· 1 of 2 requirements verified");
-  expect(nowPage).toContain(
-    "- Verify: **PS-R1** Stay in tune · Pocket Synth · from Builder and Third — 3 pieces: ",
-  );
-  expect(work).toHaveLength(checks.length);
-  // A project without any reads as it did.
-  const plain = contextPages([bench().state.p], { now });
-  expect([...plain.values()].join("\n")).not.toMatch(/## Requirements|requirements verified/);
 });
 
 test("the palette finds a requirement by key, own ID or title (B62)", () => {

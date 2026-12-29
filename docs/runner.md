@@ -1,30 +1,30 @@
 # The runner
 
-The runner works through your list for you. It asks Hub what is next, starts a fresh session of Claude Code or Codex for each item, and goes on with the next when that one ends. Each session works in a folder and on a branch of its own.
+The runner works through your list for you. It asks Hub what is next, starts a fresh session of Claude Code or Codex for each item, and continues with the next when that one ends. Each session has a separate folder and branch.
 
-It is optional. Hub works the same without it, and you can go on by hand or in chats beside it. Hub never starts it: you do, in a terminal, and each time you say how long it may run. You can stop it sooner with Ctrl-C (B122, B123, B165, [ADR 0065](adr/0065-optional-runner.md)).
+It is optional. Hub works the same without it, and you can still work by hand or in chats beside it. Hub never starts it: you do, in a terminal, and each time you say how long it may run. You can stop it sooner with Ctrl-C (B122, B123, B165, [ADR 0065](adr/0065-optional-runner.md)).
 
 ## What you need
 
-- Hub, open. When you close it, nothing new starts. See **Keep Hub open when I close its window** in [the guide](../GUIDE.md#running-work-with-agents).
+- Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
 - Git, and each project in a Git repository on this computer.
-- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to check it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session of your own under that name, or in Hub.
+- A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
 
-**Agents → How agents work → Running work with agents → Set up the runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
+**Agents → How agents work → Running work with agents → Set up runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
 
 A full example, with a worker in Claude Code and a reviewer in Codex:
 
 ```json
 {
   "hub": {
-    "runtime": "/Applications/Project Hub.app/Contents/MacOS/Project Hub",
-    "script": "/Applications/Project Hub.app/Contents/Resources/client.cjs"
+    "runtime": "C:/path/Project Hub/Project Hub.exe",
+    "script": "C:/path/Project Hub/resources/client.cjs"
   },
   "projects": [
-    { "id": "11111111-2222-4333-8444-555555555555", "folder": "/Users/me/code/synth", "base": "main" }
+    { "id": "11111111-2222-4333-8444-555555555555", "folder": "C:/code/synth", "base": "main" }
   ],
   "services": {
     "claude": {
@@ -34,7 +34,7 @@ A full example, with a worker in Claude Code and a reviewer in Codex:
       "atOnce": 1
     },
     "codex": {
-      "args": ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.writable_roots=[\"/Users/me/.project-hub\"]"],
+      "args": ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.writable_roots=[\"C:/Users/me/.project-hub\"]"],
       "grantFile": "/full/path/to/the/reviewer.grant"
     }
   },
@@ -44,8 +44,8 @@ A full example, with a worker in Claude Code and a reviewer in Codex:
     "coordinator": { "service": "claude", "grantFile": "/full/path/to/the/coordinator.grant", "below": 3, "everyMinutes": 30 }
   },
   "atOnce": 2,
-  "state": "/Users/me/hub-runner",
-  "turn": "/Applications/Project Hub.app/Contents/Resources/turn.cjs"
+  "state": "C:/Users/me/hub-runner",
+  "turn": "C:/path/Project Hub/resources/turn.cjs"
 }
 ```
 
@@ -55,7 +55,7 @@ The setup of a remembered name shows where its grant file is. The settings hold 
 |---|---|
 | `projects` | The only projects it takes work from. `base` is the main branch, `main` if you leave it out |
 | `services` | The programs it may start. `command`, `args` and `model` are optional. `atOnce` is how many of that service may run together, 1 if you leave it out. Codex can't have more |
-| `roles` | Which service does what. `reviewer` and `coordinator` are optional. Each can have its own `grantFile` |
+| `roles` | Which service does what. `reviewer` and `coordinator` are optional. Each can have a separate `grantFile` |
 | `atOnce` | How many run together in all: 2 if you leave it out, and at most 8 |
 | `silentMinutes` | Stop a run that has printed nothing for this long: 15 |
 | `tries` | How often it tries one item: 3 |
@@ -68,16 +68,16 @@ The setup of a remembered name shows where its grant file is. The settings hold 
 
 A session runs without you, so nobody answers a permission question. What isn't allowed is refused, and the item comes back undone. Allow what the work needs and no more: Hub's tools, commits, and the commands that build and test the project. The page fills in the first two for Claude Code. The last you add yourself. You can do that in `args`, as above, or in the settings of Claude Code or Codex. With `turn`, the command starts with Hub's runtime or `node`, so allow that too.
 
-The runner refuses to start with a setting that switches permissions off, such as `--dangerously-skip-permissions`, `--yolo` or `danger-full-access`, and with a shell as the command. It can't see what you have set in Claude Code's or Codex's own settings.
+The runner refuses to start with a setting that switches permissions off, such as `--dangerously-skip-permissions`, `--yolo` or `danger-full-access`, and with a shell as the command. It can't see what you have set in the settings of Claude Code or Codex.
 
 Text in Hub can mislead an agent that reads it. The permissions you choose are what limits the damage.
 
 ### Agents in a sandbox
 
-A sandbox limits where an agent's commands can write. Codex uses one. In Claude Code it is off until you turn it on. Two things need more than the agent's own folder:
+A sandbox limits where an agent's commands can write. Codex uses one. In Claude Code it is off until you turn it on. Two things need more than the agent's folder:
 
 - **Heavy jobs.** `hub-turn` writes in `.project-hub` in your home folder. An agent that may not write there gets exit code 74, and its job doesn't start. For Codex, add the folder's full path to `writable_roots`, as in the example. For Claude Code, add `~/.project-hub` to `sandbox.filesystem.allowWrite` in its settings. Use `hub-turn` once yourself first, so that the folder is there.
-- **Commits.** The folder of a run is a Git worktree. Its Git data isn't in that folder but in the `.git` of the project's own folder.
+- **Commits.** The folder of a run is a Git worktree. Its Git data isn't in that folder but in the `.git` of the project.
   - **Codex can't be expected to commit there.** [Its documents](https://learn.chatgpt.com/docs/agent-approvals-security) say that `workspace-write` keeps `.git` read-only, and also the Git folder that a worktree points to. We found no setting there that lifts this. So use Codex as the reviewer, which commits nothing, and Claude Code as the worker.
   - **Claude Code should be able to.** [Its documents](https://code.claude.com/docs/en/sandbox-reference#git-data-written-inside-the-sandbox) say that a sandboxed command can write there, unless you block it.
 
@@ -86,7 +86,7 @@ None of this has been tried with a real agent yet.
 ## Start with a dry run
 
 ```sh
-hub-runner --settings /Users/me/hub-runner/settings.json --dry-run
+hub-runner --settings C:/Users/me/hub-runner/settings.json --dry-run
 ```
 
 It says what would start now, and for each other item why it wouldn't. It changes nothing and starts nothing.
@@ -94,7 +94,7 @@ It says what would start now, and for each other item why it wouldn't. It change
 ## Start and stop
 
 ```sh
-hub-runner --settings /Users/me/hub-runner/settings.json --for 3h
+hub-runner --settings C:/Users/me/hub-runner/settings.json --for 3h
 ```
 
 Every start has exactly one of the first three. Without one, or with something it can't read, the runner starts nothing and shows an example of each. There is no default and no setting for it. A dry run needs none.
@@ -103,22 +103,22 @@ Every start has exactly one of the first three. Without one, or with something i
 |---|---|
 | `--for 3h` | Stop after that long. You can also write `45m` or `1h30m` |
 | `--until 23:30` | Stop the next time the computer's clock says 23:30. In the evening, `07:00` is tomorrow morning. With a date, write `--until 2026-12-26 07:00` |
-| `--no-limit` | Go on until you stop it |
+| `--no-limit` | Run until you stop it |
 | `--once` | Look once, wait for the runs that started, and stop. If they take longer than the time you gave, it stops then. Good for a first try |
 | `--forget` | Try again what it left alone after too many tries |
 
 At the start it says when it will stop, with the date when that isn't today. The most is 30 days.
 
-**Leave its window open.** The time limit works only while the runner does. If you close the window, the runner first ends its runs and releases their claims, as with Ctrl-C. But if something ends the runner itself, such as Activity Monitor, its agents may go on without a limit until you start it again.
+**Leave its window open.** The time limit works only while the runner does. If you close the window, the runner first ends its runs and releases their claims, as with Ctrl-C. But if something ends the runner itself, such as Activity Monitor, its agents may keep running without a limit until you start it again.
 
-**When the time is up,** it ends the runs, which can take 20 seconds, and releases their claims with a note that says why. What they did stays in the worktree and on the branch, and the next start goes on from there. If the computer was asleep at that time, it does this right after the computer wakes, and starts nothing before. After more than 30 minutes of sleep the claims have run out by themselves, so there is only the note.
+**When the time is up,** it ends the runs, which can take 20 seconds, and releases their claims with a note that says why. What they did stays in the worktree and on the branch, and the next start continues from there. If the computer was asleep at that time, it does this right after the computer wakes, and starts nothing before. After more than 30 minutes of sleep the claims have run out by themselves, so there is only the note.
 
 - Work that an agent has sent to review stays in review, and a question to you stays open.
 - A start that was half done isn't made. Its folder is there for the next time.
 - Its last lines name an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
 - They also name an agent that couldn't be ended, with the command to end it yourself. Do that soon, because it may still be working. If the command doesn't help either, restart the computer.
 
-**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still go on. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would go on past the time.
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still be running. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would run past the time.
 
 **When it can't write its file,** such as on a full disk, it stops its runs in the same way and says why. Without that file it couldn't clear up after a crash.
 
@@ -126,16 +126,16 @@ The exit code is 0 after the first Ctrl-C and when the time is up, since both ar
 
 **If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. If a time comes twice that night, the next one counts. If it is skipped, the moment after it counts.
 
-**Pause all agents** in Hub keeps new runs from starting. Those that run go on, but can't change anything in Hub.
+**Pause all agents** in Hub keeps new runs from starting. Those that run keep running, but can't change anything in Hub.
 
-**Runs** in the Overview of **Agents** shows each run and how it ended.
+**Agent runs** in the Overview of **Agents** shows each run and how it ended.
 
 ## What it does with an item
 
-1. It takes work in this order: sent back or unfinished, then checks, then what is assigned to the worker's name, then the first ready issue in the **backlog**. The order is yours. The runner ranks nothing.
+1. It takes work in this order: sent back or unfinished, then reviews, then what is assigned to the worker's name, then the first ready issue in the **backlog**. The order is yours. The runner ranks nothing.
 2. The worker claims the item, works in its folder, commits on the branch `hub/<key>`, and sends the work to review. It is told not to merge or push.
-3. The reviewer, if you have one, looks at it in a new session and a folder of its own.
-4. If a session needs a choice from you, it asks and ends. The item goes on after your answer.
+3. The reviewer, if you have one, looks at it in a new session and a separate folder.
+4. If a session needs a choice from you, it asks and ends. Work on the item continues after your answer.
 
 **When a run fails,** by ending without a review, crashing or going silent, the runner tries again after 10 seconds, then waits longer each time. After the last try it leaves a note on the item and leaves it alone. Any change to the item, such as a note from you, lets it try again.
 
@@ -143,26 +143,26 @@ The exit code is 0 after the first Ctrl-C and when the time is up, since both ar
 
 **It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, waiting for a plan that you haven't approved, or in an epic whose turn hasn't come.
 
-**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it, such as a report or an idea it could sort. That is at most every `everyMinutes`, and only if something has changed.
+**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it, such as a report or an idea it could decide on. That is at most every `everyMinutes`, and only if something has changed.
 
 ## At a usage limit
 
-The runner releases the item, says until when the service rests, and starts nothing with it before then. If no time is given it tries again after an hour. It isn't counted as a failed try. The other service goes on.
+The runner releases the item, says until when the service rests, and starts nothing with it before then. If no time is given it tries again after an hour. It isn't counted as a failed try. The other service keeps working.
 
-It stops a run that has met the limit, so that it doesn't go on with usage that costs extra. It never buys usage. It also takes API keys and paid cloud providers out of the environment of what it starts, and says at the start which ones, by name. **If you have allowed extra usage in your account, turn that off there if you don't want it.** The runner can't see it.
+It stops a run that has met the limit, so that it doesn't continue with usage that costs extra. It never buys usage. It also takes API keys and paid cloud providers out of the environment of what it starts, and says at the start which ones, by name. **If you have allowed extra usage in your account, turn that off there if you don't want it.** The runner can't see it.
 
 ## After a crash
 
-Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says how you can. Until then it starts nothing on that item, so that two sessions never work in one folder, and counts the session as one of those that may run at once.
+Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it knows it started. If it can't end that one, it says how you can. Until then it starts nothing on that item, so that two sessions never work in one folder, and counts the session as one of those that may run at once.
 
-Sometimes it can't be sure that the session has ended, such as when the computer doesn't answer, or when a program with the same number runs that may be the agent under another name. Then it leaves that item alone, says so, and goes on with the others. This is how you free the item:
+Sometimes it can't be sure that the session has ended, such as when the computer doesn't answer, or when a program with the same number runs that may be the agent under another name. Then it leaves that item alone, says so, and continues with the others. This is how you free the item:
 
-- **Restart the computer.** That ends every session, and the next start of the runner goes on with the item.
+- **Restart the computer.** That ends every session, and the next start of the runner continues with the item.
 - **Or end the session yourself.** The runner names the process and the command, `kill -9 -4242` on a Mac or Linux and `taskkill /F /T /PID 4242` on Windows. Look first whether that is still the agent, with `ps -p 4242` or `tasklist /FI "PID eq 4242"`, because the command ends whatever has that number now. Windows may refuse to end a protected program. Then it isn't the agent, and only a restart helps.
 
 What the session had started, such as a test run, ends with it. If the session itself had already ended, the runner can't be sure what is left of it. Then it says that something may still be running, with the command to end it.
 
-On Windows a session ends together with the runner, so usually none is left. A command that the session had started may go on, such as a long test run. The runner doesn't look for those, so end them yourself.
+On Windows a session ends together with the runner, so usually none is left. A command that the session had started may keep running, such as a long test run. The runner doesn't look for those, so end them yourself.
 
 Only one runner can use a `state` folder. A second one says so and ends.
 
@@ -181,7 +181,7 @@ The runner removes a worktree when it made it, nothing in it is uncommitted, and
 A worktree stays if you merged with a squash, because its commits aren't in the main branch then. To remove one yourself, run this in the project's folder:
 
 ```sh
-git worktree remove /Users/me/hub-runner/worktrees/PS-12
+git worktree remove C:/Users/me/hub-runner/worktrees/PS-12
 ```
 
 If the runner says that a worktree is only half made, Git is still making it or was ended in the middle of that. If it stays like that, use the same command with `-f -f` after `remove`. Do that also when you have deleted its folder yourself.
@@ -190,12 +190,14 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 ## What it never does
 
-- Start by itself, go on after the time you gave it, or take work from a project you haven't named.
+- Start by itself, run past the time you gave it, or take work from a project you haven't named.
 - Take what a person or another agent has.
+- Start something in a project that can only be read, such as one that syncs while Hub can't reach your server. What it still has to write there it writes later.
+- Take or check work that was handed out in the cloud before you allow that for the project or the issue.
 - Merge, push, or delete a branch. A reviewer it starts is told not to merge either, also when it is the coordinator, and to say in its note that the branch still has to be merged.
 - Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
 - Switch off permissions, read a sign-in, or buy usage.
-- Put a title or a description from Hub into a command, a file name, a report or its own messages.
+- Put a title or a description from Hub into a command, a file name, a report or its messages.
 
 ## Not confirmed yet
 
@@ -204,7 +206,7 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
-- **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a group of its own goes on. We don't know yet whether Claude Code or Codex do that.
+- **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a separate group keeps running. We don't know yet whether Claude Code or Codex do that.
 - **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
-- **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. Raise `silentMinutes` if that happens.
-- **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's own program.
+- **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. An agent that says with `progress` how long its work waits isn't stopped before then. Raise `silentMinutes` if it happens to others.
+- **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's program.

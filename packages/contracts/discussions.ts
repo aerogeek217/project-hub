@@ -178,7 +178,7 @@ export const discussionsWaiting = z
   })
   .array();
 /**
- * The same as somebody is about to close work of one project, whose messages can't be read. That
+ * The same as someone is about to close work of one project, whose messages can't be read. That
  * stays so, however often Hub looks, which a look that merely failed doesn't (B150, ADR 0071).
  */
 export const waitingFound = z.union([

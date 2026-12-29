@@ -64,8 +64,8 @@ function told(p: Project, standard: ReviewSetting | undefined) {
   const spots = new Map<string, string>();
   const due = new Map<string, "look" | "again">();
   /**
-   * Every plan as sent, with what the owner said of it, in the order they did, and what isn't as
-   * they had read it any more: what an agent filed, reworded or moved since, what an agent let
+   * Every plan as sent, with what the owner said of it, in the order they did, and what is no longer as
+   * they had read it: what an agent filed, reworded or moved since, what an agent let
    * start without something it waited for as they answered, and what was finished, put away or
    * in their triage at any time since.
    */
@@ -180,7 +180,7 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     !i.ownerCheck &&
     !i.suggestion &&
     working(i.parent);
-  /** Up from the item, the first level somebody set. */
+  /** Up from the item, the first level someone set. */
   const level = (id: string | null, hops = 0): number => {
     const item = id && hops <= items.size ? items.get(id) : undefined;
     const said = set.get(item ? item.id : "project");
@@ -553,7 +553,7 @@ function anyWrite(
                     { type: "close", id, ...(request ? { request } : {}) },
                   ];
   const doing = chance(spot || left.includes(item) ? 0.8 : 0.6);
-  // Work somebody holds goes on mostly by them.
+  // Work someone holds goes on mostly by them.
   const write = holder && agent && doing && chance(0.7) ? holder : by;
   return { action: pick(doing ? usual : actions) as WorkInput, by: write };
 }
@@ -561,7 +561,7 @@ function anyWrite(
 type Write = { action: WorkInput; by: As };
 /**
  * What may well come after a write, in order, with others in between: agents close what
- * others send, the owner answers a spot check or somebody reopens the work under it, and a
+ * others send, the owner answers a spot check or someone reopens the work under it, and a
  * bug is moved, or its work accepted and reopened, before the bug is fixed.
  */
 function follow(
@@ -617,7 +617,7 @@ function follow(
       action: { type: "edit", id: on, fields: { ...stands(on), title: "Reworded" } } as WorkInput,
       by: as,
     });
-  /** The last item somebody made, and the last plan somebody sent, by then. */
+  /** The last item someone made, and the last plan someone sent, by then. */
   const last = <T>(find: (w: NonNullable<Project["history"][number]["work"]>) => T | undefined) =>
     b.state.p.history.flatMap(({ work: w }) => (w && find(w)) ?? []).at(-1);
   const newest = () => last((w) => (w.type === "create" ? w.item.id : undefined)) ?? id;
@@ -659,7 +659,7 @@ function follow(
       [say(id), ...send(id)],
       // Turned down, so another one is needed, which may be another agent's.
       [say(id, not), ...send(id).slice(0, 1), ...goes(id, other), ...send(id)],
-      // Approved, and then not the same work any more, or the same again once it was put back.
+      // Approved, and then no longer the same work, or the same again once it was put back.
       [say(id), words(other), ...send(id).slice(0, 1), ...goes(id), ...send(id)],
       [say(id), stage(owner, "Done"), stage(one, "To do"), ...send(id).slice(0, 1)],
       [say(id), ...send(id).slice(0, 1), stage(one, "To do"), ...send(id, other)],
@@ -885,7 +885,7 @@ const seen = { agent: 0, owner: 0, stricter: 0, defaults: 0, concerns: 0 };
 /**
  * What an agent with full access was told: that it may close others' work, or that it can't.
  * Among those, held work, work under another agent's Review, and work sent back over its own
- * concern that somebody then closed after a clean review.
+ * concern that someone then closed after a clean review.
  */
 const heard = {
   offers: 0,
@@ -952,7 +952,7 @@ const same = (got: unknown, wanted: unknown, where: () => string) => {
  * What `inspect` tells `reader` of some open work, against what comes of a close by them with
  * a note and their own open Review as the request: at once from Review, and else after a clean
  * review by the agent that has the work or by a new one. On a copy, where first the owner may
- * put it on hold and somebody may ask an agent for a Review. The caller puts the project back.
+ * put it on hold and someone may ask an agent for a Review. The caller puts the project back.
  */
 function hears(
   b: ReturnType<typeof bench>,
@@ -1010,13 +1010,13 @@ function hears(
   const small = says === agentWords.small;
   const offers = small || says === agentWords.delegated;
   const waits = !!says?.startsWith("This waits for");
-  // Named to review it first, that agent is asked when somebody else delivers it.
+  // Named to review it first, that agent is asked when someone else delivers it.
   const named = /^This names (.+) to review it first/.exec(says ?? "")?.[1];
   const sent = item.stage === "Review";
   const at0 = () => `${where()}, ${agent} on ${id} hears: ${says}`;
   // Whoever has it is done with it, or nobody else could write to it. `inspect` says who that is.
   const has = item.lease && (agents.find((a) => a.client === item.lease?.client) ?? owner);
-  // Somebody else's live claim is named, and a close comes up against nothing else.
+  // Someone else's live claim is named, and a close comes up against nothing else.
   const busy = / is working on this now, so /.test(says ?? "");
   if (busy) expect(says?.startsWith(`${item.worker?.name} is`), at0()).toBe(true);
   if (busy && sent)
@@ -1052,7 +1052,7 @@ function hears(
     expect([item.reviewer?.name, sent], at()).toEqual([named, false]);
     if (!stuck) expect(fixed || why?.includes(`review by ${named} is still open`), at()).toBe(true);
   }
-  // Its own work it may close after all once another agent has worked on it, and what somebody
+  // Its own work it may close after all once another agent has worked on it, and what someone
   // else had once they let go of it.
   const later = !sent && [agentWords.own, agentWords.ownDelegated].some((w) => w === says);
   if (!why) expect(offers || later || busy || fixed, at()).toBe(true);
@@ -1428,7 +1428,7 @@ test.each(each)(
             const rests = ["To do", "Done"].includes(had?.stage ?? "To do");
             if (rests && had?.stage !== item.stage) expect(item.stage, where).toBe("To do");
           }
-          // Nor does it lose a problem somebody reported: that still reaches the owner by some
+          // Nor does it lose a problem someone reported: that still reaches the owner by some
           // open work of theirs, unless the write is what reports on it anew.
           for (const [id, on] of was.carried) {
             const again = action.type === "review" && action.id === id;
@@ -1574,12 +1574,12 @@ test("the writes above came to what they are here to try, and not only to refusa
   for (const [i, times] of [8, 6, 5].entries())
     expect(bugs[i], `bugs ${strict[i]}`).toBeGreaterThanOrEqual(times);
   const words = {
-    "This would put one where the owner checks less.": 20,
-    "Only the owner sets how much they check.": 50,
-    "The owner checks everything here themselves": 100,
-    "Only the owner takes in or puts away work here.": 15,
+    "This would put one where the owner reviews less.": 20,
+    "Only the owner sets the review level.": 50,
+    "The owner reviews everything here themselves": 100,
+    "Only the owner takes in or drops work here.": 15,
     "Use triage for this": 10,
-    "This was put away from triage, so it only goes back there.": 5,
+    "This was decided on in triage, so it only goes back there.": 5,
     "This is still in triage, so nobody works on it yet.": 10,
     "one above this is still in triage": 5,
     "This was reported from your session or under your name.": 2,
@@ -1587,7 +1587,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "Only the owner adds work here.": 30,
     "Say in note what you checked": 3,
     "Close this with close and a note": 2,
-    "The owner wants to check this item themselves.": 40,
+    "The owner wants to review this item themselves.": 40,
     "This may be the last piece of PS-R1": 40,
     "Work can't be closed by the agent that did it.": 60,
     "Only the owner answers a spot check.": 30,

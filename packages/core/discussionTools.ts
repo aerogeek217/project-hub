@@ -11,7 +11,7 @@ import {
   type Resolution,
   sharedWith,
 } from "./discussions";
-import { brief, clip } from "./index";
+import { brief, clip, withKey } from "./index";
 import { overWith, putTo, spotOf, standsOn } from "./issueTalk";
 import { formatKey, itemNumbers } from "./keys";
 import { workspace } from "./work";
@@ -95,6 +95,8 @@ function writers({ entries, home, project }: Thread, reader: Reader, place: Plac
           name: v.name,
           session: v.session ?? null,
           participant: numbers.get(key(v)),
+          // Written in the cloud, so that nothing in it gives out work on a computer (B106).
+          ...(withKey(v.grant) ? { cloud: true as const } : {}),
           ...((v.project ?? null) !== project ? { project: place(v.project ?? home) } : {}),
           ...(v.grant === reader.grant ? { you: true as const } : {}),
         };
@@ -107,6 +109,7 @@ function writer(t: Thread, reader: Reader, place: Place) {
     const { kind, name, ...rest } = named(v);
     return {
       ...{ kind, name },
+      ...("cloud" in rest ? { cloud: rest.cloud } : {}),
       ...("project" in rest ? { project: rest.project } : {}),
       ...("you" in rest ? { you: rest.you } : {}),
     };
@@ -272,7 +275,7 @@ const around = 300;
 /** Why it was reopened, which nothing else in the row says. */
 const reasonText = 1500;
 /**
- * Whose words the title is, where somebody else wrote what the row is about: an agent's line above
+ * Whose words the title is, where someone else wrote what the row is about: an agent's line above
  * the owner's "Thanks." must not read like the owner's (B150). A neutral title is nobody's.
  */
 function titleBy(
@@ -466,7 +469,7 @@ export function saidRow(
       : {}),
   };
 }
-/** That a topic the session was told of isn't about its issue any more, or is again (B150). */
+/** That a topic the session was told of is no longer about its issue, or is again (B150). */
 export function movedRow(
   t: Thread,
   move: Pick<Notice, "by" | "at">,
@@ -476,7 +479,7 @@ export function movedRow(
 ): object {
   const { d } = t;
   const by = briefly(place);
-  const says = o.to === o.from ? `is about ${o.from} again` : `isn't about ${o.from} any more`;
+  const says = o.to === o.from ? `is about ${o.from} again` : `is no longer about ${o.from}`;
   return {
     discussion: d.id,
     kind: "moved" as const,
@@ -731,7 +734,8 @@ export function afterWrite(p: Project, t: Thread, entry: DiscussionEntry, place:
       : {}),
     ...onIssue(p, d),
     ...(entry.type === "move" && !spot ? { on: null } : {}),
-    ...(entry.type === "start" && spot ? { to: putTo(d, spot) } : {}),
+    // A question that begins with "@Owner" is the owner's, which the writer may not have said (B184).
+    ...(entry.type === "start" && (spot || d.to?.kind === "Owner") ? { to: putTo(d, spot) } : {}),
     state: d.state,
     answered: d.answered,
     ...audience(t, place),

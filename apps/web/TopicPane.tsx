@@ -100,7 +100,7 @@ const panels: Record<Panel, string> = {
   close: "Close this topic",
   reopen: "Reopen this topic",
   link: "Link an issue to this topic",
-  make: "Make an issue from this topic",
+  make: "Create an issue from this topic",
   share: "Share this topic",
   move: "Move this topic to an issue",
 };
@@ -299,7 +299,7 @@ export function TopicPane({
   };
   // What was put to the owner is answered by them, unless they say that they only ask back.
   const asksYou = d.to?.kind === "Owner" && d.state === "open" && !d.answered;
-  const own = useOwnReply(d, d.id, asksYou, { here: "messages" });
+  const own = useOwnReply(d, d.id, asksYou, { here: ["messages"] });
   const { begun, setBegun } = own;
   /** What each request was first sent with, so sending it again is the same write. */
   const sent = useRef<{ requestId: string; read: HasRead } | null>(null);
@@ -408,7 +408,7 @@ export function TopicPane({
     else missed("press")(refused);
   };
   const seenIt = (m: Message) =>
-    void act({ type: "acknowledge", message: m.id }, "Marked as seen.", async () => {
+    void act({ type: "acknowledge", message: m.id }, "Marked as read.", async () => {
       // They may have done that in the Inbox, and then it is as they want it.
       const read = await topics.readOne(home.id);
       return !!read?.discussions
@@ -419,8 +419,8 @@ export function TopicPane({
     void act(
       { type: "unshare", share: share.id },
       share.name
-        ? `${readerWords(share, title)} can't read this any more.`
-        : `Agents in ${readerWords(share, title)} can't read this any more.`,
+        ? `${readerWords(share, title)} can no longer read this.`
+        : `Agents in ${readerWords(share, title)} can no longer read this.`,
     );
   const muted = talk.muted.has(d.id);
   const mute = async () => {
@@ -429,7 +429,7 @@ export function TopicPane({
       ...{ type: "watch", projectId: home.id, discussion: d.id, how },
     });
     const done = how
-      ? "Muted. Hub still tells you when someone asks you something here or mentions you."
+      ? "Muted. You'll still be told when someone asks you something or mentions you here."
       : "No longer muted.";
     setSaid(ok ? { text: done } : notSaved);
   };
@@ -509,17 +509,15 @@ export function TopicPane({
     ...(asks
       ? [
           {
-            label: standing
-              ? `Change the ${name}…`
-              : `Close with ${name === "answer" ? "an" : "a"} ${name}…`,
+            label: standing ? `Change the ${name}…` : `Close with ${name}…`,
             run: () => openPanel("close"),
           },
         ]
       : []),
     ...(standing ? [{ label: "Reopen…", run: () => openPanel("reopen") }] : []),
     { label: "Link an issue…", run: () => openPanel("link") },
-    { label: "Make an issue from this…", run: () => openPanel("make") },
-    { label: `Move to ${on ? "another" : "an"} issue…`, run: () => openPanel("move") },
+    { label: "Create issue…", run: () => openPanel("make") },
+    { label: "Move to issue…", run: () => openPanel("move") },
     ...(on
       ? [
           {
@@ -527,7 +525,7 @@ export function TopicPane({
             run: () =>
               void act(
                 { type: "move", item: null },
-                "Moved. It's among the topics about the whole project.",
+                "Moved. This topic is now about the whole project.",
               ),
           },
         ]
@@ -535,17 +533,15 @@ export function TopicPane({
     ...(others.length || shares.length
       ? [
           {
-            label: shares.length ? "Change who it's shared with…" : "Share with another project…",
+            label: shares.length ? "Edit sharing…" : "Share topic…",
             run: () => openPanel("share"),
           },
         ]
       : []),
     ...(newIn(topic, seen).length
-      ? [{ label: "Mark everything here as read", run: () => void readAll() }]
+      ? [{ label: "Mark all as read", run: () => void readAll() }]
       : []),
-    ...(talk.kept
-      ? [{ label: muted ? "Stop muting this topic" : "Mute this topic", run: () => void mute() }]
-      : []),
+    ...(talk.kept ? [{ label: muted ? "Unmute" : "Mute", run: () => void mute() }] : []),
   ];
   const from = form ? form.at : begun?.revision;
   const newer = from === undefined ? undefined : wroteSince(d, from);
@@ -600,7 +596,7 @@ export function TopicPane({
       <header className="talk-head">
         {back && (
           <button type="button" className="soft ip-back" onClick={back}>
-            <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+            <ArrowLeft size={16} aria-hidden="true" /> Back to list
           </button>
         )}
         <h2 id={`${base}-title`} tabIndex={-1}>
@@ -651,19 +647,14 @@ export function TopicPane({
             ref={who.toggle}
             type="button"
             className="text-link"
-            title="Who takes part"
+            title="Participants"
             aria-expanded={who.open}
             aria-controls={`${base}-people`}
             onClick={() => who.setOpen(!who.open)}
           >
             <bdi>{peopleWords(topic)}</bdi>
           </button>
-          <ul
-            id={`${base}-people`}
-            className="popup"
-            aria-label="Who takes part"
-            hidden={!who.open}
-          >
+          <ul id={`${base}-people`} className="popup" aria-label="Participants" hidden={!who.open}>
             {people.map(({ name, wrote }) => (
               <li key={name}>
                 <bdi>{name}</bdi>
@@ -725,7 +716,7 @@ export function TopicPane({
               {later ? (
                 <>
                   <bdi>{nameIn(later.by)}</bdi> wrote more while you were writing
-                  {evenLater.length > 0 && `, and there's ${evenLater.length} more`}.{" "}
+                  {evenLater.length > 0 && `, and ${evenLater.length} more came after that`}.{" "}
                   <button
                     type="button"
                     className="text-link"
@@ -813,7 +804,7 @@ export function TopicPane({
                       className="soft"
                       onClick={firstClick(() => seenIt(toSee))}
                     >
-                      Mark as seen
+                      Mark as read
                     </button>
                   )}
                 </div>
@@ -845,8 +836,8 @@ export function ToMessage({
       <button
         type="button"
         className="talk-dots"
-        aria-label="Reply to everyone instead"
-        title="Reply to everyone instead"
+        aria-label="Reply to all"
+        title="Reply to all"
         onClick={everyone}
       >
         <X size={14} aria-hidden="true" />

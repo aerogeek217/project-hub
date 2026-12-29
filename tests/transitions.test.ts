@@ -218,7 +218,7 @@ test("a returned review comes next for its worker, with what is wrong with it (B
   expect(row).toMatchObject({ state: "idle", works: [], lapsed: [], next: { item: { id } } });
   expect(reportsOn(p, item(id) as never, { name: "Builder" }).map(asRead)).toEqual([
     "You sent it back: “add a test”",
-    "Sent it to you to check: “Ready”",
+    "Sent it to you for review: “Ready”",
     "Started on it",
   ]);
 });

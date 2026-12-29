@@ -1,4 +1,4 @@
-import { change, type Project, project } from "../contracts";
+import { change, extended, type Project } from "../contracts";
 import {
   type Action,
   type Command,
@@ -88,10 +88,10 @@ const about = (turn: Turn) => `For “${turn.text.slice(0, 90)}” — `;
 function followUp(turn: Turn) {
   const question = {
     Note: "What would a small prototype help you learn?",
-    Alternative: "Which constraint makes this preferable to the other options?",
-    Research: "What evidence would contradict this finding?",
+    Alternative: "What makes this a better choice than the other options?",
+    Research: "What would prove this finding wrong?",
     Feasibility: "What measurable result would make this worth pursuing?",
-    Requirement: "How will you verify this requirement?",
+    Requirement: "How will you check that this requirement is met?",
   }[turn.kind];
   return `${about(turn)}${question}`;
 }
@@ -214,7 +214,7 @@ export function notYours(messages: readonly PlanningEntry[]) {
     ].join(" and ");
     return who ? `${who} wrote ${what}.` : `Hub didn't record who wrote ${what}.`;
   });
-  const then = "In the project all of this is recorded as yours, so read it first.";
+  const then = "The project will show all of this as yours, so read it first.";
   return {
     text: `${lines.join(" ")} ${then}`,
     /** The agents in it, in their order. */
@@ -248,8 +248,8 @@ function messages(entries: PlanningEntry[], id: string) {
  */
 export function copied(entries: PlanningEntry[], id: string) {
   const { idea } = conversation(entries, id);
-  const from = "Hub copied this from an idea that was in no project";
-  const how = "Each message stands in a quote, below who wrote it.";
+  const from = "Hub copied this from an idea that wasn't in a project";
+  const how = "Each message is quoted, with its author above it.";
   const [first = "", ...rest] = messages(entries, id);
   const more = rest.length ? " The rest is in the comments." : "";
   const whole = `${from}. ${how}${more}\n\n${first}`;
@@ -270,7 +270,7 @@ export function copied(entries: PlanningEntry[], id: string) {
     title: idea.title,
     description: fits
       ? whole
-      : `${from}. Its first message is too long to stand here, so the whole conversation is in the comments.`,
+      : `${from}. Its first message is too long to fit here, so the whole conversation is in the comments.`,
     comments: parts.map((text, i) => head(i + 1, parts.length) + text),
   };
 }
@@ -412,7 +412,7 @@ export async function preparePlan(
   return { entry: planningEntry.parse(entry), versions };
 }
 /** What stands for an idea that an agent has no part in any more. */
-const gone = "This idea isn't here any more.";
+const gone = "This idea is no longer available.";
 /**
  * The journal as agents read it once an idea in it became a project that is out of Hub, or went
  * into one (B145): that idea reads as a dropped one with nothing in it, and no project is named.
@@ -494,10 +494,6 @@ export function putIn(entries: PlanningEntry[], cmd: Move, p: Project | undefine
     entry: planningEntry.parse(entry),
     /** What the item was made of, for the definitions to look at as for any other. */
     fields,
-    project: project.parse({
-      ...made,
-      revision: made.revision + said.length,
-      history: [...made.history, ...said],
-    }),
+    project: extended(made.history, { ...made, revision: made.revision + said.length }, said),
   };
 }

@@ -59,7 +59,10 @@ export function toldOf(p: Project, part: string) {
   return event === undefined ? undefined : saidOf(p, event);
 }
 
-/** What still works once an answer can't be taken back any more. */
+/** The button that ends somebody's work without anybody else taking it over. */
+export const endsWork = (name: string) => `Stop ${name}'s work`;
+
+/** What still works once an answer can no longer be taken back. */
 export type Offer = { does: "take" | "fix" | "open"; item: string; label: string };
 export type Now = {
   /** What agents wrote on issues, as far as the window has it. */
@@ -85,17 +88,19 @@ const thingIn = ({ entries }: Answer) => {
 /** Only what the owner can do at this moment, so that no button leads nowhere. */
 function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now }: Now): Offer[] {
   const { items } = workspace(p);
-  const held = (id: string | undefined) => {
+  const holder = (id: string | undefined) => {
     const item = id === undefined ? undefined : items.get(id);
-    return !!item && heldBy(item, now ?? Date.now()) !== undefined;
+    return item && heldBy(item, now ?? Date.now());
   };
   const out: Offer[] = [];
-  const taken = [on, ended.on].find(held);
-  if (taken)
+  const taken = [on, ended.on].find((id) => holder(id) !== undefined);
+  if (taken) {
+    const stops = endsWork(agentName(holder(taken) ?? ""));
     out.push({
       ...{ does: "take", item: taken },
-      label: taken === on ? "Take the work back" : `Take ${nameOf(p, taken)} back`,
+      label: taken === on ? stops : `${stops} on ${nameOf(p, taken)}`,
     });
+  }
   const item = on === undefined ? undefined : items.get(on);
   if (!item || !takenIn(item)) return out;
   const asks = asking(p, item, talk);
@@ -104,12 +109,12 @@ function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now
   if (item.stage === "Done")
     out.push({
       ...{ does: "open", item: item.id },
-      label: `Open the ${item.kind === "Epic" ? "epic" : "issue"} again`,
+      label: "Reopen",
     });
   return out;
 }
 /**
- * How things stand once an answer can't go back any more. What ended that is old news as soon as
+ * How things stand once an answer can no longer go back. What ended that is old news as soon as
  * the work is with the owner again, so then this says that, with the way there.
  */
 function sinceThen(p: Project, answer: Answer, on: string | undefined, ended: Ended) {
@@ -126,7 +131,7 @@ function sinceThen(p: Project, answer: Answer, on: string | undefined, ended: En
     ? [again ? "sent a newer plan" : "sent a plan", "Open the plan"]
     : r.kind === "decide"
       ? ["asked you something", "Open the question"]
-      : [`handed it in${again ? " again" : ""}`, "Open the check"];
+      : [`handed it in${again ? " again" : ""}`, "Open the review"];
   const text = `${by} has ${did}.`;
   return { ended: { ...ended, text, by, owner: false }, open: { request: r.id, label } };
 }
@@ -173,7 +178,7 @@ export function sinceThat(
 ): Since {
   const ways = all.map(({ p, event }) => p && wayBack(p, event, undefined, stateOf(p)));
   if (ways.some((way) => way?.undo)) return { undo: true };
-  if (all.length > 1) return { more: "They can't be taken back any more." };
+  if (all.length > 1) return { more: "They can no longer be undone." };
   const [{ p, event } = { p: undefined, event: 0 }] = all;
   const [way] = ways;
   if (!p) return { over: true };
@@ -200,7 +205,7 @@ export function sinceThat(
   };
 }
 
-/** How long the page of something says why the last answer on it can't be taken back any more. */
+/** How long the page of something says why the last answer on it can no longer be taken back. */
 const endedMs = 24 * 60 * 60_000;
 /** The owner's last answer on something, for the page of that. `words` follow "You". */
 export type AnswerLine = { event: number; words: string; at: string; way: Way };
@@ -270,7 +275,7 @@ function undoOf(p: Project, event: number) {
 
 /**
  * Takes work back from the agent that has it, once an answer about it can't be (B151). Nothing is
- * written when nobody has it any more.
+ * written when nobody has it now.
  */
 export async function takeWork(sends: Sends, project: Project, id: string, now = Date.now()) {
   const name = nameOf(project, id);
@@ -282,9 +287,9 @@ export async function takeWork(sends: Sends, project: Project, id: string, now =
   });
   const text =
     who === undefined
-      ? `Nobody is working on ${name} any more.`
+      ? `Nobody is working on ${name} now.`
       : sent.ok
-        ? `You took ${name} back from ${agentName(who)}. Nobody is working on it now.`
+        ? `You stopped ${agentName(who)}'s work on ${name}. Nobody is working on it now.`
         : sent.text;
   return { ok: sent.ok, project: sent.project, text };
 }
@@ -297,11 +302,6 @@ export type TakenBack = {
   again?: true;
   /** How what it gave back stands, to say of several at once. */
   many?: HowMany;
-};
-/** The answer to a note goes back with the file it came in, or without that. */
-const noteWords = {
-  back: "Undone. The note is waiting for you again.",
-  left: "Undone. Hub couldn't put the note's file back, so the note doesn't come up in the Inbox again.",
 };
 /**
  * Takes an answer back, on the newest state of its project. An agent that wrote something else
@@ -325,12 +325,7 @@ export async function takeBack(
   );
   if (entry) {
     // Nothing was left to write when another window did it, and much can have happened since.
-    const text =
-      sent.ok && !sent.part
-        ? undoWords.already
-        : sent.ok && sent.note
-          ? noteWords[sent.note]
-          : undoneText(now, entry, view);
+    const text = sent.ok && !sent.part ? undoWords.already : undoneText(now, entry, view);
     return { ok: true, project: now, text, many: undoneMany(now, entry, view) };
   }
   if (sent.ok) return { ok: false, project: now, text: undoWords.none };

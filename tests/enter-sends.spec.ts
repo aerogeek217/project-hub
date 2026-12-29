@@ -10,7 +10,7 @@ import {
   start,
   topic,
 } from "./fixtures/messages";
-import { goTo, issue, issueRow, view } from "./fixtures/nav";
+import { allSaid, goTo, issue, issueRow, view } from "./fixtures/nav";
 
 /* Enter sends a message, and Shift+Enter starts a new line in it (B169). */
 const write = async (page: Page, first: string, then: string) => {
@@ -83,7 +83,7 @@ test("Enter answers from the Inbox, and is a new line in a reason (B169)", async
   await expect(view(page).getByRole("status").getByText("You replied to App.")).toBeVisible();
   await openTopic(page, /Which bus/);
   await expect(said(page, 2)).toContainText("Yes.");
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const why = topic(page).getByRole("textbox").first();
   await why.click();
   await write(page, "One", "two");
@@ -105,8 +105,10 @@ test("Enter sends what the owner writes on an issue, and their answer there (B16
   });
   await goTo(page, "Issues");
   await issueRow(page, "Rear cover").click();
-  const talk = issue(page).locator('details[data-fold="Messages"]');
+  // The box is there without anything to open first (B181).
+  const talk = issue(page).getByRole("region", { name: "Conversation" });
   const box = talk.getByRole("textbox", { name: "Your message" });
+  await allSaid(issue(page));
   await box.click();
   await write(page, "The hinge is in.", "Go on.");
   await page.keyboard.press("Enter");

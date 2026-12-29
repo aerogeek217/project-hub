@@ -94,12 +94,12 @@ test("a card says what a project is for, what is in Now and what comes after, an
   ]);
   // One where nothing goes on is short: one sentence, no empty bar and no zeros.
   const other = card(page, "Radio");
-  await expect(other).toHaveText(/^Radio\s*Details…\s*Nothing here yet about what it's for\.$/);
+  await expect(other).toHaveText(/^Radio\s*Details…\s*No description yet\.$/);
   await expect(other.locator(".project-now, .project-counts, .epic-bar")).toHaveCount(0);
   const height = async (one: Locator) => (await one.boundingBox())?.height ?? 0;
   expect(await height(other)).toBeLessThan((await height(own)) / 1.5);
 
-  await button(says(page), "Show all of them").click();
+  await button(says(page), "Show all").click();
   await expect(names(page)).toHaveText(["Synth", "Lamp", "Radio"]);
   await order(page).selectOption("name");
   await expect(names(page)).toHaveText(["Lamp", "Radio", "Synth"]);
@@ -257,7 +257,7 @@ test("a count opens Issues with just what it counted, says so, and gives the own
   await expect(issueRow(page, "Tune the filter")).toBeVisible();
   await expect(issueRow(page, "Order the knobs")).toBeVisible();
   // One press, and the focus stays in the page.
-  await button(asked, "Go back to your filters").click();
+  await button(asked, "Back to filters").click();
   await mine();
   await expect(asked).toHaveCount(0);
   await expect(issueRow(page, /./).locator("button:focus")).toHaveCount(1);
@@ -303,7 +303,7 @@ test("Issues comes back in the view it was left in after a count on a card (B133
   await goTo(page, "Projects");
   await button(card(page, "Synth"), "1 open").click();
   await pressed("List");
-  await button(view(page), "Go back to the board").click();
+  await button(view(page), "Back to board").click();
   await pressed("Board");
   await issuesView(page, "Backlog");
   await goTo(page, "Projects");
@@ -329,7 +329,7 @@ test("only the chosen projects have a card, and what is left out is said (W21, B
   await choose(page, "Radio");
   await expect(names(page)).toHaveText(["Radio"]);
   await expect(projects(page)).toContainText(
-    "1 other project and 1 idea without a project aren't shown. 1 thing there is waiting for you.",
+    "1 other project and 1 idea without a project aren't shown. 1 thing is waiting for you there.",
   );
   await expect(free(page)).toHaveCount(0);
   await button(projects(page), "Show all projects").click();
@@ -400,8 +400,8 @@ test("search, order and labels find projects, and one press clears them (B134)",
   await expect(names(page)).toHaveText(["Lantern"]);
   await expect(says(page)).toContainText("Not shown: 1 Paused.");
   await search.fill("nothing like it");
-  await expect(projects(page)).toContainText("No project matches what you're looking for.");
-  await button(projects(page), "Clear the search and filters").click();
+  await expect(projects(page)).toContainText("No matching projects.");
+  await button(projects(page), "Clear filters").click();
   await expect(search).toBeFocused();
   await expect(names(page)).toHaveText(["Synth", "Lantern", "Radio"]);
 
@@ -511,8 +511,8 @@ test("an empty Hub says how to start, and nothing there needs a project (B134)",
   await expect(status(page)).toHaveCount(0);
   await expect(projects(page).getByRole("searchbox")).toHaveCount(0);
   await button(projects(page), "More for projects").click();
-  await expect(button(projects(page), "Change several projects")).toHaveCount(0);
-  await expect(button(projects(page), "Find projects on this computer")).toBeVisible();
+  await expect(button(projects(page), "Bulk edit…")).toHaveCount(0);
+  await expect(button(projects(page), "Import projects…")).toBeVisible();
   await page.keyboard.press("Escape");
   await button(projects(page), "New project").click();
   await expect(page.getByRole("dialog", { name: "New project" })).toBeVisible();
@@ -570,26 +570,26 @@ test("one change goes to several projects, each saved on its own (B33, B134)", a
   });
   await goTo(page, "Projects");
   await button(projects(page), "More for projects").click();
-  await button(projects(page), "Change several projects").click();
-  const form = projects(page).getByRole("region", { name: "Change several projects" });
+  await button(projects(page), "Bulk edit…").click();
+  const form = projects(page).getByRole("region", { name: "Bulk edit" });
   await expect(form.getByRole("combobox", { name: "What to change" })).toBeFocused();
-  await expect(form).toContainText("Tick some projects");
-  await expect(form.getByRole("button", { name: /^Change/ })).toBeDisabled();
+  await expect(form).toContainText("Select projects");
+  await expect(form.getByRole("button", { name: /^Update/ })).toBeDisabled();
   for (const name of ["Lamp", "Organ", "Radio"])
     await card(page, name)
-      .getByRole("checkbox", { name: `Change ${name}` })
+      .getByRole("checkbox", { name: `Select ${name}` })
       .check();
   // One that a filter hides stays ticked, and the form says so.
   await projects(page).getByRole("searchbox").fill("lamp");
-  await expect(form).toContainText("3 projects ticked, 2 of them not shown here");
+  await expect(form).toContainText("3 projects selected, 2 of them not shown here");
   await projects(page).getByRole("searchbox").fill("");
   await form.getByRole("combobox", { name: "New value" }).selectOption("Paused");
-  await button(form, "Change 3 projects").click();
+  await button(form, "Update 3 projects").click();
   await expect(form.getByRole("status")).toHaveText(
-    "Saved 2 of 3. Somebody changed 1 in the meantime.",
+    "Saved 2 of 3. Someone changed 1 in the meantime.",
   );
   await expect(form.getByRole("list", { name: "Not saved" })).toHaveText(
-    "Organ: somebody else changed it. Try again.",
+    "Organ: someone else changed it. Try again.",
   );
   // What the owner changed themselves shows at once.
   await expect(names(page)).toHaveText(["Synth", "Organ"]);
@@ -713,7 +713,7 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
   await openProject(page);
   const fold = await openPart(page, "For agents");
   const what =
-    "Hub gives its guide for working on issues to every agent you connect, and you can copy it here for any other.";
+    "Every agent you connect gets Hub's guide for working on issues. Copy it here for any other agent.";
   await expect(fold.locator("p")).toHaveText([what]);
   await expect(fold).not.toContainText("Claim an issue before you change anything");
   await button(fold, "Copy the guide").click();
@@ -727,7 +727,9 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
     document.execCommand = () => false;
   });
   await button(fold, "Copy the guide").click();
-  await expect(fold.getByRole("status")).toHaveText("Hub couldn't copy it. Here it is to select.");
+  await expect(fold.getByRole("status")).toHaveText(
+    "Couldn't copy. Select the text below instead.",
+  );
   await expect(fold.locator("code")).toContainText("Claim an issue before you change anything");
   await button(fold, "Agent access").click();
   await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
@@ -823,7 +825,7 @@ test("a line says when folders are missing, and shows only those projects (B31, 
   await button(says(page), "Show only those").click();
   await expect(names(page)).toHaveText(["Lamp", "Organ"]);
   await expect(card(page, "Lamp")).toContainText("Hub can't find its folder.");
-  await button(says(page), "Show the others too").click();
+  await button(says(page), "Show all projects, not just those with a missing folder").click();
   await expect(names(page)).toHaveCount(5);
   // Once they are found, the line goes, and so does what it showed.
   await button(says(page), "Show only those").click();
@@ -845,8 +847,8 @@ test("the change chosen for several projects stays with the ticks (B33, B134)", 
   await open(page, d);
   await goTo(page, "Projects");
   await button(projects(page), "More for projects").click();
-  await button(projects(page), "Change several projects").click();
-  const form = projects(page).getByRole("region", { name: "Change several projects" });
+  await button(projects(page), "Bulk edit…").click();
+  const form = projects(page).getByRole("region", { name: "Bulk edit" });
   const what = form.getByRole("combobox", { name: "What to change" });
   const value = form.getByRole("combobox", { name: "New value" });
   await card(page, "Synth").getByRole("checkbox").check();
@@ -857,7 +859,7 @@ test("the change chosen for several projects stays with the ticks (B33, B134)", 
   await expect(card(page, "Synth").getByRole("checkbox")).toBeChecked();
   await expect(what).toHaveValue("priority");
   await expect(value).toHaveValue("High");
-  await button(form, "Change 1 project").click();
+  await button(form, "Update 1 project").click();
   await expect.poll(() => d.p.priority).toBe("High");
 });
 

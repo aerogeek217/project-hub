@@ -66,7 +66,7 @@ test("work isn't free to start before the owner has approved its plan (B63, PH-5
   at(10);
   assign(next, session);
   level(b, "hands-on");
-  expect(said(b, next)).toContain("Waiting for DE-1");
+  expect(said(b, next)).toContain("Blocked by DE-1");
   write(p, { type: "close", id: first });
   // What held it back is gone, and still nobody may start it.
   expect(said(b, next)).toContain("Needs a plan that you've approved");
@@ -104,7 +104,7 @@ test("work is free since the later of the owner's yes and what held it back (B63
   plan(b, next);
   at(10);
   answer(b, next);
-  expect(said(b, next)).toContain("Waiting for DE-1");
+  expect(said(b, next)).toContain("Blocked by DE-1");
   expect(ready(b)).toEqual([]);
   at(20);
   write(p, { type: "close", id: first });
@@ -457,9 +457,14 @@ test("work that names another agent to review it isn't offered for closing (B63)
     // While that one does the work itself nobody comes first.
     ask(p, "Third/third", "claim", { id });
     expect(says("Lead/lead")).toContain("Third is working on this now");
-    ask(p, "Third/third", "release", { id, note: "Half done" });
+    ask(p, "Third/third", "release", { id });
     ask(p, "Builder/builder", "claim", { id });
     expect(says("Lead/lead")).toBe(reviewerWords("Third"));
+    // Had it said that it did some of it, it couldn't review that any more.
+    const half = issue("Printer", { reviewer: { kind: "Agent", name: "Third" } });
+    ask(p, "Third/third", "claim", { id: half });
+    ask(p, "Third/third", "release", { id: half, note: "Half done" });
+    expect(ask(p, "Lead/lead", "inspect", { id: half }).levelSays).not.toBe(reviewerWords("Third"));
     const sent = ask(p, "Builder/builder", "review", {
       id,
       note: "Ready",

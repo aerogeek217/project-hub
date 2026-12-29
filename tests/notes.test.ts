@@ -38,7 +38,7 @@ test("a long note is marked cut and reads back whole by its revision (B71)", asy
       operation,
       payload,
     }) as Record<string, unknown> & { activity: Record<string, unknown>[] };
-  // The size of the comment that AircraftMX AI-14 lost at revision 246.
+  // As long as a comment that an agent once read only the start of.
   const long = `${"Requirement. ".repeat(228)}END`;
   expect(long).toHaveLength(2967);
   owner({ type: "comment", id, note: "Short" });
@@ -71,7 +71,10 @@ test("a long note is marked cut and reads back whole by its revision (B71)", asy
   });
 
   // History lines mark the cut as well.
-  const lines = historySince(store.get(p.id) as never, 0).history as Record<string, unknown>[];
+  const lines = historySince(store.get(p.id) as never, 0, store.notes).history as Record<
+    string,
+    unknown
+  >[];
   expect(lines.find((l) => l.revision === at)).toMatchObject({ cut: true, length: 2967 });
   expect(lines.find((l) => l.note === "Short")).not.toHaveProperty("cut");
   store.close();
@@ -148,7 +151,7 @@ test("the tools level rises with the tools, and the release matches the package 
     .digest("hex")
     .slice(0, 16);
   // When this fails the tools changed: raise `toolsLevel` and record the new pair here.
-  expect({ level: toolsLevel, shape }).toEqual({ level: 37, shape: "adbc34001747065e" });
+  expect({ level: toolsLevel, shape }).toEqual({ level: 43, shape: "9db8dd6acf368725" });
   expect(release).toBe(JSON.parse(readFileSync("package.json", "utf8")).version);
 });
 

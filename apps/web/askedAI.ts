@@ -28,12 +28,14 @@ type Problem = Extract<DiscoveryResult, { kind: "error" }>["reason"];
 /** Why nothing came of it. `nothing` is what the provider gave, when that is the reason. */
 export const failed = (from: string, reason: Problem, nothing: string) =>
   reason === "quota"
-    ? "Hub has reached your limit for today. You can raise it in Settings, under AI providers."
-    : reason === "credential" || reason === "disabled"
-      ? "Your AI settings have changed. Look at them in Settings, under AI providers."
-      : reason === "changed"
-        ? "Hub is still waiting for something else you asked for. Try again in a moment."
-        : `${from} gave ${nothing}.`;
+    ? "This could take you past today's limit. You can raise the limit in Settings, under AI providers."
+    : reason === "cut"
+      ? `${from}'s answer was too long and got cut off. Try again, or choose another model in Settings, under AI providers. You may still be charged for this one.`
+      : reason === "credential" || reason === "disabled"
+        ? "Your AI settings have changed. Check them in Settings, under AI providers."
+        : reason === "changed"
+          ? "Hub is still busy with another request. Try again in a moment."
+          : `${from} didn't suggest ${nothing}.`;
 
 /** Who is asked for this (B146), or undefined when the owner hasn't turned it on or saved a key. */
 export function useAsked(what: "titles" | "details") {

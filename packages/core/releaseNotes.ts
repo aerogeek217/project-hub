@@ -14,7 +14,7 @@ import { localDay } from "./work";
  * edit and copy. Days are the owner's own, as YYYY-MM-DD. Pure: nothing here writes.
  */
 
-/** One the owner checked in the range that isn't verified any more, and what became of it. */
+/** One the owner checked in the range that is no longer verified, and what became of it. */
 export type LeftOut = {
   /** Its key, or its title in quotation marks in a project without keys. */
   name: string;
@@ -181,27 +181,27 @@ const counted = (n: number) => `${n} ${n === 1 ? "requirement" : "requirements"}
 /** What the page says of the range, above the text or in its place. */
 export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: Typed): string {
   const { count, technical, checked, lastChecked } = notes;
-  const from = `you've checked since ${day(since)}`;
+  const from = `you've reviewed since ${day(since)}`;
   const blank = !mine?.text.trim();
   const old = mine && mine.from !== notes.text;
   const one = technical === 1;
-  const last = lastChecked && `The last check that still counts was on ${day(lastChecked)}.`;
+  const last = lastChecked && `The last review that still counts was on ${day(lastChecked)}.`;
   const says = count
     ? old || (mine && blank)
-      ? [`A new draft would have ${counted(count)} ${from}.`]
+      ? [`A new draft would include ${counted(count)} ${from}.`]
       : [`This draft was made from ${counted(count)} ${from}.`]
     : technical
       ? [
-          `The only ${one ? "requirement" : "requirements"} you've checked and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
-          `Tick the box above for a draft of ${one ? "it" : "them"}.`,
+          `The only ${one ? "requirement" : "requirements"} you've reviewed and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
+          `Select the checkbox above to include ${one ? "it" : "them"}.`,
         ]
       : checked
-        ? [`Nothing ${from} counts as met now.`, last]
+        ? [`Nothing ${from} counts as met right now.`, last]
         : [
-            `You haven't checked any requirements since ${day(since)}.`,
-            last ?? "You'll see a requirement here once you've checked that it's met.",
+            `You haven't reviewed any requirements since ${day(since)}.`,
+            last ?? "You'll see a requirement here once you've reviewed it and found it met.",
           ];
-  return [...says, old && !blank && "Your text is still from an earlier draft."]
+  return [...says, old && !blank && "Your text is based on an earlier draft."]
     .filter(Boolean)
     .join(" ");
 }
@@ -209,7 +209,7 @@ export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: 
 export function replaceWords(notes: ReleaseNotes, mine?: Typed): string | undefined {
   if (!mine || !notes.count) return undefined;
   if (!mine.text.trim()) return "Fill in the draft";
-  return mine.from === notes.text ? undefined : "Replace my text with a new draft";
+  return mine.from === notes.text ? undefined : "Replace draft";
 }
 
 /** Named at most, before a number says how many more. */
@@ -229,27 +229,27 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
   const left = named(leftOut.map(({ name }) => name));
   const open = named(unchecked);
   const had = mine?.text.trim() && mine.from !== notes.text;
-  const still = (them: string) => (had ? ` Your text may still have ${them}.` : "");
-  const again = `also checked before ${day(since)}, so your last notes may have`;
+  const still = (them: string) => (had ? ` Your text may still mention ${them}.` : "");
+  const again = `also reviewed before ${day(since)}, so your last release notes may include`;
   return [
     ...line(
       leftOut.map(({ name }) => name),
       mine
-        ? `${left} doesn't count as met any more, so a new draft would leave it out.${still("it")}`
-        : `${left} is left out, because it doesn't count as met any more.`,
+        ? `${left} no longer counts as met, so a new draft would leave it out.${still("it")}`
+        : `${left} is left out, because it no longer counts as met.`,
       mine
-        ? `${left} don't count as met any more, so a new draft would leave them out.${still("them")}`
-        : `${left} are left out, because they don't count as met any more.`,
+        ? `${left} no longer count as met, so a new draft would leave them out.${still("them")}`
+        : `${left} are left out, because they no longer count as met.`,
     ),
     ...line(
       unchecked,
-      `Everything for ${open} is built, but you haven't checked it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
-      `Everything for ${open} is built, but you haven't checked them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
+      `Everything for ${open} is built, but you haven't reviewed the current version, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
+      `Everything for ${open} is built, but you haven't reviewed the current versions, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
     ),
     ...line(before, `${named(before)} was ${again} it.`, `${named(before)} were ${again} them.`),
     ...(firstWritten && notes.count
       ? [
-          `The first requirement in this project was written on ${day(firstWritten)}. What was finished before that is only in a draft if it has a requirement.`,
+          `This project's first requirement was written on ${day(firstWritten)}. Anything finished before that is only included if it has a requirement.`,
         ]
       : []),
   ];

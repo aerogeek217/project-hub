@@ -299,7 +299,7 @@ test("one that has no access isn't connected, and one that is silent hasn't been
     expect(leadWords("Planner", there)?.startsWith(says.split(" since ")[0] ?? "")).toBe(true);
     // Under Send back, for the next time.
     expect(backNext(p, b.item(waits), false, { standard, there }).text).toContain(
-      `Planner checks it next time if ${comes} by then. If not, it comes to you.`,
+      `Planner reviews it next time if ${comes} by then. If not, it comes to you.`,
     );
     // What the others read about their own work, and why it went to the owner once it is sent.
     const next = b.act(issue("Solder the board"));
@@ -332,7 +332,7 @@ test("an agent that takes a check in the place of others reads why each of them 
     const review = rows.find((one) => one.id === id)?.review;
     return (review && "says" in review && review.says) || "";
   };
-  const asked = "Flight and Scout were asked to check this, but ";
+  const asked = "Flight and Scout were asked to review this, but ";
   const quiet = (...names: string[]) => silent(later(-5), ...names);
   expect(says([])).toContain(`${asked}they aren't connected.`);
   expect(says(quiet("Scout", "Flight"))).toContain(`${asked}Hub hasn't heard from them lately.`);

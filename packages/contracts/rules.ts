@@ -74,7 +74,7 @@ export const ruleRoles = ["coordinator", "worker", "checker"] as const;
 export type RuleRole = (typeof ruleRoles)[number];
 const role = z.enum(ruleRoles);
 const sent = z.string().max(100_000);
-/** A text as somebody sent it, with what is hidden in it. Core says what is wrong with it in words. */
+/** A text as someone sent it, with what is hidden in it. Core says what is wrong with it in words. */
 const rawText = z.union([
   z.strictObject({ never: sent, ask: sent, may: sent, also: sent }),
   z.strictObject({ title: sent, when: sent, body: sent }),
@@ -189,7 +189,7 @@ export const rulesRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("undo"), requestId, answer: id }),
   /**
    * The owner has read what came with a restored backup. `seen` is what the page showed them, whole:
-   * each text or mark with its digest, or null for one that isn't there any more. It counts for
+   * each text or mark with its digest, or null for one that is no longer there. It counts for
    * exactly that, or for nothing.
    */
   z.strictObject({

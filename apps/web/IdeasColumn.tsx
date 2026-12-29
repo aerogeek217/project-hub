@@ -33,6 +33,8 @@ function Unsaved({ id }: { id: string }) {
 export type IdeaPlaces<Id extends string> = {
   /** Where it can go, as its menu says it. Without any it isn't dragged either. */
   places: (idea: IdeaNow) => { id: Id; name: string }[];
+  /** What stands above those in the menu, where their names alone don't say what happens. */
+  heading?: string;
   move: (idea: IdeaNow, to: Id) => void;
   /** The one the owner drags. */
   held: IdeaNow | undefined;
@@ -53,6 +55,7 @@ export function IdeasColumn<Id extends string>({
   open,
   look,
   places,
+  heading,
   move,
   held,
   hold,
@@ -184,6 +187,7 @@ export function IdeasColumn<Id extends string>({
               <MoreMenu
                 label={`Move ${title}`}
                 title="Move"
+                heading={heading}
                 choices={to.map((one) => ({ ...one, run: () => move(idea, one.id) }))}
               />
             )}
@@ -276,8 +280,8 @@ export function IdeasColumn<Id extends string>({
             type="button"
             data-fold
             aria-expanded={true}
-            aria-label={asLine ? "Fold the ideas" : "Fold the ideas to the side"}
-            title={asLine ? "Fold" : "Fold to the side"}
+            aria-label="Collapse ideas"
+            title="Collapse"
             onClick={() => fold(true)}
           >
             {asLine ? (
@@ -306,7 +310,7 @@ export function IdeasColumn<Id extends string>({
             {oldWords(old.length)}.{" "}
             {old.length > 0 && (
               <button type="button" className="text-link" data-nav="ideas:old" onClick={look}>
-                Look
+                {old.length === 1 ? "Show idea" : "Show ideas"}
               </button>
             )}
           </p>
@@ -321,7 +325,7 @@ export function IdeasColumn<Id extends string>({
         {own.more}
         {!ideas.length && (
           <p className="dim">
-            {searched ? "No idea has this." : "Nothing here. Write one down, however rough."}
+            {searched ? "No ideas match." : "Have an idea? Write it down, however rough."}
           </p>
         )}
         {theirs.length > 0 &&

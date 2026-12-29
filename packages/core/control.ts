@@ -8,6 +8,7 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { sentBy } from "./checks";
+import { markedAt } from "./computerOnly";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
@@ -18,6 +19,7 @@ import { hubNames, type Names } from "./names";
 import { barsOn, byPriority, plannedWork, type Rank } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
+import { closedTo } from "./reach";
 import {
   forCoordinator,
   heldQuestion,
@@ -32,7 +34,9 @@ import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf, setAside } from "./tiers";
 import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
+import { type WaitRow, waitRow } from "./waitSays";
 import { namedOnly } from "./waits";
+import { sameName, wakerOf, wakeWait } from "./wakeUps";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { projectSessions } from "./workSession";
 
@@ -47,7 +51,7 @@ export function fieldsOf(item: Item) {
 /** The owner's comment that sends a review back (ADR 0032). */
 export const changesRequested = "Changes requested:";
 
-const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
+export const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
 const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 
 export type Ready = { project: Project; item: Item; key?: string };
@@ -92,9 +96,9 @@ export function restingWork(
   const [only] = left;
   if (!only) return undefined;
   if (left.length === 1)
-    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so nothing from it is here.`;
+    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so its issues aren't listed here.`;
   const more = left.length - restingMost;
-  return `Agents leave these projects alone, so nothing from them is here: ${listed([
+  return `Agents leave these projects alone, so their issues aren't listed here: ${listed([
     ...left.slice(0, restingMost).map((p) => `${p.title} (${inactive.get(p.status)})`),
     ...(more > 0 ? [`${more} more`] : []),
   ])}.`;
@@ -125,12 +129,12 @@ export function refusalText(
     // Only while they have it: a claim on a step of it, or one that has ended since, has no name here.
     if (!live(item, now) || !item.worker || item.worker.name === "Owner") return undefined;
     const who = item.worker.name;
-    return `Nothing was saved, because ${who} is working on ${name(item)} right now. Wait until ${who} is done, or open ${name(item)} and take it from ${who} first.`;
+    return `Nothing was saved, because ${who} is working on ${name(item)} right now. Wait until ${who} is done, or open ${name(item)} and take over first.`;
   }
   if (reason === "unscoped")
-    return `Nothing was saved. This project wants to know first which files ${name(item)} changes. Edit ${name(item)} and fill them in under More.`;
+    return `Nothing was saved, because ${name(item)} doesn't say which files it will change. Edit ${name(item)} and fill in Affected files under More.`;
   if (reason === "mismatch")
-    return `Nothing was saved, because there's a newer version to check. Open ${name(item)} to see it.`;
+    return `Nothing was saved, because there's a newer version to review. Open ${name(item)} to see it.`;
   if (reason === "held") {
     const held = item.hold
       ? item
@@ -141,7 +145,7 @@ export function refusalText(
       const which = held === item ? name(item) : `${name(held)}, above ${name(item)},`;
       const said = quoted(question);
       const end = /[.?!]\u201d$/.test(said) ? "" : ".";
-      return `Nothing was saved, because ${which} waits for your answer: ${said}${end} Answer it, or take the issue off hold.`;
+      return `Nothing was saved, because ${which} is waiting for your answer: ${said}${end} Answer it, or take the issue off hold.`;
     }
     // The item's own hold keeps the usual words; its panel shows the reason.
     if (held === item) return undefined;
@@ -151,7 +155,7 @@ export function refusalText(
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and let others change its files.`;
+    return `Nothing was saved, because ${name(other)} is in progress and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and release its files.`;
   }
   if (reason === "over" || reason === "sessionPaused") {
     // Read when the refusal is shown, so a session changed meanwhile has no words here.
@@ -163,7 +167,7 @@ export function refusalText(
     if (gate.reason === "sessionPaused")
       return `Nothing was saved, because ${name(item)} belongs to a work session you paused. Resume the session first.`;
     const timeZone = zoneOf(session.timeZone);
-    return `Nothing was saved. The time for ${name(item)} ran out on ${moment(gate.cutoff, { now, timeZone })} (${timeZone}). It needs more time before anybody can work on it again.`;
+    return `Nothing was saved. The time for ${name(item)} ran out on ${moment(gate.cutoff, { now, timeZone })} (${timeZone}). It needs more time before anyone can work on it again.`;
   }
   return undefined;
 }
@@ -206,6 +210,8 @@ export type QueueRow = {
   plan?: PlanState;
   /** Its epic, by key, while the owner has that under Later and nobody starts on this (B153). */
   later?: string;
+  /** It's only for agents on the owner's computer (B191). */
+  computerOnly?: true;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -235,6 +241,11 @@ export type QueueRow = {
    * `alike` is what looks like it, by key.
    */
   triage?: Standing & Partial<Entry> & { since?: string; alike?: string[] };
+  /**
+   * What it waits for (B182). Work that waits for a wake-up is here for whoever has to wake an agent,
+   * and once that is over also for the agent that let go of it. Both come before everything else.
+   */
+  wait?: WaitRow;
   /** What was merged into it, by key: whoever does or checks this does that too (B64). */
   alsoReported?: string[];
 };
@@ -379,14 +390,16 @@ function reviewsFor(
 /**
  * Open items assigned to the named agent, oldest dispatch first, with reviews
  * returned to it, the questions it asked that the owner has settled, and the
- * Reviews that wait for it. Only a grant that can write asks questions, so only
+ * Reviews that wait for it. Before all of them comes released work that this agent has to wake
+ * another for, or that it let go of itself and that can go on (B182). Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
  * `review` is the owner's default level, which every caller has to say: left out,
  * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
  * this agent stays: work it is only here to check is left out first, the newest first. Of that,
  * first what waits in triage for any agent with full access (B64), then finished work that waits
  * for the owner anyway, then what waits for any coordinator, and last the Reviews that name it.
- * `there` is who with full access Hub has heard from, besides whoever asks.
+ * `there` is who with full access Hub has heard from, besides whoever asks, which can differ by
+ * project (B106).
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
@@ -398,9 +411,14 @@ export function queueFor(
   {
     write = true,
     full = false,
-    there,
+    there: who,
     all = false,
-  }: { write?: boolean; full?: boolean; there?: There | undefined; all?: boolean } = {},
+  }: {
+    write?: boolean;
+    full?: boolean;
+    there?: There | undefined | ((projectId: string) => There | undefined);
+    all?: boolean;
+  } = {},
 ) {
   const standard = { review, now };
   const rows: QueueRow[] = [];
@@ -413,7 +431,10 @@ export function queueFor(
     any: new Set<QueueRow>(),
     mine: new Set<QueueRow>(),
   };
+  /** Those that someone has to be woken for, or that can go on. */
+  const first = new Set<QueueRow>();
   for (const p of projects) {
+    const there = typeof who === "function" ? who(p.id) : who;
     const keys = itemKeys(p);
     const since = new Map<string, string>();
     for (const h of p.history) {
@@ -433,6 +454,15 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
+    const wakesUp = new Set<string>();
+    for (const item of write ? items.values() : []) {
+      const wait = wakeWait(item, now);
+      if (!wait) continue;
+      const goesOn = !!wait.over && wait.from.name === agent;
+      if (!goesOn && !sameName(wakerOf(p, item, items, standard), agent)) continue;
+      wakesUp.add(item.id);
+      if (!since.has(item.id)) since.set(item.id, wait.over?.at ?? wait.at);
+    }
     const reviews = full ? reviewsFor(p, agent, client, items, standard, there) : undefined;
     const toCheck = new Map<string, keyof typeof checks>();
     for (const [id, { at, review }] of reviews ?? []) {
@@ -477,13 +507,22 @@ export function queueFor(
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
       // Another agent gave it this, but the owner has its epic under Later (B153).
-      const only = !back && !answered && !review && !decide;
+      const wakesIt = wakesUp.has(id);
+      const only = !back && !answered && !review && !decide && !wakesIt;
       const later = heldByEpic(p, item, items, { now, agent });
       if (only && later) continue;
+      // Nor is work that is only for the owner's computer for an agent in the cloud, unless it has
+      // it, is to check it, has to wake someone, or asked something that has an answer (B191).
+      // What was handed out in the cloud isn't for one here at all: to check it means running it, and
+      // an answer from there says what to do (B106).
+      const closed = closedTo(p, client, item, items, now);
+      if (closed === "cloud" && !decide) continue;
+      if (closed && !answered && !review && !decide && !wakesIt) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
         : standingOf(p, item, items, standard, there);
+      const wait = waitRow(p, item, items, standard, there, agent, client);
       const row: QueueRow = {
         projectId: p.id,
         project: p.title,
@@ -511,21 +550,25 @@ export function queueFor(
             }
           : {}),
         ...citedKeys(p, item),
+        ...(markedAt(item, items) ? { computerOnly: true as const } : {}),
         ...(answered ? { answered } : {}),
         ...(review ? { review } : {}),
         ...(triage ? { triage: review ? unsaid(triage) : triage } : {}),
+        ...(wait ? { wait } : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         ...(kind === "triage" ? {} : { dispatched: at }),
       };
       rows.push(row);
       came.set(row, at);
-      if (kind) checks[kind].add(row);
+      if (wakesIt) first.add(row);
+      else if (kind) checks[kind].add(row);
     }
   }
   // Dispatches in the same millisecond keep a stable order: by project, then key.
   rows.sort(
     (a, b) =>
+      Number(first.has(b)) - Number(first.has(a)) ||
       (came.get(a) ?? "").localeCompare(came.get(b) ?? "") ||
       a.project.localeCompare(b.project) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),

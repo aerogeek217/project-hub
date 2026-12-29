@@ -30,6 +30,7 @@ import {
   owner,
   temp,
 } from "./fixtures/requirements";
+import { allThere } from "./fixtures/saved";
 
 /*
  * Random ideas and random projects from fixed seeds. First: whatever the owner and agents do with
@@ -155,7 +156,7 @@ function seen(p: Project) {
     queues: [asBuilder, asCoordinator].map((as) => queue(as).map((i) => i.id)),
     offered: readyToDispatch([p], () => 0, now.getTime()).map((r) => r.item.id),
     feed: feedEvents(p),
-    changes: historySince(p, 0, 1000),
+    changes: historySince(p, 0, allThere, 1000),
     "last touched": lastTouched(p),
     "to look at again": revisit([p], now).map((r) => r.date),
     "everything else": [...items.values()].filter((i) => i.suggestion !== "parked"),

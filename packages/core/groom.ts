@@ -19,7 +19,7 @@ import { nextUpOrder, orderKept, workspace } from "./work";
  */
 export const groomWords = {
   shape:
-    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is for an epic, and is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, dependencies a list, and a reviewer the name of an agent or null.",
+    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is for an epic, and is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, dependencies a list, a reviewer the name of an agent or null, and computerOnly true or false.",
   elsewhere: "One of the items you named isn't in this project.",
   one: "Pass either place, to move the item in the backlog, or change, to set one field.",
   unplanned:
@@ -28,11 +28,11 @@ export const groomWords = {
   triage:
     "This is still in triage, so it has no place in the backlog yet. inspect says what you can do about it.",
   beside:
-    "The item you named to place it by isn't in the backlog any more. Read next again and name another.",
+    "The item you named to place it by is no longer in the backlog. Read next again and name another.",
   lane: "Only an epic has a lane. Set the priority of this, or the lane of the epic it's in.",
   itself: "An item can't be placed before or after itself.",
   far: `Only the first ${orderMost} places of the backlog are kept in order. Move it further up, or set its priority.`,
-  back: (agent: string) => `Put back what ${agent} changed.`,
+  back: (agent: string) => `Undid what ${agent} changed.`,
   same: "That is what it already is, so nothing changes.",
   stale: (field: GroomField, now: string) =>
     `Its ${field} isn't what you read: it is ${now} now. Read it again before you change it.`,
@@ -49,6 +49,7 @@ export type GroomValue = GroomChange["to"];
 export function groomValue(item: Item, field: GroomField): GroomValue {
   if (field === "dependencies") return item.dependencies;
   if (field === "reviewer") return item.reviewer?.name ?? null;
+  if (field === "computerOnly") return !!item.computerOnly;
   return item[field] ?? null;
 }
 /** The same value, whatever the order of a list. */
@@ -77,7 +78,7 @@ function saidOf(p: Project, value: GroomValue) {
   const keys = itemKeys(p);
   return [value]
     .flat()
-    .map((one) => keys.get(one) ?? one)
+    .map((one) => (typeof one === "boolean" ? one : (keys.get(one) ?? one)))
     .join(", ");
 }
 
@@ -90,7 +91,7 @@ export function orderWith(p: Project, shown: readonly string[], id: string, at: 
   const others = shown.filter((one) => one !== id);
   const placed = new Set(orderKept(p));
   const next = [...others.slice(0, at), id, ...others.slice(at)];
-  // Behind the last one somebody has placed, the ordinary rule goes on deciding.
+  // Behind the last one someone has placed, the ordinary rule goes on deciding.
   const last = next.reduce((far, one, i) => (i <= at || placed.has(one) ? i : far), 0);
   return next.slice(0, Math.min(last + 1, orderMost));
 }
@@ -178,7 +179,7 @@ const stays = {
   changed: "Changed since",
   done: "Done since",
   claimed: "An agent is working on this now",
-  retest: "To put this back, edit the issue and fill in the version to check again",
+  retest: "To undo this, edit the issue and fill in the version to review again",
 };
 /** What an agent did to a field, as it follows its name: "changed the priority from Low to High". */
 function changeWords(field: GroomField, from: string, to: string) {
@@ -186,14 +187,16 @@ function changeWords(field: GroomField, from: string, to: string) {
     case "lane":
       return `moved it from ${from} to ${to}`;
     case "parent":
-      if (!to) return `took it out of ${from}`;
-      return from ? `moved it from ${from} to ${to}` : `made it part of ${to}`;
+      if (!to) return `removed it from ${from}`;
+      return from ? `moved it from ${from} to ${to}` : `moved it to ${to}`;
     case "dependencies":
-      if (!to) return `let it start without waiting for ${from}`;
-      return `made it wait for ${to}${from ? ` instead of ${from}` : ""}`;
+      if (!to) return `marked it as no longer blocked by ${from}`;
+      return `marked it as blocked by ${to}${from ? ` instead of ${from}` : ""}`;
     case "reviewer":
-      if (!to) return `took ${from} off as the agent that checks it`;
-      return `asked ${to} to check it${from ? ` instead of ${from}` : ""}`;
+      if (!to) return `removed ${from} as its reviewer`;
+      return `asked ${to} to review it${from ? ` instead of ${from}` : ""}`;
+    case "computerOnly":
+      return to ? "limited it to agents on your computer" : "opened it to agents in the cloud too";
     default: {
       const name = field === "due" ? "due date" : "priority";
       if (!to) return `removed the ${name}, which was ${from}`;
@@ -250,14 +253,16 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
   const places = (ids: readonly string[]) =>
     ids.filter((id) => items.get(id)?.stage === "To do").join();
   const current = places(nextUpOrder(p));
-  const say = (field: GroomField, value: GroomValue) =>
-    listed(
+  const say = (field: GroomField, value: GroomValue) => {
+    if (typeof value === "boolean") return value ? "yes" : "";
+    return listed(
       [value ?? []]
         .flat()
         .map((one) =>
           field === "due" ? dayOf(`${one}T12:00`, { now }) : (keys.get(one) ?? label(one)),
         ),
     );
+  };
   for (const one of recent) {
     const { entry: h, note } = one;
     const { agent } = h;
@@ -288,7 +293,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
     for (const field of groomFields) {
       const [from, to] = [groomValue(was, field), groomValue(is, field)];
       if (sameValue(from, to)) continue;
-      // The lane that an issue had once says nothing any more.
+      // The lane that an issue had once says nothing now.
       if (field === "lane" && item.kind !== "Epic") continue;
       // Only while it is as the agent left it, and nothing it would name again is gone.
       const named = field === "parent" || field === "dependencies" ? [from ?? []].flat() : [];
@@ -296,7 +301,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
       const why =
         item.stage === "Done"
           ? stays.done
-          : !sameValue(groomValue(item, field), to) || !named.every((id) => items.has(id))
+          : !sameValue(groomValue(item, field), to) || !named.every((id) => items.has(String(id)))
             ? stays.changed
             : item.lease && Date.parse(item.lease.until) > now
               ? stays.claimed

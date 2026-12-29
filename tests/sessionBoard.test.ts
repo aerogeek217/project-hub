@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { closingHandoff } from "../packages/core/closing";
+import { fieldsOf } from "../packages/core/control";
 import { itemKeys } from "../packages/core/keys";
 import {
   boardLines,
@@ -78,8 +79,8 @@ test("workers with different budgets, and every way work can stand, are each tol
   claim(extra, "Helper/f");
   expect(words(after as string)).toEqual([
     "waiting",
-    "Given to Builder at 14:00, with 30 min to do it, but not started yet",
-    "Waiting for DE-6",
+    "Assigned to Builder at 14:00, with 30 min to do it, but not started yet",
+    "Blocked by DE-6",
   ]);
   at(10);
   ask(p, "Builder/a", "progress", { id: quick, note: "Half of it" });
@@ -164,7 +165,7 @@ test("workers with different budgets, and every way work can stand, are each tol
   at(46);
   expect(words(quick as string)?.slice(0, 2)).toEqual([
     "working",
-    "open: Builder is still working on this, but the time for it ended at 14:45",
+    "open: Builder is still working on this, but the time for it ran out at 14:45",
   ]);
   b.store.close();
 });
@@ -214,7 +215,7 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   expect(words(back)?.slice(0, 2)).toEqual(["free", "Sent back at 14:05"]);
   expect(words(given)?.slice(0, 2)).toEqual([
     "free",
-    "Handed over to Tester at 14:05, but not started again yet",
+    "Handed over to Tester at 14:05, but not picked up yet",
   ]);
   expect(words(moved)?.slice(0, 2)).toEqual(["free", "open: Builder was taken off this at 14:05"]);
   expect(board().counts).toEqual({
@@ -239,7 +240,7 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   expect(handoff?.rows.map((r) => r.item.id).sort()).toEqual(ids.sort());
   const { items } = workspace(b.get(p));
   expect(startWords(b.get(p), items.get(back) as never, new Date(), () => "", undefined)).toBe(
-    "Needs a new work session, and has to be given out again",
+    "Needs a new work session, and has to be assigned again",
   );
   b.store.close();
 });
@@ -294,7 +295,7 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   // Work that hasn't started says it once, as what keeps it from starting.
   expect(words(waits)).toEqual([
     "waiting",
-    "Given to Builder at 14:00, with 1 h to do it, but not started yet",
+    "Assigned to Builder at 14:00, with 1 h to do it, but not started yet",
     "On hold: After the show",
   ]);
   expect(words(files)?.at(-1)).toBe("DE-1 is changing the same files");
@@ -332,7 +333,7 @@ test("work held over from an earlier session says that its time is up (PH-5)", a
   at(30);
   expect(words(late)).toEqual([
     "working",
-    "open: Builder is still working on this, but the time for it ended with an earlier work session",
+    "open: Builder is still working on this, but the time for it ran out with an earlier work session",
   ]);
   expect(board().rows.find((r) => r.item.id === late)?.clock).toBeNull();
   // Five minutes each since it began: what either did before then counts for nothing.
@@ -486,4 +487,21 @@ test("reports on a step count as word from the worker, also once the claim above
   at(45);
   expect(words(id)?.join()).toContain("Builder hasn't reported since 14:40");
   expect(seen(id).checkpoint).toMatchObject({ overdue: false });
+});
+
+test("what the owner put in Review themselves isn't called finished (B189)", async () => {
+  const b = await bench();
+  const { p, get, ask, write, issue, start, assign } = b;
+  const { words } = reader(b);
+  const id = issue("Parser", { resources: [] });
+  assign(id, start(240));
+  ask(p, "Builder/one", "claim", { id });
+  at(10);
+  ask(p, "Builder/one", "release", { id, note: "Half of it" });
+  at(15);
+  const item = workspace(get(p)).items.get(id);
+  if (!item) throw Error("Not there");
+  write(p, { type: "edit", id, fields: { ...fieldsOf(item), stage: "Review" } });
+  expect(words(id)?.join()).toContain("You put this up for review at 14:15");
+  expect(words(id)?.join()).not.toContain("finished");
 });

@@ -40,7 +40,7 @@ import { lasted, touchedLabel } from "./time";
 /** Where each line that opens in place keeps whether it is open. */
 export const foldKeys = {
   decided: "agents:decided",
-  closed: "fold:agents:Closed without your check",
+  closed: "fold:agents:Closed without your review",
   runs: "fold:agents:Agent runs",
 };
 type Giving = { giving: boolean; give: (on: boolean) => void };
@@ -97,7 +97,7 @@ export function Overview({
           <OpenSession key={project.id} project={project} {...props} />
         ))}
       {stopped.length > 0 && (
-        <Part title="Work that has stopped">
+        <Part title="Stalled work">
           <Rows name="stopped" rows={stopped}>
             {(row) => <Stopped key={row.id} {...{ row, now, open }} many={projects.length > 1} />}
           </Rows>
@@ -116,7 +116,7 @@ export function Overview({
           <Decided {...props} from={from} />
           {closed.length > 0 && (
             <Fold
-              name="Closed without your check"
+              name="Closed without your review"
               note={`${is.closed.length}${picked ? `, ${picked} worth a look` : ""}`}
             >
               <Rows name="closed" rows={closed}>
@@ -171,7 +171,6 @@ export function Overview({
           ? ([
               ["access", "Agent access"],
               ["sessions", "Agent sessions"],
-              ["sources", "Where sessions come from"],
             ] as const)
           : []
         ).map(([view, words]) => (
@@ -315,7 +314,7 @@ function PauseAll({
     const ok = await setPaused(!paused, update).catch(() => false);
     setBusy(false);
     if (!ok) say(`Hub couldn't ${paused ? "resume" : "pause"} your agents. Try again.`);
-    else if (paused) say("Your agents can go on.");
+    else if (paused) say("Your agents can continue.");
     else say("Your agents are paused.");
   }
   return (
@@ -480,7 +479,7 @@ function ComesNext({
     );
   return (
     <Part
-      title="Comes next"
+      title="Up next"
       beside={
         (giving || (connected && free.length > 0)) && (
           <button
@@ -490,7 +489,7 @@ function ComesNext({
             data-give
             onClick={() => give(!giving)}
           >
-            Give out work…
+            Assign work…
           </button>
         )
       }
@@ -557,7 +556,7 @@ function GiveOut({
   // It can go while this is open. The next one isn't picked for the owner then.
   const gone =
     !agent && picked
-      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can't take work any more" : "has no access any more"}.${takers.length ? " Pick another." : ""}`
+      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can no longer take work" : "no longer has access"}.${takers.length ? " Pick another." : ""}`
       : undefined;
   const select = "agents-give-to";
   async function giveTo({ project, item }: Ready) {
@@ -571,7 +570,7 @@ function GiveOut({
   return (
     <div className="agents-give" ref={box}>
       <label htmlFor={select}>
-        Give to
+        Assign to
         <select id={select} value={agent?.name ?? ""} onChange={(e) => pick(e.target.value)}>
           {!agent && <option value="">{gone ?? "Pick an agent"}</option>}
           {takers.map((g) => (
@@ -607,7 +606,7 @@ function GiveOut({
                 <span className="agents-by" data-given={item.id} tabIndex={-1}>
                   {to ? (
                     <>
-                      Given to <bdi>{agentName(to)}</bdi>
+                      Assigned to <bdi>{agentName(to)}</bdi>
                     </>
                   ) : (
                     <NotFree project={projects.find((p) => p.id === project.id)} id={item.id} />
@@ -632,7 +631,7 @@ function GiveOut({
                   }}
                   onClick={() => void giveTo({ ...row, project, item })}
                 >
-                  Give<span className="sr-only"> {key(project, item)}</span>
+                  Assign<span className="sr-only"> {key(project, item)}</span>
                 </button>
               )}
             </li>
@@ -660,10 +659,10 @@ function NotFree({ project, id }: { project: Project | undefined; id: string }) 
   if (assignee?.kind === "Agent" && item?.stage === "To do")
     return (
       <>
-        Given to <bdi>{agentName(assignee.name)}</bdi>
+        Assigned to <bdi>{agentName(assignee.name)}</bdi>
       </>
     );
-  return "Not free any more";
+  return "No longer free";
 }
 
 /** What agents decided on reports and ideas this week, with the way to take each back (B64). */

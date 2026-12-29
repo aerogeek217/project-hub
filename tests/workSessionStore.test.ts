@@ -145,8 +145,8 @@ test("history keeps the first window and every change to it (PH-2)", async () =>
     .history.slice(-3)
     .map((one) => workSaid(one, new Map()));
   expect(said).toEqual([
-    "You started a work session, which runs until December 21 at 1:00 PM (America/New_York)",
-    "You extended the work session, which runs until December 21 at 2:00 PM (America/New_York)",
+    "You started a work session until December 21 at 1:00 PM (America/New_York)",
+    "You extended the work session until December 21 at 2:00 PM (America/New_York)",
     "You finished the work session",
   ]);
   store.close();
@@ -191,10 +191,10 @@ test("of two starts one wins, and the other says why (PH-2)", async () => {
   expect(() => session(p, start, { revision })).toThrow("Conflict");
   expect(refusal(() => session(p, start))).toEqual({
     reason: "open",
-    why: expect.stringContaining("has a work session already"),
+    why: expect.stringContaining("already has a work session"),
   });
   expect(projectSessions(get(p)).size).toBe(1);
-  // The next one starts only when somebody starts it.
+  // The next one starts only when someone starts it.
   at(240);
   expect(get(p).revision).toBe(revision + 1);
   const second = crypto.randomUUID();
@@ -240,7 +240,7 @@ test("an agent reads the session and cannot change it, also with full access (PH
     });
   expect(get(p).revision).toBe(revision);
   // The full-access history read says what changed.
-  expect(historySince(get(p), revision - 1).history).toMatchObject([
+  expect(historySince(get(p), revision - 1, store.notes).history).toMatchObject([
     { type: "session", by: "Owner", workSession: { id, act: "start", end: one } },
   ]);
   // Over: it says so, without what the work was for.
@@ -312,7 +312,7 @@ test("a v25 catalog upgrades after a backup, with nothing converted (PH-2)", asy
       db.close();
       return v;
     };
-    expect(version(path)).toBe(42);
+    expect(version(path)).toBe(49);
     // Rolling back: the copy made before the upgrade is the old catalog, whole.
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
@@ -340,7 +340,7 @@ test("a backup and an export keep the session (PH-2)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 42 });
+    expect(manifest).toMatchObject({ schema: 49 });
     restoreBackup(saved, join(folder, "restored"));
     const restored = await bench(join(folder, "restored", "catalog.sqlite"));
     expect(restored.get(p)).toEqual(original);

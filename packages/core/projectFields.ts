@@ -10,13 +10,13 @@ import { dayOf } from "./dates";
 export type FieldName = keyof Fields;
 export const fieldNames = {
   title: "Title",
-  key: "Letters in front of the number",
+  key: "Issue prefix",
   status: "Status",
   priority: "Priority",
-  brief: "What it's for",
+  brief: "Description",
   nextAction: "Next action",
-  resumeConditions: "When to continue",
-  revisitDate: "Come back to it on",
+  resumeConditions: "Resume when",
+  revisitDate: "Reminder date",
   categories: "Categories",
   tags: "Tags",
   cover: "Cover",

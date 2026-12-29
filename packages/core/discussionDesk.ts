@@ -144,7 +144,7 @@ function waitsOrLast(store: DiscussionStore, projectId: string, last: Waits | un
     return waitsIn(store, projectId);
   } catch (e) {
     const none = { of: [], talked: "unread" };
-    // Nobody can open or answer a question that can't be read any more, so it stands in no way.
+    // Nobody can open or answer a question that can't be read now, so it stands in no way.
     if (e instanceof Unreadable) return { ...none, unread: "ever", rows: [] };
     // What waited there when they last could be read still does, and the next look tries again.
     return { ...none, unread: "now", rows: last?.rows ?? [] };
@@ -197,7 +197,7 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
  * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
  * for them to settle, and what came of a question of theirs until they have read it (PH-15, B148).
  * Oldest first. Only the discussions of a project where something changed are read again (B141).
- * `sure` is a project whose questions somebody is about to go by. It fails when that one can't be
+ * `sure` is a project whose questions someone is about to go by. It fails when that one can't be
  * read now, and says so when its messages never can be (B150, ADR 0071).
  */
 export function waitingForOwner(

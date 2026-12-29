@@ -113,12 +113,12 @@ export const issuesAtOnce = (had: IssuesFrom, now: IssuesFrom) =>
 /** Where something stands by now, in a few words, when that isn't where its row or card is. */
 const movedTo = (row: Listed, stages: readonly Definition[]) =>
   row.away ?? `Moved to ${display([...stages], stageOf(row, stages))}`;
-/** The same for one that isn't in the backlog any more. */
+/** The same for one that is no longer in the backlog. */
 const leftFor = (row: Listed, { prefs, now }: Pick<IssuesFrom, "prefs" | "now">) => {
   if (row.away || row.item.stage !== "To do") return movedTo(row, prefs.stages);
   const { project: p, item } = row;
   return heldByEpic(p, item, facts(p).items, { now })
-    ? `Its epic is under ${namesOf(prefs).Later} now`
+    ? `Its epic is now under ${namesOf(prefs).Later}`
     : undefined;
 };
 const says = (row: Listed, moved: string | undefined): Listed =>
@@ -136,9 +136,9 @@ function linesNow(
   const { asked, hidden } = had;
   const key = asked?.row?.key ?? words.trim().toUpperCase();
   return {
-    ...(asked ? { asked: now.asked ?? { text: `${key} fits your filters now.` } } : {}),
+    ...(asked ? { asked: now.asked ?? { text: `${key} matches your filters now.` } } : {}),
     ...(hidden
-      ? { hidden: now.hidden ?? { text: "The filters leave out nothing more.", one: false } }
+      ? { hidden: now.hidden ?? { text: "The filters no longer hide anything.", one: false } }
       : {}),
   };
 }
@@ -169,7 +169,7 @@ export function liveView(
       }),
     }));
     const bugs = had.board.fresh === undefined ? undefined : (board.fresh ?? 0);
-    // The page of ideas says what became of one with no project. Here it isn't waiting any more.
+    // The page of ideas says what became of one with no project. Here it is no longer waiting.
     const by = { lanes: from.ideas?.lanes ?? [], ended: () => true };
     return {
       tab: "board",
@@ -202,7 +202,7 @@ export function liveView(
             epic: had.epic,
           };
         }),
-        ...(group.still ? { still: now?.still ?? "Agents take work from here again." } : {}),
+        ...(group.still ? { still: now?.still ?? "Agents can start work here again." } : {}),
       };
     });
     return {

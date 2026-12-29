@@ -9,6 +9,7 @@ import {
 } from "../../packages/contracts/work";
 import { asWritten, namesIn, whoDid, workSaid } from "../../packages/core/activity";
 import { moment } from "../../packages/core/dates";
+import { noteOn } from "../../packages/core/notes";
 import type { DocField, DocFields } from "../../packages/core/onNewest";
 import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
@@ -16,6 +17,8 @@ import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
 import { Named } from "./Said";
+import { useStatusOf } from "./Settings";
+import { useNotes } from "./useNotes";
 
 type Entry = Project["history"][number];
 /** What a named launch left in the history: a check that files were there. Hub has none now (ADR 0067). */
@@ -34,14 +37,17 @@ function launchLine(e: LaunchEvent) {
 export function entryLine(e: Entry, items: ReadonlyMap<string, Item>, project?: Project) {
   const said = workSaid(e, items, project);
   if (said) return said;
-  return e.launch
-    ? launchLine(e.launch)
-    : e.location
-      ? `${whoDid(e)} changed a folder or repository of this project`
-      : `${whoDid(e)} changed the details of this project`;
+  if (e.launch) return launchLine(e.launch);
+  if (e.computer === "launch") return `${whoDid(e)} changed or ran a file check`;
+  if (e.location || e.computer)
+    return `${whoDid(e)} changed a folder or repository of this project`;
+  return `${whoDid(e)} changed the details of this project`;
 }
 function Source({ entry, project }: { entry?: Entry; project: Project }) {
-  if (!entry) return <p>Hub doesn't know which change this is about.</p>;
+  const row = entry && { revision: entry.revision, note: noteOn(entry) };
+  const noteOf = useNotes(project.id, row ? [row] : []);
+  const statusOf = useStatusOf();
+  if (!entry) return <p>Hub can't find the change this is about.</p>;
   const w = asWritten(entry).work;
   const { items } = workspace(project);
   return (
@@ -54,7 +60,12 @@ function Source({ entry, project }: { entry?: Entry; project: Project }) {
         {w?.type === "document"
           ? w.document.body
           : w && "item" in w
-            ? [w.item.description, w.item.stage, w.note, w.attachment?.content]
+            ? [
+                w.item.description,
+                statusOf(w.item),
+                noteOf({ revision: entry.revision, note: w.note }),
+                w.attachment?.content,
+              ]
                 .filter(Boolean)
                 .join("\n")
             : w?.type === "session"
@@ -115,7 +126,7 @@ export function Knowledge({
   }, [clash]);
   const editing = mode === "create" ? undefined : mode;
   const before = editing?.doc;
-  /** The document as somebody else saved it while the owner writes in it (B141). */
+  /** The document as someone else saved it while the owner writes in it (B141). */
   const newer = before && workspace(project).documents.get(before.id);
   const changed = before && newer && newer.revision > before.revision ? newer : undefined;
   const now = before && clash ? workspace(clash.project).documents.get(before.id) : undefined;
@@ -135,7 +146,7 @@ export function Knowledge({
     docs[0];
   const history = project.history.slice().reverse();
   const saved = history.find((e) => e.revision === changed?.revision);
-  const by = saved ? whoDid(saved) : "Somebody";
+  const by = saved ? whoDid(saved) : "Someone";
   const docSays = (name: DocField, says: DocumentEntry) => {
     const about = name === "source" && history.find((e) => e.revision === says.source);
     return about ? entryLine(about, items, project) : String(says[name]);
@@ -229,7 +240,7 @@ export function Knowledge({
               ))}
             </dl>
             <button type="button" className="soft" onClick={takeTheirs}>
-              Take what's there now
+              Use latest version
             </button>
           </div>
         )}
@@ -238,7 +249,7 @@ export function Knowledge({
             Cancel
           </button>
           <button type="submit" className="primary">
-            {clash ? "Save mine" : "Save"}
+            {clash ? "Keep my version" : "Save"}
           </button>
         </footer>
         {/* Below what they type in, so that nothing of it moves. */}
@@ -312,7 +323,7 @@ export function Knowledge({
                   data-nav={`note-requirement:${doc.id}`}
                   onClick={() => requirement(doc.id)}
                 >
-                  Make a requirement from this note
+                  Create requirement
                 </button>
                 {madeFrom(project, doc.id).map((view) => (
                   <button
@@ -341,7 +352,7 @@ export function Knowledge({
                 </p>
               ))}
             <details>
-              <summary>Earlier versions</summary>
+              <summary>Version history</summary>
               {history.map(
                 ({ work: w, revision, at }) =>
                   w?.type === "document" &&
@@ -365,7 +376,7 @@ export function Knowledge({
       ) : (
         <p className="blank">
           {query
-            ? "No document matches."
+            ? "No documents match."
             : "Write down a decision, a design or anything else worth keeping."}
         </p>
       )}

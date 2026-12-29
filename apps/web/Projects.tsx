@@ -31,6 +31,7 @@ import {
   waitsThere,
 } from "../../packages/core/projectsPage";
 import { ChangeSeveral, noChange } from "./ChangeSeveral";
+import { OnOtherComputers } from "./CloudWork";
 import { load, submit } from "./catalog";
 import { KeepsSize } from "./KeepsSize";
 import { Config, Mark, Options } from "./Settings";
@@ -257,7 +258,7 @@ export function Projects(props: Props) {
   // Whether it says something of them is as it was, and what it says is as it is now.
   const hidden =
     shelf.hidden.length > 0 &&
-    (hiddenWords(latest.shelf) ?? "None of your projects has another status now.");
+    (hiddenWords(latest.shelf) ?? "All your projects have this status now.");
   const [theirs, showTheirs] = useState(false);
   const theirsLine = theirsWords(shelf.theirs);
   const ideas = asPlaced(theirs ? [...shelf.ideas, ...shelf.theirs] : shelf.ideas, [
@@ -276,7 +277,7 @@ export function Projects(props: Props) {
               onChange={(e) => set({ status: e.target.value })}
             >
               <Options rows={statuses} />
-              <option value={everyStatus}>All of them</option>
+              <option value={everyStatus}>All</option>
             </select>
             <label className="search">
               <Search size={17} aria-hidden="true" />
@@ -328,7 +329,7 @@ export function Projects(props: Props) {
           </button>
           <div className="popup" hidden={!menu.open}>
             <button type="button" onClick={() => menu.pick(props.find)}>
-              Find projects on this computer
+              Import projects…
             </button>
             {props.removed && (
               <button type="button" onClick={() => props.removed && menu.pick(props.removed)}>
@@ -340,7 +341,7 @@ export function Projects(props: Props) {
                 type="button"
                 onClick={() => menu.pick(() => state.tick(ticked ? undefined : new Set()))}
               >
-                {ticked ? "Stop changing several" : "Change several projects"}
+                {ticked ? "Stop bulk edit" : "Bulk edit…"}
               </button>
             )}
           </div>
@@ -385,17 +386,23 @@ export function Projects(props: Props) {
               className="text-link"
               onClick={() => set({ status: everyStatus })}
             >
-              Show all of them
+              Show all
             </button>
           </p>
         )}
         {lost.length > 0 && (
           <p className="projects-lost">
             {lostWords(lost.length)}{" "}
-            <button type="button" className="text-link" onClick={() => set({ lost: !lostOnly })}>
-              {lostOnly
-                ? "Show the others too"
-                : `Show only ${lost.length === 1 ? "that" : "those"}`}
+            <button
+              type="button"
+              className="text-link"
+              // The line above can have a Show all of its own.
+              aria-label={
+                lostOnly ? "Show all projects, not just those with a missing folder" : undefined
+              }
+              onClick={() => set({ lost: !lostOnly })}
+            >
+              {lostOnly ? "Show all" : `Show only ${lost.length === 1 ? "that" : "those"}`}
             </button>
           </p>
         )}
@@ -409,7 +416,7 @@ export function Projects(props: Props) {
                 input.current?.focus();
               }}
             >
-              Clear the search and filters
+              Clear filters
             </button>
           </p>
         )}
@@ -433,16 +440,14 @@ export function Projects(props: Props) {
           <h2>{props.removed ? "You have no projects in Hub" : "No projects yet"}</h2>
           <p>
             {props.removed
-              ? "Start one, or put a removed one back from the three dots."
-              : "Start one with just a name, or let Hub find those on this computer."}
+              ? "Start a new one, or use the three dots to restore one you removed."
+              : "Start one with just a name, or import projects from this computer."}
           </p>
         </div>
       ) : !cards.length ? (
         <div className="empty">
           <p>
-            {hidden || !looks
-              ? "None of your projects has this status."
-              : "No project matches what you're looking for."}
+            {hidden || !looks ? "None of your projects has this status." : "No matching projects."}
           </p>
         </div>
       ) : (
@@ -479,6 +484,7 @@ export function Projects(props: Props) {
           {waitsThere(cards.slice(limit))}
         </p>
       )}
+      {!looks && <OnOtherComputers />}
       {!looks && (ideas.length > 0 || theirsLine) && (
         <section className="free-ideas" aria-labelledby="free-ideas">
           <h2 id="free-ideas">Ideas without a project</h2>
@@ -536,7 +542,7 @@ function OneCard({
   status: boolean;
   /** That Hub can't find its folders. */
   gone: string | undefined;
-  /** Whether it is ticked, while several are changed. */
+  /** Whether it is selected, while several are changed. */
   ticked: boolean | undefined;
   select: () => void;
   open: () => void;
@@ -583,7 +589,7 @@ function OneCard({
         ) : (
           <input
             type="checkbox"
-            aria-label={`Change ${title}`}
+            aria-label={`Select ${title}`}
             checked={ticked && !card.gone}
             disabled={card.gone}
             onChange={select}
@@ -594,11 +600,11 @@ function OneCard({
           data-folders={project.locations.length > 0 || undefined}
         >
           {card.gone ? (
-            "This project isn't in Hub any more."
+            "This project is no longer in Hub."
           ) : goal ? (
             <bdi>{goal}</bdi>
           ) : (
-            "Nothing here yet about what it's for."
+            "No description yet."
           )}
         </p>
         {gone && (

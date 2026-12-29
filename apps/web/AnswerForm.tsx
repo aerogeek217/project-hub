@@ -11,6 +11,13 @@ export const Slots = createContext<Slots | undefined>(undefined);
 /** The places of the Inbox, or nothing on any other page. */
 export const useSlots = () => useContext(Slots);
 
+/**
+ * Whether what is drawn is part of the sheet of an issue (B181), which has said its title and where
+ * it stands already.
+ */
+export const InSheet = createContext(false);
+export const useInSheet = () => useContext(InSheet);
+
 /** What belongs to the answer. */
 export function InBar({ children }: { children: ReactNode }) {
   const slots = useSlots();

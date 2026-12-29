@@ -87,7 +87,7 @@ export type FolderProblem = z.infer<typeof folderProblem>;
 export const projectsResult = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("folder"), folder: chosenFolder }),
   z.strictObject({ type: z.literal("cancelled") }),
-  /** The folder can't be used, or not any more. Nothing was saved. */
+  /** The folder can no longer be used, or not. Nothing was saved. */
   z.strictObject({ type: z.literal("problem"), problem: folderProblem }),
   z.strictObject({ type: z.literal("started"), result }),
   z.strictObject({ type: z.literal("removed"), projects: removedProject.array() }),
@@ -97,6 +97,10 @@ export const projectsResult = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("back"), project, also: title.array() }),
   z.strictObject({ type: z.literal("dropped") }),
   z.strictObject({ type: z.literal("uses"), projects: uses.array() }),
-  z.strictObject({ type: z.literal("error"), reason: z.enum(["unknown", "storage"]) }),
+  z.strictObject({
+    type: z.literal("error"),
+    reason: z.enum(["unknown", "storage"]),
+    why: z.string().optional(),
+  }),
 ]);
 export type ProjectsResult = z.infer<typeof projectsResult>;

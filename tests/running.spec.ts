@@ -64,7 +64,7 @@ async function open(page: Page, d: LevelsDesk, more: Partial<Hub> = {}, width = 
           planning: async () => [],
           preferences: (input?: unknown) => hub.hubSettings(input),
           checkLocations: async () => ({}),
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           inbox: async () => ({ state: { pending: [] } }),
           images: async () => ({ type: "read", problem: "gone" }),
           access: async (cmd: {
@@ -139,12 +139,12 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   await expect(next).toContainText("Coordinator moved it to the top of the backlog, 30 min ago");
   await expect(next).toContainText(why);
   await shot(page, "groomed");
-  await next.getByRole("button", { name: /^Put back .*priority/ }).click();
-  // It stays in the list as something that was done, with nothing more to put back.
-  await expect(next.getByRole("button", { name: /^Put back/ })).toHaveCount(1);
+  await next.getByRole("button", { name: /^Undo .*priority/ }).click();
+  // It stays in the list as something that was done, with nothing more to undo.
+  await expect(next.getByRole("button", { name: /^Undo/ })).toHaveCount(1);
   await expect(next.getByRole("listitem").first()).toContainText("Write the manual");
-  await next.getByRole("button", { name: /^Put back .*moved it to the top/ }).click();
-  await expect(next.getByRole("button", { name: /^Put back/ })).toHaveCount(0);
+  await next.getByRole("button", { name: /^Undo .*moved it to the top/ }).click();
+  await expect(next.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
   await expect(next.getByText("Changed since")).toHaveCount(2);
   await expect(next.getByRole("listitem").first()).toContainText("Trim the oscillator");
   await expect(next).toContainText("Coordinator changed 2 issues today");
@@ -234,21 +234,23 @@ test("the page says how to run work with agents, and its settings are off at fir
   const guide = page.getByRole("region", { name: "Running work with agents" });
   await expect(guide).toContainText("It's optional.");
   await expect(guide).toContainText("Worker, Reviewer and Coordinator have full access now.");
-  await expect(guide).toContainText("No project is on Delegated now.");
+  await expect(guide).toContainText(
+    "You haven't let an agent approve finished work in any project yet.",
+  );
   await expect(guide).toContainText("No runner has reported yet.");
   // Looking changes nothing.
   expect(await asked(page)).toEqual([]);
   await guide.getByRole("button", { name: "Copy what to tell a coordinator" }).click();
   await expect(guide.getByText("Copied")).toBeVisible();
 
-  const stay = guide.getByRole("checkbox", { name: "Keep Hub open when I close its window" });
+  const stay = guide.getByRole("checkbox", { name: "Keep running in the background" });
   await expect(stay).not.toBeChecked();
   await stay.check();
   await expect(stay).toBeChecked();
-  const times = guide.getByRole("combobox", { name: /Bring an issue to me after/ });
+  const times = guide.getByRole("combobox", { name: /Escalate to me after/ });
   await expect(times).toHaveValue("");
   await times.selectOption("2");
-  await expect(guide).toContainText("Switched on for Synth (2 times).");
+  await expect(guide).toContainText("Switched on for Synth (after 2 returns).");
   await times.selectOption("");
   await expect(guide).not.toContainText("Switched on for Synth");
   expect(await asked(page)).toEqual([
@@ -257,7 +259,7 @@ test("the page says how to run work with agents, and its settings are off at fir
     { type: "workflow", change: { projectId: d.p.id, returns: null } },
   ]);
 
-  await guide.getByText("Set up the runner").click();
+  await guide.getByText("Set up runner").click();
   await guide.getByRole("combobox", { name: "Reviewer", exact: true }).selectOption("Worker");
   await expect(guide.getByRole("alert")).toContainText("The worker has the same name");
   await guide.getByRole("combobox", { name: "Reviewer", exact: true }).selectOption("Reviewer");
@@ -276,14 +278,14 @@ test("the page says how to run work with agents, and its settings are off at fir
     "runner.cjs' --settings /Users/sam/hub-runner/settings.json --for 3h",
   );
   await expect(guide).toContainText(
-    "Leave that window open, because the time limit works only while the runner does.",
+    "Keep the terminal window open, because the time limit only works while the runner is running.",
   );
   await expect(guide).toContainText(
-    "For another time, replace --for 3h with --for 45m or --until 23:30, or with --no-limit to let it go on until you stop it.",
+    "For a different time limit, replace --for 3h with --for 45m or --until 23:30, or with --no-limit to keep it running until you stop it.",
   );
   await shot(page, "page");
   await guide.getByRole("button", { name: "Agent access", exact: true }).first().click();
-  await expect(page.getByText("Agents that can get into Hub")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Agents with access/ })).toBeVisible();
 });
 
 test("settings from before the page moved are as they were (B156, PH-67)", async ({ page }) => {
@@ -292,8 +294,8 @@ test("settings from before the page moved are as they were (B156, PH-67)", async
   await open(page, d, { grants: [app("Worker")], workflow });
   await howAgentsWork(page, /^Running work with agents/);
   const guide = page.getByRole("region", { name: "Running work with agents" });
-  await expect(guide.getByRole("checkbox", { name: /^Keep Hub open/ })).toBeChecked();
-  await expect(guide).toContainText("Switched on for Synth (3 times).");
+  await expect(guide.getByRole("checkbox", { name: /^Keep running/ })).toBeChecked();
+  await expect(guide).toContainText("Switched on for Synth (after 3 returns).");
   expect(await asked(page)).toEqual([]);
 });
 
@@ -303,7 +305,7 @@ test("the page fits a narrow window, and the palette finds it (B121)", async ({ 
   await command(page, "Running work with agents");
   await expect(page.getByRole("heading", { name: "Running work with agents" })).toBeVisible();
   await expect(view(page)).toHaveAccessibleName("How agents work");
-  await page.getByText("Set up the runner").click();
+  await page.getByText("Set up runner").click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await shot(page, "page-narrow");
 });

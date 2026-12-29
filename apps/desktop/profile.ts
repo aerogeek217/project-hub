@@ -34,7 +34,7 @@ export function chooseProfile(
   if (!valid.test(name))
     return {
       error:
-        "A profile's name can have up to 32 letters, digits and hyphens, and starts with a letter or a digit. Choose another name, then start Hub again.",
+        "A profile name can have up to 32 letters, digits and hyphens, and must start with a letter or digit. Choose another name, then start Hub again.",
     };
   return { name };
 }

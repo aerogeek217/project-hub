@@ -2,9 +2,10 @@ import type { Project } from "../contracts";
 import type { SessionInfo } from "../contracts/clients";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
-import { holderSession } from "./index";
+import { holderSession, isNamed, tellingSession, withKey } from "./index";
+import { uncut } from "./notes";
 import { type Author, isAgent, openOn, type Who } from "./requests";
-import type { Party } from "./rounds";
+import { grantOf, type Party } from "./rounds";
 import { agentMade, ownersReport, perProject, placedAsTask, takenIn, waitsInTriage } from "./tiers";
 
 /*
@@ -142,7 +143,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       revision,
       at,
       by,
-      ...(work.note && said ? { note: work.note } : {}),
+      ...(work.note && said ? { note: uncut(work.note) } : {}),
       ...(said?.under ? { under: said.under } : {}),
     };
     if (waitsInTriage(item)) {
@@ -163,7 +164,8 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
         trail.advice = [...trail.advice, { ...advice, ...(left ? { left } : {}) }];
         if (left) {
           trail.kept ??= { why: "left", by, at };
-          if (trail.kept.why === "left") trail.passed = { by, at, why: work.note ?? "", revision };
+          if (trail.kept.why === "left")
+            trail.passed = { by, at, why: uncut(work.note) ?? "", revision };
         }
       }
       continue;
@@ -325,19 +327,30 @@ export function reportedBy(p: Project, item: Item, who: Omit<Who, "closer" | "ke
   const by = trailOf(p, item.id)?.by;
   return !!by && isAgent(item, by, who);
 }
-/** Whether two entries are one agent's, by name, and by session where both are known. */
-export const sameAgent = (a: Party | undefined, b: Party) =>
-  !!a?.agent && a.agent === b.agent && (!a.session || !b.session || a.session === b.session);
-/** An agent that asks something, as `sameAgent` tells it apart: its name and the session in its client. */
+/**
+ * Whether two entries are one agent's, by name, and by session where both are known. With a key for
+ * the cloud either is enough: all of its sessions are one agent, and one on a computer can have an
+ * access there under another name (B105). An entry doesn't say that it came with a key, so this is
+ * known of whoever asks and not yet of the author.
+ */
+export const sameAgent = (a: Party | undefined, b: Party) => {
+  const named = isNamed(a?.agent, b);
+  const session = !!a?.session && a.session === b.session;
+  if (withKey(b.grant ?? "")) return named || session;
+  return named && (session || !a?.session || !b.session);
+};
+/** An agent that asks something, as `sameAgent` tells it apart: its name, and what its client says. */
 export const askerOf = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
   agent,
+  grant: grantOf(client),
   session: holderSession(client),
 });
 /**
  * An agent with full access that Hub has heard from in the last hours, by the name of its grant,
- * with the sessions it heard. None of those when no call named one.
+ * with the sessions it heard. None of those when no call named one. `key` is the client of one with
+ * a key for the cloud, all of whose sessions are one agent (B105).
  */
-export type Present = { name: string; sessions: readonly string[] };
+export type Present = { name: string; sessions: readonly string[]; key?: string };
 /**
  * Why an agent that has access isn't there: Hub hasn't heard from it for hours, since that moment
  * in milliseconds, or what it has is for one project, which finishes and sorts nothing (B89).
@@ -347,7 +360,11 @@ export type Away = { since: number } | { limited: true };
  * All agents with access, those that are there and those that aren't, which only words may go by.
  * One that isn't in it at all isn't connected. Undefined where nobody has said yet who is there.
  */
-export type There = readonly (Present | ({ name: string } & Away))[];
+export type There = readonly (
+  | Present
+  /** `writes` is the one project that a limited access may write in, if it may (B182). */
+  | ({ name: string } & Away & { writes?: string; key?: string })
+)[];
 /** Those of them that are there. */
 export const presentIn = (there: There | undefined): readonly Present[] =>
   (there ?? []).flatMap((one) => ("sessions" in one ? [one] : []));
@@ -356,7 +373,7 @@ export const thereIn = (
   grants: readonly Pick<SessionInfo, "name" | "scope" | "heard" | "last" | "started">[],
 ): There =>
   grants.map(({ name, scope, heard, last, started }) => {
-    if (scope) return { name, limited: true };
+    if (scope) return { name, limited: true, ...(scope.write ? { writes: scope.projectId } : {}) };
     return heard ? { name, sessions: heard } : { name, since: last ?? started };
   });
 /** Why an agent of this name isn't there, for the words. Undefined for one that has no access. */
@@ -371,18 +388,21 @@ export function withAsker(
   there: There | undefined,
   { agent, client, full }: Pick<Who, "agent" | "client"> & { full: boolean },
 ): There | undefined {
-  const session = holderSession(client);
-  return full ? [...(there ?? []), { name: agent, sessions: session ? [session] : [] }] : there;
+  const session = tellingSession(client);
+  const asks: Present = withKey(client)
+    ? { name: agent, sessions: [], key: client }
+    : { name: agent, sessions: session ? [session] : [] };
+  return full ? [...(there ?? []), asks] : there;
 }
 /**
- * Whether anyone who is there could sort what somebody reported or suggested: under another name,
+ * Whether anyone who is there could sort what someone reported or suggested: under another name,
  * or under the same one from another session. Without a known session the name decides (B129).
  */
 export const someoneSorts = (by: Party | undefined, there: There | undefined) =>
-  presentIn(there).some(({ name: agent, sessions }) =>
+  presentIn(there).some(({ name: agent, sessions, key }) =>
     sessions.length
       ? sessions.some((session) => !sameAgent(by, { agent, session }))
-      : !sameAgent(by, { agent }),
+      : !sameAgent(by, key === undefined ? { agent } : askerOf({ agent, client: key })),
   );
 /** Everything that was merged into an item, also by way of something else, oldest first. */
 export const mergedInto = (id: string, items: Items) =>

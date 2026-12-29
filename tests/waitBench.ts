@@ -89,9 +89,10 @@ export async function bench() {
   };
   const restart = {
     stop: () => hub.close(),
-    start: async () => {
+    /** Hub again, with the apps it remembers: all of them, or only these. */
+    start: async (names: Iterable<string> = known.keys()) => {
       hub = fresh();
-      for (const name of known.keys()) await app(name);
+      for (const name of names) await app(name);
     },
   };
   const forget = (name: string) => apps.forget([known.get(name)?.id ?? ""]);

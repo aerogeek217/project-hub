@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { agent, at, openAgent, openAgents, pane, title } from "./fixtures/agents";
-import { agentsPage, goTo, view } from "./fixtures/nav";
+import { agentsPage, goTo, openSettings, view } from "./fixtures/nav";
 
 /*
  * Antigravity beside Claude Code and Codex (B147, H29, H32, ADR 0073), on the desk that Hub has for
@@ -17,7 +17,9 @@ const sizes = [
 const app = "/Applications/Project Hub.app/Contents";
 const minute = 60_000;
 const profiles: string[] = [];
+const sources: { windowOpen(open: boolean): void }[] = [];
 test.afterEach(() => {
+  for (const source of sources.splice(0)) source.windowOpen(false);
   for (const profile of profiles.splice(0)) rmSync(profile, { recursive: true, force: true });
 });
 
@@ -37,11 +39,17 @@ async function desk() {
   const source = harnessSource({
     ...{ profile, platform: "linux", valid: () => true, now: () => at.getTime() },
     local: {
-      folders: { claude: "/home/owner/.claude", codex: "/home/owner/.codex" },
+      apps: [
+        { id: "claude-code", folder: "/home/owner/.claude" },
+        { id: "codex", folder: "/home/owner/.codex" },
+      ],
       read: async () => ({ sources: [], sessions: [] }),
     },
     antigravity: { runtime: `${app}/MacOS/Project Hub`, script: `${app}/Resources/hook.cjs` },
   });
+  // As Hub does while its window shows, so that the page hears of new sessions by itself.
+  source.windowOpen(true);
+  sources.push(source);
   /** What Antigravity would call the hook with, `ago` minutes before now. */
   const tell = (hookEventName: string, folder: string, ago: number) =>
     noteEvent(
@@ -70,6 +78,8 @@ for (const size of sizes) {
   test(`its sessions are turned on, seen and forgotten again at ${size.width} (B147, H29)`, async ({
     page,
   }) => {
+    // It waits for Hub's own look every five seconds, which takes a busy computer past the usual limit.
+    test.slow();
     const { source, tell } = await desk();
     await openAgents(page, {
       size,
@@ -78,11 +88,14 @@ for (const size of sizes) {
       },
     });
     await agentsPage(page, "Agent sessions");
-    await expect(view(page)).toContainText("To see sessions in Antigravity too");
+    await expect(view(page)).toContainText("You choose the apps to see here in Settings");
     await shot(page, "off");
-    await view(page).getByRole("button", { name: "Choose where sessions come from" }).click();
-    const part = view(page).getByRole("region", { name: "Antigravity" });
-    const box = part.getByRole("checkbox", { name: "Show sessions from Antigravity" });
+    await view(page).getByRole("button", { name: "Open Settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const part = settings
+      .getByRole("group", { name: "Show sessions from" })
+      .getByRole("group", { name: "Antigravity" });
+    const box = part.getByRole("checkbox", { name: "Antigravity" });
     await expect(box).not.toBeChecked();
     await expect(part.locator("pre")).toHaveCount(0);
     await box.focus();
@@ -93,15 +106,16 @@ for (const size of sizes) {
     );
     await expect(part).toContainText("Hub has heard nothing from Antigravity in the last day.");
     await expect(part).toContainText("~/.gemini/config/hooks.json");
-    await expect(part).toContainText("Nobody has tried them in Antigravity itself yet.");
+    await expect(part).toContainText("These steps follow Google's documentation.");
+    await expect(part).not.toContainText("Nobody has tried");
     await expect(part).toContainText(
-      "Hub can't see a session's title in Antigravity, or when it waits for you.",
+      "Hub can't see a session's title there, or when it waits for you.",
     );
     const lines = part.getByRole("figure", { name: "Lines for Antigravity's settings" });
     await expect(lines).toContainText('"PreInvocation"');
-    await part.getByRole("button", { name: "Copy the lines" }).click();
+    await part.getByRole("button", { name: "Copy setup" }).click();
     await expect(part.getByRole("status")).toHaveText(
-      "The lines are copied. There's nothing secret in them.",
+      "The setup is copied. There's nothing secret in it.",
     );
     expect(await wide(page)).toEqual([]);
     await part.scrollIntoViewIfNeeded();
@@ -112,22 +126,25 @@ for (const size of sizes) {
     await tell("Stop", "tide-table", 25);
     await tell("SessionStart", "star-map", 20);
     await tell("PreInvocation", "star-map", 14);
-    await view(page).getByRole("button", { name: "Read now" }).click();
-    await expect(part).toContainText("Antigravity tells Hub about its sessions.");
-    const seen = view(page).getByRole("table", { name: "What Hub can see of each program" });
+    await expect(part).toContainText("Antigravity tells Hub about its sessions.", {
+      timeout: 15_000,
+    });
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await view(page).getByText("What each program reports", { exact: true }).click();
+    const seen = view(page).getByRole("table", { name: "What each program reports" });
     await expect(seen.getByRole("row", { name: /^Antigravity/ })).toContainText(
       "Antigravity doesn't tell Hub when it waits for you",
     );
     expect(await wide(page)).toEqual([]);
 
     // Its sessions, by folder, with the model and without a guess at what they wait for.
-    await view(page).getByRole("button", { name: "Back", exact: true }).click();
-    const quiet = view(page).getByRole("region", { name: "Quiet for 10 minutes or more" });
+    const quiet = view(page).getByRole("region", { name: "Inactive for 10+ minutes" });
     await expect(quiet).toContainText("star-map");
-    await expect(quiet).toContainText("Working, quiet for 14 min");
+    await expect(quiet).toContainText("Working, no activity for 14 min");
     const table = view(page).getByRole("table", { name: "All sessions" });
     await expect(table.getByRole("row", { name: /tide-table/ })).toContainText(
-      "Idle, quiet for 25 min",
+      "Idle, no activity for 25 min",
     );
     await expect(view(page)).not.toContainText("SECRET");
     await table.getByRole("button", { name: "star-map" }).click();
@@ -146,12 +163,14 @@ for (const size of sizes) {
     if (size.width > 900) await openAgent(page, "star-map");
     else await agent(page, "star-map").click();
     await expect(title(page)).toHaveText("star-map");
-    await expect(pane(page)).toContainText("Antigravity doesn't tell Hub when it waits for you.");
+    await expect(pane(page)).toContainText(
+      "Antigravity doesn't let Hub know when it's waiting for you.",
+    );
     await expect(pane(page).locator(".agents-facts")).toContainText("Modela-model");
     expect(await wide(page)).toEqual([]);
     await shot(page, "agent");
 
-    await agentsPage(page, "Where sessions come from");
+    await openSettings(page, "Agents");
     await shot(page, "heard");
     // The tick follows what Hub did, not the click.
     await box.click();
@@ -160,6 +179,7 @@ for (const size of sizes) {
       "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
     );
     await expect(part.locator("pre")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await goTo(page, "Agents");
     await expect(agent(page, "star-map")).toHaveCount(0);
   });
@@ -194,10 +214,13 @@ for (const size of sizes) {
     await expect(setup).toContainText('"mcpServers"');
     await expect(setup).toContainText("gravity.grant");
     await expect(d).toContainText("Add this to ~/.gemini/config/mcp_config.json");
-    await expect(d).toContainText("Antigravity asks you before it uses a tool, so allow Hub's.");
-    await expect(d).toContainText("Nobody has tried them in Antigravity itself yet.");
+    await expect(d).toContainText(
+      "When Antigravity asks whether it can use Hub's tools, allow it.",
+    );
+    await expect(d).toContainText("These steps follow Google's documentation.");
+    await expect(d).not.toContainText("Nobody has tried");
     expect(await wide(page)).toEqual([]);
-    // On a phone it has the whole width, and "Take away" is under it.
+    // On a phone it has the whole width, and "Revoke" is under it.
     const [text, form] = [
       await setup.boundingBox(),
       await d.getByLabel("Agent name").boundingBox(),

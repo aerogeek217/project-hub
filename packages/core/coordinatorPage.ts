@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import type { AgentReviewRow } from "./checks";
-import { requestRowId, sentBy } from "./checks";
+import { agentReviews, requestRowId, sentBy } from "./checks";
 import { asksFor, goesToCoordinator, namedGoes, waitsOn } from "./coordinators";
 import { itemKeys } from "./keys";
 import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
@@ -166,6 +166,20 @@ export function checkerOf(
   if (waits) return waits.name;
   return namedGoes(p, item, items, standard, there) === "others" ? "a coordinator" : reviewer;
 }
+/** Who has finished work by now that waits for an agent's check: the owner, or an agent by name. */
+export function whoHasIt(
+  p: Project,
+  { id }: Item,
+  by: { standard: Standard; there: There | undefined },
+): { mine: boolean; name?: string | undefined } {
+  const { review: standard, now } = by.standard;
+  const left = leftWaiting([p], { standard, coordinator: undefined, now });
+  const mine =
+    left.some(({ item, why }) => item.id === id && why === "yours") ||
+    ownersNow([p], { standard, there: by.there, now }).some(({ item }) => item.id === id);
+  const row = agentReviews([p]).find(({ item }) => item.id === id);
+  return { mine, name: row && checkerOf(row, by) };
+}
 /**
  * How a check came to the owner from a coordinator, for the check itself: who left it to them,
  * and whether that agent did the work. Undefined for any other check.
@@ -177,7 +191,7 @@ export function handedWords(p: Project, r: Request) {
   if (!was || !forCoordinator(was) || !by) return undefined;
   return was.resolution?.outcome === "approved"
     ? `${by} looked at this and left it to you.`
-    : `${by} did this and left the check to you. No other agent has looked at it.`;
+    : `${by} did this and left the review to you. No other agent has looked at it.`;
 }
 /** Whom work comes to for its next check. */
 export type Again =

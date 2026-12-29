@@ -39,6 +39,7 @@ const parts = {
   due: ["due"],
   dependencies: ["dependencies", "retests"],
   resources: ["resources"],
+  computerOnly: ["computerOnly"],
   assignee: ["assignee"],
   worker: ["worker"],
   reviewer: ["reviewer"],
@@ -51,16 +52,17 @@ export const issueFieldNames: Record<IssueField, string> = {
   kind: "Type",
   stage: "Status",
   priority: "Priority",
-  parent: "Part of",
+  parent: "Parent",
   milestone: "Milestone",
-  lane: "When",
+  lane: "Roadmap",
   start: "Start date",
   due: "Due date",
-  dependencies: "Waits for",
-  resources: "Files it changes",
-  assignee: "Given to",
-  worker: "Worked on by",
-  reviewer: "Checked by",
+  dependencies: "Blocked by",
+  resources: "Affected files",
+  computerOnly: "Only for agents on my computer",
+  assignee: "Assignee",
+  worker: "Working on it",
+  reviewer: "Reviewer",
 };
 /** A form has one kind of line ending, and drops what stands around a text. */
 const plain = (value: unknown) =>
@@ -91,6 +93,8 @@ export function issueFieldText(p: Project, prefs: Preferences, f: IssueFields, n
       return (f.dependencies ?? []).map(issue).join(", ");
     case "resources":
       return !f.resources ? "" : f.resources.length ? f.resources.join(", ") : "no files";
+    case "computerOnly":
+      return f.computerOnly ? "yes" : "";
     case "assignee":
     case "worker":
     case "reviewer":
@@ -233,6 +237,8 @@ const edited = (
     }
   // An edit without a list of files keeps the one there is.
   if (!write.includes("resources")) delete next.resources;
+  if (!write.includes("computerOnly")) delete next.computerOnly;
+  else next.computerOnly = !!wanted.computerOnly;
   return next as IssueFields;
 };
 
@@ -302,6 +308,9 @@ export function onNewest(
     case "unhold":
     case "unreserve":
       return same(action.id, holding);
+    case "endWait":
+      // Each is about the one wait they read, and not about the next one (B182).
+      return same(action.id, (item) => JSON.stringify([holding(item), item?.wait ?? null]));
     case "triage":
       // Bringing something back is about the answer it takes back, and else about what it says.
       return same(
@@ -356,7 +365,7 @@ function lastWriter(p: Project, id: string | undefined) {
   const document = (e: Project["history"][number]) =>
     e.work?.type === "document" && e.work.document.id === id;
   const last = lastOn(p, id, () => true) ?? [...p.history].reverse().find(document);
-  return last ? whoDid(last) : "Somebody";
+  return last ? whoDid(last) : "Someone";
 }
 export type Wrote =
   | { ok: true; project: Project; requestId: string }
@@ -409,7 +418,7 @@ export async function writeOn(
       return {
         ok: false as const,
         project: now,
-        text: `${who} changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.`,
+        text: `${who} just changed this, so nothing was saved. Take a look, and try again if you still want to.`,
       };
     if ("step" in is)
       return {
@@ -430,7 +439,7 @@ export async function writeOn(
       ok: false as const,
       project: now,
       clash: is.clash,
-      text: `${listed(said)}, so nothing was saved. Choose again if you want it different.`,
+      text: `${listed(said)}, so nothing was saved. Choose again if you want something else.`,
     };
   };
   on(latest);

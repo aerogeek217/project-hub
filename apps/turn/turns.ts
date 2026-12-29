@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 /** The file can't be used, or can't be trusted. No job may start then. */
 export class TurnsError extends Error {
-  /** Somebody else is writing, so the same call can work a moment later. */
+  /** Someone else is writing, so the same call can work a moment later. */
   readonly busy: boolean;
   constructor(message: string, busy = false) {
     super(message);
@@ -189,7 +189,7 @@ export function thisMachine(): Machine {
 
 /**
  * The entries with neither their wrapper nor their job left. A process that
- * started after its number was written down is somebody else's. When in doubt an
+ * started after its number was written down is someone else's. When in doubt an
  * entry stays, because two jobs at once is worse than a wait.
  */
 export function ended(entries: Entry[], machine: Machine): Entry[] {
@@ -366,7 +366,7 @@ export class Turns {
     } catch (error) {
       if (error instanceof TurnsError) throw error;
       const { message, errcode } = error as Error & { errcode?: number };
-      // SQLite's own numbers: 11 and 26 for a file it can't read, 5 for a lock that somebody else holds.
+      // SQLite's own numbers: 11 and 26 for a file it can't read, 5 for a lock that someone else holds.
       const advice =
         errcode === 11 || errcode === 26
           ? " It is damaged. When no job is running or waiting, delete it and try again."

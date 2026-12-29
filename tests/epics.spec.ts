@@ -146,7 +146,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await expect(ask).toContainText("These have to be settled first.");
   await expect(ask.getByRole("listitem")).toHaveText([
     /SY-5 Tune the filter.*It's with Builder\./,
-    /SY-7 Trim the oscillator.*It waits for your check\./,
+    /SY-7 Trim the oscillator.*It's waiting for your review\./,
   ]);
   await expect(button(ask, "Close epic")).toHaveCount(0);
   await page.screenshot({ path: "test-results/epic-close-first-1280.png" });
@@ -193,7 +193,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
     await expect(forget).toHaveCount(0);
     await expect(ask).toBeVisible();
     await leave();
-    await expect(forget).toContainText("Leave the epic open, and forget what you chose?");
+    await expect(forget).toContainText("Leave the epic open and discard your choice?");
     await button(forget, "Go back").click();
     await expect(other).toHaveValue(box);
   }
@@ -201,7 +201,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await close.click();
   await expect(cards(page, done)).toHaveText(["Play a tune", "Etch the board"]);
   await expect(bar(page)).toContainText(
-    "You closed “Play a tune”. The 2 open issues are in “Print the case” now.",
+    "You closed “Play a tune”. The 2 open issues are now in “Print the case”.",
   );
   expect(d.item(play).stage).toBe("Done");
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([box, box]);
@@ -209,7 +209,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(bar(page)).toContainText(
-    "Undone. SY-1 is open again. SY-5 and SY-6 are as before too.",
+    "Undone. SY-1 is open again. SY-5 and SY-6 are back as before too.",
   );
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([play, play]);
 
@@ -231,9 +231,9 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);
   await expect(button(view(page), "More for Follow a clock")).toBeVisible();
   await button(view(page), "More for Follow a clock").click();
-  await button(card(page, "Follow a clock"), "Open again under Later").click();
+  await button(card(page, "Follow a clock"), "Reopen under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Follow a clock", "Print the case"]);
-  await expect(bar(page)).toContainText("You opened SY-2 again, under Later.");
+  await expect(bar(page)).toContainText("You reopened SY-2 under Later.");
   expect(d.item(clock)).toMatchObject({ stage: "To do", lane: "Later" });
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);
@@ -290,7 +290,7 @@ for (const width of [1280, 390])
     await close();
     await expect(ask).toContainText("4 issues and epics are still open.");
     await expect(ask.getByRole("listitem").last()).toHaveText(
-      /Make a loop.*An epic of its own, with 1 open issue\./,
+      /Make a loop.*A separate epic, with 1 open issue\./,
     );
     await ask.getByRole("radio", { name: "Won't do" }).check();
     await expect(ask.getByRole("status")).toContainText(/has an open issue in it/);
@@ -305,14 +305,14 @@ for (const width of [1280, 390])
     expect(await ask.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "You closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
+      "You closed “Play a tune”. The 4 open issues and epics are now in “Follow a clock”.",
     );
     expect(d.item(play).stage).toBe("Done");
     expect(d.item(loop)).toMatchObject({ parent: clock, stage: "To do" });
     expect(d.item(bars)).toMatchObject({ parent: loop, stage: "To do" });
     await button(bar(page), "Undo").last().click();
     await expect(bar(page)).toContainText(
-      "Undone. SY-1 is open again. SY-5, SY-6, SY-7 and 1 more are as before too.",
+      "Undone. SY-1 is open again. SY-5, SY-6, SY-7 and 1 more are back as before too.",
     );
     expect(d.item(loop).parent).toBe(play);
   });
@@ -328,7 +328,7 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
   await choose(page, "Synth");
   // On its page its lane stands where an issue has its status.
   await button(card(page, "Play a tune"), "Play a tune").click();
-  const when = view(page).getByRole("combobox", { name: "When", exact: true });
+  const when = view(page).getByRole("combobox", { name: "Roadmap", exact: true });
   await expect(when).toHaveValue("Now");
   await expect(when.locator("option")).toHaveText(["Now", "Next", "Later", "Done"]);
   await expect(view(page).getByRole("combobox", { name: "Status", exact: true })).toHaveCount(0);
@@ -345,8 +345,8 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
   await issuesView(page, "List");
   const type = view(page).getByRole("combobox", { name: "Type" });
   await type.selectOption("Epics");
-  const status = view(page).getByRole("combobox", { name: "When" });
-  await expect(status.locator("option")).toContainText(["Not done", "All of them", "Now", "Next"]);
+  const status = view(page).getByRole("combobox", { name: "Roadmap" });
+  await expect(status.locator("option")).toContainText(["Not done", "All", "Now", "Next"]);
   await expect(issueRow(page, "Play a tune").locator(".issue-state")).toHaveText("Next");
   await status.selectOption("Later");
   await expect(view(page).locator("[data-row]")).toHaveCount(1);
@@ -428,5 +428,5 @@ for (const width of [1280, 390])
     await narrow.selectOption("No epic");
     await expect(rows.locator("[data-pick]")).toHaveText(["Buy screws"]);
     await narrow.selectOption("Print the case");
-    await expect(view(page)).toContainText("Nothing in the backlog fits this filter.");
+    await expect(view(page)).toContainText("Nothing in the backlog matches this filter.");
   });

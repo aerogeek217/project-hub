@@ -19,6 +19,7 @@ import {
   harnessPollMs,
   harnessPort,
   harnessRequest,
+  type SessionApp,
 } from "../../packages/contracts/harness";
 import { antigravityHooks, antigravityHooksFile, isWindows } from "../../packages/core/connect";
 import { pruneLinks, readHealth, readSnapshot } from "../../packages/core/harness";
@@ -26,6 +27,9 @@ import {
   antigravitySessions,
   antigravitySource,
   antigravitySourceId,
+  appWords,
+  claudeSourceId,
+  codexSourceId,
   mergeSources,
 } from "../../packages/core/localSessions";
 import { readEvents } from "../../packages/platform/antigravity";
@@ -39,11 +43,18 @@ import { sessionName } from "../../packages/platform/sessionName";
 
 const settings = z.strictObject({ enabled: z.boolean(), port: harnessPort });
 type Settings = z.infer<typeof settings>;
+/** Antigravity's hooks (ADR 0073). */
+const heardSettings = z.strictObject({ enabled: z.boolean() });
 /**
- * This computer's reader (ADR 0035), where a missing file means the notice is unanswered, and
- * Antigravity's hooks (ADR 0073).
+ * This computer's reader (ADR 0035), where a missing file means that the owner hasn't said yet.
+ * `apps` names those that are on. Without it they are the two that the notice named at first, so an
+ * app that came later is never read before the owner turns it on.
  */
-const localSettings = z.strictObject({ enabled: z.boolean() });
+const localSettings = z.strictObject({
+  enabled: z.boolean(),
+  apps: z.string().max(80).array().max(50).optional(),
+});
+const firstApps = [claudeSourceId, codexSourceId];
 
 function read<T>(file: string, schema: z.ZodType<T>, fallback: T): T {
   try {
@@ -67,9 +78,9 @@ export type HarnessOptions = {
   readOnly?: boolean;
   get?: typeof getJson;
   now?: () => number;
-  /** The built-in reader for Claude Code and Codex on this computer (ADR 0035). */
+  /** The built-in reader for the apps whose session files are on this computer (ADR 0035). */
   local?: LocalReader;
-  /** Answering Claude Code permission requests (ADR 0036). */
+  /** Answering an app's permission requests (ADR 0036). */
   answering?: { state(): AnsweringState; set(on: boolean): Promise<AnsweringState> };
   /** Hub's runtime and the script that Antigravity's hooks run (ADR 0073). */
   antigravity?: { runtime: string; script: string };
@@ -86,15 +97,19 @@ export function harnessSource(o: HarnessOptions) {
   const settingsFile = join(o.profile, "harness-v1.json");
   const linksFile = join(o.profile, "harness-links-v1.json");
   const localFile = join(o.profile, "harness-local-v1.json");
-  const folders = o.local?.folders ?? { claude: "", codex: "" };
+  const readable = o.local?.apps ?? [];
   const saved = o.readOnly || !o.local ? null : read(localFile, localSettings.nullable(), null);
-  let local = { enabled: !!saved?.enabled, decided: saved !== null };
+  let asked = saved !== null;
+  /** The apps whose files Hub reads. */
+  let reads = readable
+    .map((app) => app.id)
+    .filter((id) => saved?.enabled && (saved.apps ?? firstApps).includes(id));
   let localSnap: LocalRead & { checkedAt?: number } = { sources: [], sessions: [] };
   let localRun = 0;
   const heardFile = join(o.profile, "antigravity-v1.json");
   const heardDir = join(o.profile, "antigravity");
   const heardWanted = !o.readOnly && !!o.antigravity;
-  let hears = heardWanted && read(heardFile, localSettings, { enabled: false }).enabled;
+  let hears = heardWanted && read(heardFile, heardSettings, { enabled: false }).enabled;
   let heardSnap: LocalRead = { sources: [], sessions: [] };
   /** The hooks write only while the folder is there. */
   function keepFolder(on: boolean) {
@@ -111,7 +126,7 @@ export function harnessSource(o: HarnessOptions) {
     ? { enabled: false, port: defaultHarnessPort }
     : read(settingsFile, settings, { enabled: false, port: defaultHarnessPort });
   let links: Record<string, HarnessLink> = o.readOnly ? {} : read(linksFile, harnessLinks, {});
-  let snapshot: Omit<HarnessState, "enabled" | "port" | "platform" | "links" | "local"> = {
+  let snapshot: Omit<HarnessState, "enabled" | "port" | "platform" | "links" | "apps" | "asked"> = {
     state: config.enabled ? "starting" : "off",
     sources: [],
     sessions: [],
@@ -121,6 +136,26 @@ export function harnessSource(o: HarnessOptions) {
   let run = 0;
   let polling: Promise<void> | null = null;
 
+  const words = (id: string) => {
+    const { name = id, about = "" } = appWords[id] ?? {};
+    return { id, name, about };
+  };
+  const apps = (): SessionApp[] => [
+    ...readable.map(({ id, folder }) => ({ ...words(id), on: reads.includes(id), folder })),
+    ...(o.antigravity
+      ? [
+          {
+            ...words(antigravitySourceId),
+            on: hears,
+            setup: {
+              file: antigravityHooksFile(isWindows(o.antigravity.runtime)),
+              lines: antigravityHooks({ ...o.antigravity, dir: heardDir }),
+              note: appWords[antigravitySourceId]?.note,
+            },
+          },
+        ]
+      : []),
+  ];
   const state = (): HarnessState => {
     const own = {
       sources: [...localSnap.sources, ...heardSnap.sources],
@@ -134,32 +169,19 @@ export function harnessSource(o: HarnessOptions) {
       ...snapshot,
       ...merged,
       links: { ...links },
-      local: {
-        ...local,
-        ...(local.enabled && localSnap.checkedAt !== undefined
-          ? { checkedAt: localSnap.checkedAt }
-          : {}),
-        folders,
-      },
+      apps: apps(),
+      asked,
+      ...(reads.length && localSnap.checkedAt !== undefined ? { readAt: localSnap.checkedAt } : {}),
       ...(o.answering ? { answering: o.answering.state() } : {}),
-      ...(o.antigravity
-        ? {
-            antigravity: {
-              enabled: hears,
-              file: antigravityHooksFile(isWindows(o.antigravity.runtime)),
-              hooks: antigravityHooks({ ...o.antigravity, dir: heardDir }),
-            },
-          }
-        : {}),
     };
   };
-  const live = () => config.enabled || local.enabled || hears;
+  const live = () => config.enabled || reads.length > 0 || hears;
 
   async function pollLocal() {
-    if (!local.enabled || !o.local) return true;
+    if (!reads.length || !o.local) return true;
     const id = localRun;
     try {
-      const next = await o.local.read();
+      const next = await o.local.read(reads);
       if (id === localRun) localSnap = { ...next, checkedAt: now() };
       return true;
     } catch {
@@ -181,7 +203,13 @@ export function harnessSource(o: HarnessOptions) {
     // Links are forgotten only when every source that is on answered in full.
     const complete = ok && (!config.enabled || snapshot.state === "ok");
     if (complete && live()) {
-      const kept = pruneLinks(links, state().sessions);
+      // Nor is one to a session of an app that is off now, which may come back. Agent Lookout
+      // reports those too, so with it on they are known to be gone.
+      const off = readable
+        .filter((app) => !config.enabled && !reads.includes(app.id))
+        .map((app) => `${app.id}:`);
+      const resting = Object.entries(links).filter(([id]) => off.some((one) => id.startsWith(one)));
+      const kept = { ...pruneLinks(links, state().sessions), ...Object.fromEntries(resting) };
       if (Object.keys(kept).length !== Object.keys(links).length) {
         links = kept;
         if (!o.readOnly) write(linksFile, links);
@@ -221,6 +249,43 @@ export function harnessSource(o: HarnessOptions) {
     timer.unref?.();
   }
 
+  /** Reads the files of these apps from now on, and of no other. */
+  async function readFrom(ids: string[]) {
+    const known = ids.length === firstApps.length && ids.every((id) => firstApps.includes(id));
+    write(localFile, {
+      enabled: ids.length > 0,
+      // Left out where an older Hub means the same.
+      ...(ids.length && !known ? { apps: ids } : {}),
+    });
+    reads = ids;
+    asked = true;
+    localRun++;
+    polling = null;
+    localSnap = { sources: [], sessions: [] };
+    schedule();
+    if (ids.length) await tick();
+    return state();
+  }
+  /** Takes what Antigravity's hooks tell, or stops and forgets it (ADR 0073). */
+  async function hear(on: boolean) {
+    keepFolder(on);
+    write(heardFile, { enabled: on });
+    hears = on;
+    heardSnap = { sources: [], sessions: [] };
+    // What Hub kept of its conversations goes, also the ID in a link the owner made.
+    const kept = Object.entries(links).filter(
+      ([id]) => hears || !id.startsWith(`${antigravitySourceId}:`),
+    );
+    if (kept.length !== Object.keys(links).length) {
+      links = Object.fromEntries(kept);
+      write(linksFile, links);
+    }
+    polling = null;
+    schedule();
+    if (hears) await tick();
+    return state();
+  }
+
   return {
     /** Poll only while a window is open (ADR 0028). */
     windowOpen(value: boolean) {
@@ -245,35 +310,19 @@ export function harnessSource(o: HarnessOptions) {
         await o.answering.set(cmd.enabled);
         return state();
       }
-      if (cmd.type === "antigravity") {
-        if (!o.antigravity) throw Error("Unavailable");
-        keepFolder(cmd.enabled);
-        write(heardFile, { enabled: cmd.enabled });
-        hears = cmd.enabled;
-        heardSnap = { sources: [], sessions: [] };
-        // What Hub kept of its conversations goes, also the ID in a link the owner made.
-        const kept = Object.entries(links).filter(
-          ([id]) => hears || !id.startsWith(`${antigravitySourceId}:`),
-        );
-        if (kept.length !== Object.keys(links).length) {
-          links = Object.fromEntries(kept);
-          write(linksFile, links);
-        }
-        polling = null;
-        schedule();
-        if (hears) await tick();
-        return state();
-      }
       if (cmd.type === "local") {
         if (!o.local) throw Error("Unavailable");
-        local = { enabled: cmd.enabled, decided: true };
-        write(localFile, { enabled: cmd.enabled });
-        localRun++;
-        polling = null;
-        localSnap = { sources: [], sessions: [] };
-        schedule();
-        if (cmd.enabled) await tick();
-        return state();
+        return readFrom(cmd.enabled ? readable.map((app) => app.id) : []);
+      }
+      if (cmd.type === "app") {
+        const { id, enabled } = cmd;
+        if (id === antigravitySourceId && o.antigravity) return hear(enabled);
+        if (!readable.some((app) => app.id === id)) throw Error("Unavailable");
+        return readFrom(
+          readable
+            .map((app) => app.id)
+            .filter((one) => (one === id ? enabled : reads.includes(one))),
+        );
       }
       if (cmd.type === "configure") {
         config = { enabled: cmd.enabled, port: cmd.port };

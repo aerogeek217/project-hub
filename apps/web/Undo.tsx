@@ -12,7 +12,8 @@ import { useNow } from "./useNow";
 export function useLastAnswer(project: Project, id: string) {
   const answers = useAnswerDesk();
   const now = useNow();
-  // The desk is made anew with each thing it says, and what agents wrote comes with the project's page.
+  // The desk is made anew with each thing it says and each message, and what else agents did comes
+  // with the project's page.
   return useMemo(() => answers.line(project, id), [project, id, now, answers]);
 }
 /**
@@ -27,10 +28,22 @@ export function LastAnswer({
   project,
   id,
   waits = false,
+  told = "",
+  over = false,
+  quiet = false,
+  wrote,
 }: {
   project: Project;
   id: string;
   waits?: boolean;
+  /** What stands beside it. Where that says the same, only Undo shows (B181). */
+  told?: string;
+  /** It is no longer in the plan, which stands beside it whatever that is called. */
+  over?: boolean;
+  /** Whoever began since has gone quiet, so that they began is no longer the news. */
+  quiet?: boolean;
+  /** When the message was written that stands beside it, so this doesn't say so again (B184). */
+  wrote?: string | undefined;
 }) {
   const answers = useAnswerDesk();
   const line = useLastAnswer(project, id);
@@ -40,7 +53,7 @@ export function LastAnswer({
   if (line && line.event > (last.current ?? 0)) last.current = line.event;
   const given = { projectId: project.id, event: last.current ?? 0 };
   const since = last.current && !answers.takes(given) ? answers.since([given]) : undefined;
-  const undone = last.current && (since ? since.back && since.text : "Taking it back…");
+  const undone = last.current && (since ? since.back && since.text : "Undoing…");
   const box = { className: "last-answer", "data-about": `${project.id}:${id}` };
   const words = { className: "last-text", tabIndex: -1, ref: text };
   if (answering(answers.list, project, id)) return null;
@@ -59,23 +72,29 @@ export function LastAnswer({
     answers.takeBack([given], lineFor(project, id));
     text.current?.focus({ preventScroll: true });
   }
+  // The sentence beside it says the same, with or without the time.
+  const same = told.startsWith(`You ${did}`) || told.includes(atTime(at));
+  const again = (over && !!way.undo) || (told.startsWith("You ") && same);
   return (
-    <div {...box}>
+    <div {...box} data-button={again && way.undo ? "" : undefined}>
       <p {...words}>
-        <span id={says}>
+        <span id={says} className={again ? "sr-only" : undefined}>
           <Said text={`You ${did} ${atTime(at)}.`} />
         </span>
         {way.undo ? (
           <button
             type="button"
-            className="text-link"
+            className={again ? "soft" : "text-link"}
             aria-describedby={says}
             onClick={firstClick(undo)}
           >
             Undo
           </button>
         ) : (
-          <Named text={` ${way.ended.text}`} name={way.ended.by} />
+          !quiet &&
+          !(way.ended.said && way.ended.at === wrote) && (
+            <Named text={` ${way.ended.text}`} name={way.ended.by} />
+          )
         )}
       </p>
       {!way.undo && way.offers.length > 0 && (

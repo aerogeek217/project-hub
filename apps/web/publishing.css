@@ -1,0 +1,21 @@
+/* Publishing a project to the owner's own site (PH-113): in a project's Details, and the key in Settings. */
+.publishing{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;justify-items:start;font-size:14px;line-height:1.5}
+.publishing :is(p,ol,h3){margin:0;white-space:normal;overflow-wrap:anywhere}
+.publishing h3{display:flex;align-items:center;gap:4px}
+.publishing ol{padding-left:20px;display:grid;gap:4px}
+.publishing p:empty{display:none}
+.publishing .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0}
+.publishing [aria-disabled=true]{opacity:.55;cursor:default}
+.publish-choose{display:grid;gap:8px;width:100%;margin:0;padding:0;border:0;background:none}
+.publish-choose label{width:auto;margin:0;padding:0;border:0;background:none;font-size:13.5px;font-weight:600;color:#17221f}
+.publish-name{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;min-width:0}
+.publish-name input{width:220px;max-width:100%;min-width:0;margin:0}
+.publish-name span{color:#46544d;overflow-wrap:anywhere}
+.publish-name input[aria-invalid]{border-color:#a8442f}
+.publish-choose [role=alert]{color:#8a2f1d}
+.publish-choose .actions{margin-top:4px}
+.publish-at{display:grid;gap:2px}
+.publish-at b{color:#17221f}
+.publish-from{font-size:13px;color:#46544d}
+.publish-links{display:grid;gap:6px;width:100%;color:#22332f}
+.publish-links>span{display:flex;align-items:center;gap:4px}

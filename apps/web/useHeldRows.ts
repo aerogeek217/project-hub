@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 
 /**
- * A list that somebody is choosing from: its rows stay in their places while `turn` is the same,
+ * A list that someone is choosing from: its rows stay in their places while `turn` is the same,
  * so that a press or Enter is for the one it was meant for (B141, W21). Each says what is so now,
  * what comes is added at the end, and one that is no longer found stays as it was.
  */

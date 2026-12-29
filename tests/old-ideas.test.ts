@@ -102,7 +102,7 @@ test("Keep for later gives an idea another month, decides nothing and tells no a
   const kept = await become(writer(d), d.p, id, { to: "idea" }, (one) => one);
   expect(kept).toMatchObject({
     ok: true,
-    text: "You kept SY-1 for later. Hub brings it up again in a month.",
+    text: "You kept SY-1 for later. Hub will bring it up again in a month.",
   });
   expect(old(d)).toEqual([]);
   // Undo takes back this one, and not what they had said before.
@@ -142,7 +142,7 @@ test("for one with no project only this computer knows that it was kept (B153)",
   });
   expect(old(d, at(2))).toEqual([]);
   expect(old(d, at(31))[0]?.touched).toBe(at(31)[id]);
-  // What was kept before somebody wrote doesn't count.
+  // What was kept before someone wrote doesn't count.
   expect(old(d, at(90))[0]?.touched).toBe(d.entries[0]?.at);
 });
 
@@ -180,12 +180,12 @@ test("the column has a line for them, which stays while its cards do (B153, B141
   expect(placesOfIdeas(live, false)).toEqual(placesOfIdeas(had, false));
   expect(placesOfIdeas(look(), false)).not.toEqual(placesOfIdeas(had, false));
   expect([0, 1, 3].map(oldWords)).toEqual([
-    "None untouched for a month any more",
+    "None untouched for a month now",
     "1 untouched for a month",
     "3 untouched for a month",
   ]);
   expect(untouchedWords("2026-11-03T12:00:00.000Z", now.getTime(), 2)).toBe(
-    "Nobody has touched this since November 3. Keep it for later, and Hub brings it up again in a month. 2 more after this one.",
+    "Nobody has touched this since November 3. If you keep it for later, Hub will bring it up again in a month. 2 more after this one.",
   );
 });
 
@@ -200,7 +200,7 @@ test("the Inbox has one row for them all, which nothing counts (B153, W22)", asy
   expect(row).toMatchObject({
     title: oldTitle(2),
     look: true,
-    word: "Decide",
+    word: "Decision",
     project: d.p.title,
     projectId: d.p.id,
     since: now.getTime() - 45 * 86_400_000,

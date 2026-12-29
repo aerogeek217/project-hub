@@ -29,11 +29,11 @@ export class SessionError extends Error {
 /** Why a session's change was refused, in plain words. */
 export const sessionWords: Record<Refusal, string> = {
   invalid:
-    "That change doesn't fit this work session as it is now. The end also has to be later than now, and at most seven days away.",
-  open: "This project has a work session already. Finish it before you start another one.",
+    "This work session can't be changed like that right now. Its end also has to be in the future, at most seven days away.",
+  open: "This project already has a work session. Finish it before you start another one.",
   over: "This work session has ended. Start a new one.",
   mismatch:
-    "The end of this session has changed since you read it. Look at the new time before you extend it.",
+    "This session's end time has changed since you looked. Check the new time before you extend it.",
   owner: "Only the owner starts, pauses, resumes, extends or finishes a work session.",
 };
 /** Each session as it now stands, oldest first. */
@@ -42,10 +42,15 @@ export function workSessions(events: Iterable<SessionEvent>) {
   for (const { session } of events) sessions.set(session.id, session);
   return sessions;
 }
-/** The work sessions in a project's history. */
-export function projectSessions(p: Project) {
-  return workSessions(p.history.flatMap(({ work }) => (work?.type === "session" ? [work] : [])));
-}
+/**
+ * The work sessions in a project's history. Many ask for them again and again, so they are worked
+ * out once, and without a list for each entry (B190).
+ */
+export const projectSessions = perProject((p): ReadonlyMap<string, WorkSession> => {
+  const events: SessionEvent[] = [];
+  for (const { work } of p.history) if (work?.type === "session") events.push(work);
+  return workSessions(events);
+});
 export type SessionClock = {
   /** `over` once the deadline passes, paused or not, unless it was finished first. */
   phase: "running" | "paused" | "finished" | "over";
@@ -70,7 +75,7 @@ const ended = (s: WorkSession, now: Date) => {
   return phase === "finished" || phase === "over";
 };
 /** The session that is running or paused. A project has at most one. */
-export function openSession(sessions: Map<string, WorkSession>, now: Date) {
+export function openSession(sessions: ReadonlyMap<string, WorkSession>, now: Date) {
   for (const s of sessions.values()) if (!ended(s, now)) return s;
   return null;
 }
@@ -130,7 +135,7 @@ export function extension(s: WorkSession, end: string, now: Date) {
  * becomes a new session's, and `revision` the one the entry will have.
  */
 export function nextSession(
-  sessions: Map<string, WorkSession>,
+  sessions: ReadonlyMap<string, WorkSession>,
   a: SessionAction,
   write: { id: string; revision: number; now: Date; owner: boolean },
 ): SessionEvent {

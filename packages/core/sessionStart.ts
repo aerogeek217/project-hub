@@ -81,11 +81,11 @@ export function workName(p: Project, picked: readonly string[]) {
   const [first = "", ...rest] = picked;
   return rest.length ? issues(picked.length) : (workspace(p).items.get(first)?.title ?? "1 issue");
 }
-/** How much the owner checks in the work of a session, under its name. */
+/** How much the owner reviews in the work of a session, under its name. */
 export function checksIn({ level, coordinator }: { level: ReviewLevel; coordinator: string }) {
-  if (level === "hands-on") return "You check everything.";
-  if (level === "delegated") return `${coordinator} checks finished work.`;
-  return `${coordinator} looks at finished work first and closes small things. You check the rest.`;
+  if (level === "hands-on") return "You approve everything.";
+  if (level === "delegated") return `${coordinator} approves finished work.`;
+  return `${coordinator} approves small things. You approve the rest.`;
 }
 /** The goals of a session whose owner wrote none: the names of the work they picked. */
 export function goalsFrom(p: Project, picked: readonly string[]) {
@@ -158,22 +158,22 @@ export function beforeStart(
   return {
     ...(strict.size
       ? {
-          changes: `You check everything in ${some([...strict])} now. Until this session ends, ${who} ${
-            level === "delegated" ? "checks finished work" : "looks at finished work first"
-          }, and agents start without a plan.`,
+          changes: `You currently approve everything in ${some([...strict])}. Until this session ends, ${who} ${
+            level === "delegated" ? "approves finished work" : "approves small things"
+          }, and agents start without asking you.`,
         }
       : {}),
     yours: [
       ...(level === "checkpoints"
-        ? [`Finished work once ${who} has looked at it, except small things it closes`]
+        ? [`Finished work, except small things that ${who} approves`]
         : []),
       asks,
       `What ${who} did itself${level === "checkpoints" ? "" : " or leaves to you"}`,
       `${level === "checkpoints" ? "All finished work" : "Finished work"}, if Hub hasn't heard from ${who} for 4 hours`,
-      "Work with a problem somebody reported, new ideas and new requirements",
-      ...(marked.length ? [`${keysOf(marked)}, marked “I check this myself”`] : []),
-      ...(last.length ? [`${keysOf(last)}, which may be the last for a requirement`] : []),
-      ...(theirs ? [`${issues(theirs)} already waiting for your check`] : []),
+      "Work with a reported problem, new ideas and new requirements",
+      ...(marked.length ? [`${keysOf(marked)}, marked “Require my review”`] : []),
+      ...(last.length ? [`${keysOf(last)}, which may complete a requirement`] : []),
+      ...(theirs ? [`${issues(theirs)} already waiting for your review`] : []),
     ],
   };
 }

@@ -67,7 +67,7 @@ export function useChatLinks({
       clearTimeout(timer);
       say(undefined);
       try {
-        if (!(await now.current(key))) say({ text: `There is no ${key} in this Hub.` });
+        if (!(await now.current(key))) say({ text: `Hub couldn't find ${key}.` });
       } catch {
         say({ text: `Hub couldn't look up ${key}. Open the link again.` });
       }
@@ -81,10 +81,10 @@ export function useChatLinks({
       const types = performance.now() - typed < pause;
       if (!dialog && !writing && !types) return void open(key);
       const text = dialog
-        ? `${key} opens when you close this.`
+        ? `${key} will open when you close this.`
         : writing
-          ? `${key} opens when you've saved or closed what you're writing.`
-          : `${key} opens when you stop typing.`;
+          ? `${key} will open once you've saved or closed what you're writing.`
+          : `${key} will open when you stop typing.`;
       say((had) =>
         had?.text === text && had.dialog === dialog ? had : { text, ...(dialog ? { dialog } : {}) },
       );

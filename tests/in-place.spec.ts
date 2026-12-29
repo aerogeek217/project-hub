@@ -83,7 +83,7 @@ for (const size of [
       const all = await view(page).locator("[data-pick]").allTextContents();
       await begins(page, d, print);
       const it = row(page, long);
-      await expect(it.locator(".issue-state")).toHaveText("Doing");
+      await expect(it.locator(".issue-state")).toHaveText("In progress");
       await expect(it).toContainText("High");
       await expect(it).toContainText("Builder");
       await expect(it).toContainText("Waiting for your answer");
@@ -110,7 +110,7 @@ test("a row that fits its filter no more stays with its new status, and goes whe
   const was = await boxes(page);
   claim(d, panel);
   await hears(page);
-  await expect(row(page, "Draw the panel").locator(".issue-state")).toHaveText("Doing");
+  await expect(row(page, "Draw the panel").locator(".issue-state")).toHaveText("In progress");
   await expect(view(page).locator(".issues-size")).toContainText("5 issues");
   expect(await boxes(page)).toEqual(was);
   // What they press is the issue as it is now.
@@ -133,25 +133,25 @@ for (const place of places)
     const toDo = view(page).getByRole("region", { name: "To do", exact: true });
     const card = row(page, long);
     await expect(toDo.locator("[data-row]", { hasText: long })).toBeVisible();
-    await expect(card).toContainText("Moved to Doing");
+    await expect(card).toContainText("Moved to In progress");
     await expect(card).toContainText("Waiting for your answer");
     await expect(card).toContainText("Builder");
     expect(await boxes(page)).toEqual(was);
     // The heads count what is there now.
     await expect(toDo.getByRole("heading", { level: 2 })).toHaveText("To do 5");
     await expect(
-      view(page).getByRole("region", { name: "Doing", exact: true }).getByRole("heading", {
+      view(page).getByRole("region", { name: "In progress", exact: true }).getByRole("heading", {
         level: 2,
       }),
-    ).toHaveText("Doing 1");
+    ).toHaveText("In progress 1");
     // Its menu goes by where it is now.
     await button(card, `Move ${long}`).click();
-    await expect(card.getByRole("button", { name: "Move to To do" })).toBeVisible();
-    await expect(card.getByRole("button", { name: "Move to Doing" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Open its question" })).toBeVisible();
+    await expect(card.getByRole("button", { name: /In progress|myself/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await newer(page).click();
     await expect(
-      view(page).getByRole("region", { name: "Doing", exact: true }).locator("[data-row]"),
+      view(page).getByRole("region", { name: "In progress", exact: true }).locator("[data-row]"),
     ).toHaveText(new RegExp(long));
     await expect(card).not.toContainText("Moved to");
   });
@@ -170,11 +170,11 @@ for (const place of places)
     expect(all.slice(0, 3)).toEqual(["Draw the panel", "Wire the jack", "Buy screws"]);
     claim(d, jack);
     await hears(page);
-    await expect(row(page, "Wire the jack")).toContainText("Moved to Doing");
+    await expect(row(page, "Wire the jack")).toContainText("Moved to In progress");
     await expect(synth.getByRole("heading", { level: 2 })).toHaveText(/Synth\s*4/);
     expect(await boxes(page)).toEqual(was);
     expect(await order()).toEqual(all);
-    // Nothing goes before one that isn't there any more.
+    // Nothing goes before one that is no longer there.
     await expect(button(view(page), "Move Wire the jack up")).toBeDisabled();
     await button(view(page), "Move Buy screws up").click();
     await expect(row(page, "Buy screws")).toHaveText(/^1/);
@@ -198,7 +198,7 @@ for (const name of ["List", "Board", "Backlog"] as const)
     const was = await boxes(page);
     d.projects = () => [d.p, third];
     await hears(page);
-    await expect(night).toContainText("This issue isn't in Hub any more");
+    await expect(night).toContainText("This issue is no longer in Hub");
     expect(await boxes(page)).toEqual(was);
     // Playwright waits for a button that can be pressed, and this one never can.
     await night.locator("[data-pick]").click({ force: true });
@@ -232,7 +232,7 @@ for (const place of places)
     d.ask(filter, "Should it glow?", 0, true);
     d.act({ type: "close", id: panel, note: "Drawn" }, 0, "Coordinator");
     edit(d, sound, { title: "Sound and light", lane: "Next" });
-    const tail = "Tape echo with a long tail that goes on and on until somebody stops it";
+    const tail = "Tape echo with a long tail that goes on and on until someone stops it";
     d.act({ type: "edit", id: echo, fields: { kind: "Issue", title: tail } }, 0, "Scout");
     await hears(page);
     const card = view(page).locator(".epic-card", { hasText: "Sound and light" });
@@ -293,9 +293,9 @@ for (const place of places)
     );
     d.act({ type: "document", fields: { ...note, title: "Which knobs" } }, 0, "Scout");
     await hears(page);
-    await expect(chip).toContainText("being worked on", { ignoreCase: true });
-    const working = session.getByRole("region", { name: "Being worked on" });
-    await expect(working).toContainText("Being worked on (1)");
+    await expect(chip).toContainText("in progress", { ignoreCase: true });
+    const working = session.getByRole("region", { name: "In progress" });
+    await expect(working).toContainText("In progress (1)");
     await expect(working.getByRole("listitem").filter({ hasText: "Draw the panel" })).toContainText(
       "In review now",
     );
@@ -365,7 +365,7 @@ for (const place of places)
     await expect(synth.getByText("waiting for you")).toBeInViewport({ ratio: 1 });
     await expect(synth).toContainText("Now: Sound");
     const gone = at("Keyboard");
-    await expect(gone).toContainText("This project isn't in Hub any more.");
+    await expect(gone).toContainText("This project is no longer in Hub.");
     expect(await all()).toEqual(was);
     await gone.locator("[data-pick]").click({ force: true });
     await expect(projects(page).getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();

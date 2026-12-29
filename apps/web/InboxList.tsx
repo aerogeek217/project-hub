@@ -96,7 +96,7 @@ export function InboxList(props: ListProps) {
             value={order}
             onChange={(e) => setOrder(e.target.value === "newest" ? "newest" : "stops")}
           >
-            <option value="stops">Holding up work first</option>
+            <option value="stops">Blocking first</option>
             <option value="newest">Newest first</option>
           </select>
         </div>

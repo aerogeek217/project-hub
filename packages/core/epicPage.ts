@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Definition } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
-import { ranOut } from "./assignments";
+import { idleWords, letGo, putBack } from "./assignments";
 import { backlogIds, barWords } from "./backlog";
 import type { Made } from "./becomes";
 import { counted, returnedWords } from "./focus";
@@ -19,7 +19,9 @@ import { facts, tasksOf } from "./rollup";
 import type { Sends } from "./sends";
 import { heldBy } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
+import type { There } from "./trail";
 import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./triagePage";
+import { waitNote } from "./wakePage";
 
 /*
  * The page of one epic (W21, B152): its issues by what needs the owner, what is in progress and what
@@ -30,9 +32,9 @@ import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./t
 export const epicParts = ["needs", "doing", "next", "later", "done"] as const;
 export type EpicPart = (typeof epicParts)[number];
 /** What the parts of the page are called. The last one is a status, which the owner can rename. */
-export const partNames = ({ Done }: Names = hubNames): Record<EpicPart, string> => ({
+export const partNames = ({ Doing, Done }: Names = hubNames): Record<EpicPart, string> => ({
   needs: "Needs you",
-  doing: "In progress",
+  doing: Doing,
   next: "Up next",
   later: "Not planned yet",
   done: Done,
@@ -71,6 +73,8 @@ export type EpicInput = {
   priorities: readonly Definition[];
   /** How much the owner checks by default, once that is known. */
   standard: ReviewSetting | undefined;
+  /** Who with full access Hub has heard from, once that is known. */
+  there?: There | undefined;
   /** The order the owner has just given the backlog, while Hub saves it. */
   placing?: readonly string[] | undefined;
   /** Whether agents' own issues show. */
@@ -129,17 +133,19 @@ function waitsIn({ project: p, epic, needs, triage }: EpicInput, rows: ReadonlyS
  */
 function stuckWords(
   row: IssueRow,
-  { standard, now }: Pick<EpicInput, "standard" | "now">,
+  { standard, now, there }: Pick<EpicInput, "standard" | "now" | "there">,
 ): string | undefined {
   const { project: p, item } = row;
   if (!row.open || row.away) return undefined;
   if (item.hold && !item.heldFor) return `On hold: ${item.hold}`;
   if (item.stage === "To do") return barWords(row, { standard, now, who: false })?.text;
   const { keys, returned } = facts(p);
+  const waits = waitNote(p, item, { standard: { review: standard, now }, there });
+  if (waits) return waits.text;
   const blocked = waitsForText(blockersOf(row).map((id) => keys.get(id) ?? id));
   if (blocked) return blocked;
   if (returned.has(item.id)) return returnedWords;
-  return ranOut(p, item, now) ? "Nobody is working on it now" : undefined;
+  return letGo(p, item, now) || putBack(p, item) ? idleWords(item) : undefined;
 }
 
 export function epicView(input: EpicInput): EpicView {
@@ -228,11 +234,11 @@ export const placesOfEpic = ({ parts, others, inside, own }: EpicView, done: boo
     !!own,
   ]);
 /** Where it is by now, for one that still stands where it was. */
-const movedWords = ({ Done }: Names): Record<EpicPart, string> => ({
+const movedWords = ({ Doing, Done }: Names): Record<EpicPart, string> => ({
   needs: "Waiting for you now",
-  doing: "In progress now",
+  doing: `${Doing} now`,
   next: "Up next now",
-  later: "Not planned any more",
+  later: "No longer planned",
   done: `${Done} now`,
 });
 /** Everything where it stood while the owner reads, and each row as it is now (B141). */
@@ -254,7 +260,7 @@ export function epicNow(had: EpicView, now: EpicView, p: Project, names = hubNam
         const { waits: _waits, says: _says, unplanned: _un, placed: _placed, ...rest } = was;
         const there = rows.get(was.item.id);
         if (!there) return { ...rest, project: p, steps: [], gone: true };
-        return { ...rest, ...there, steps: [], moved: there.away ?? "Not in this epic any more" };
+        return { ...rest, ...there, steps: [], moved: there.away ?? "No longer in this epic" };
       }),
     })),
   };
@@ -288,7 +294,7 @@ export function findFor(
   const inEpic = new Set([...issuesOf(p, epic), ...unplannedOf(p, epic)].map(({ id }) => id));
   const find = (row: IssueRow): Found => {
     const { item } = row;
-    if (inEpic.has(item.id)) return { row, not: "is in this epic already" };
+    if (inEpic.has(item.id)) return { row, not: "is already in this epic" };
     const not = whyNot(p, item, { to: "epic", epic }, { now });
     return not ? { row, not } : { row };
   };
@@ -328,7 +334,7 @@ export async function addIssue(
   const closed = (p: Project): Made => ({
     ok: false,
     project: p,
-    text: `The epic was closed meanwhile, so ${quoted(title, titleShown)} wasn't added.`,
+    text: `The epic has been closed, so ${quoted(title, titleShown)} wasn't added.`,
   });
   if (!open(project)) return closed(project);
   let ask: string | undefined;

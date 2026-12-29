@@ -23,7 +23,7 @@ export function Providers() {
       if (cmd.action !== "ai")
         say(
           cmd.action === "testAI"
-            ? "The connection works, and your key can use this model."
+            ? "Your key works, and the provider has this model. Hub didn't ask for a suggestion."
             : cmd.action === "removeKey"
               ? "The key is removed."
               : cmd.action === "storeKey"
@@ -56,10 +56,9 @@ export function Providers() {
       disabled={busy}
       data-unsaved={dirty || undefined}
     >
-      <h3>AI providers</h3>
       <p>
-        An AI model can help you sort projects, fill in their details, choose covers and find titles
-        for issues. Hub shows you what it sends and asks first. Only for a title, pressing{" "}
+        An AI model can help you categorize projects, fill in their details, choose covers and find
+        titles for issues. Hub shows you what it sends and asks first. Only for a title, pressing{" "}
         <b>Suggest a title</b> is enough. You don't need this for your agents.
       </p>
       <form
@@ -113,14 +112,14 @@ export function Providers() {
         </div>
         <div className="rates">
           <label>
-            Provider to start with
+            Default provider
             <select name="preferred" defaultValue={s.preferred}>
               <option>OpenAI</option>
               <option value="Claude">Anthropic Claude</option>
             </select>
           </label>
           <label>
-            Requests a day
+            Daily request limit
             <input
               name="attempts"
               type="number"
@@ -131,7 +130,7 @@ export function Providers() {
             />
           </label>
           <label>
-            US cents a day
+            Daily budget (US cents)
             <input
               name="cents"
               type="number"
@@ -145,8 +144,8 @@ export function Providers() {
         <div className="reply">
           <b>Today, since midnight UTC</b>
           <p>
-            {usage.count} {usage.count === 1 ? "request" : "requests"}, with {usage.input} tokens
-            sent and {usage.output} received
+            {usage.count} {usage.count === 1 ? "request" : "requests"}, with {usage.input} input
+            tokens and {usage.output} output tokens
           </p>
           <small>
             That's about {dollars(usage.micros)} US dollars
@@ -172,7 +171,7 @@ export function Providers() {
               </label>
               {(["input", "output"] as const).map((k) => (
                 <label key={k}>
-                  {k === "input" ? "Price for tokens sent" : "Price for tokens received"}
+                  {k === "input" ? "Input token price" : "Output token price"}
                   <input
                     type="number"
                     min={0.001}
@@ -191,9 +190,7 @@ export function Providers() {
                 disabled={!secure || dirty}
                 onClick={() => run({ action: "storeKey", provider })}
               >
-                {stored[provider]
-                  ? "Replace the key with the one I copied"
-                  : "Save the key I copied"}
+                {stored[provider] ? "Replace key" : "Paste key"}
               </button>
               {stored[provider] && (
                 <button
@@ -216,11 +213,11 @@ export function Providers() {
         ))}
         <small>
           {secure
-            ? "Hub keeps your keys encrypted for your user account."
+            ? "Copy a key before you press Paste key or Replace key, because Hub takes it from the clipboard. Hub keeps your keys encrypted for your user account."
             : "This computer can't keep a key safe, so Hub won't save one."}{" "}
           Without a saved key, you copy the key for each request, and Hub can't suggest titles. Turn
-          off the clipboard's history and sync before you copy one. Testing the connection sends
-          nothing about your projects.
+          off the clipboard's history and sync before you copy one. Testing the connection checks
+          only the key and the model's name, and sends nothing about your projects.
         </small>
         <footer>
           <small role="status">

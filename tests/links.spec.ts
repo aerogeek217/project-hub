@@ -2,7 +2,16 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { openHub } from "./fixtures/hub-page";
-import { goTo, issue, newTask, ready, settingsButton, view } from "./fixtures/nav";
+import {
+  edit,
+  goTo,
+  issue,
+  newTask,
+  openSettings,
+  ready,
+  settingsButton,
+  view,
+} from "./fixtures/nav";
 
 /* Links from a chat (B128, W24): what the page does with a key, the switch, and what Chromium sends. */
 
@@ -65,7 +74,7 @@ test("a key that nothing has changes nothing, and Hub says so (W24)", async ({ p
   await ready(page);
   await goTo(page, "Issues");
   await link(page, "RA-99");
-  await expect(said(page)).toHaveText("There is no RA-99 in this Hub.");
+  await expect(said(page)).toHaveText("Hub couldn't find RA-99.");
   await expect(page.getByRole("heading", { name: "Issues", level: 1 })).toBeFocused();
   await line(page).getByRole("button", { name: "Close this message" }).click();
   await expect(line(page)).toHaveCount(0);
@@ -77,7 +86,7 @@ test("a key that nothing has changes nothing, and Hub says so (W24)", async ({ p
   await expect(page.getByRole("heading", { name: "Issues", level: 1 })).toBeVisible();
   // The next link takes the place of what was said.
   await link(page, "XX-1");
-  await expect(said(page)).toHaveText("There is no XX-1 in this Hub.");
+  await expect(said(page)).toHaveText("Hub couldn't find XX-1.");
   await link(page, "RA-1");
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
@@ -88,14 +97,14 @@ test("a link waits for a dialog, says so there, and opens when it closes (W24)",
 }) => {
   await openHub(page, { before: issues });
   await ready(page);
-  await settingsButton(page).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
+  const settings = await openSettings(page, "Statuses and labels");
+  await settings.getByRole("button", { name: "Add status" }).click();
   await settings.getByLabel("New name").fill("Someday");
   await link(page, "RA-1");
   await link(page, "RA-2");
   // In the dialog, since nothing outside it can be read or pressed while it is open.
   await expect(settings.getByRole("status").filter({ hasText: "RA-2" })).toHaveText(
-    "RA-2 opens when you close this.",
+    "RA-2 will open when you close this.",
   );
   await page.waitForTimeout(700);
   await expect(settings.getByLabel("New name")).toHaveValue("Someday");
@@ -129,10 +138,10 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(line(page)).toHaveCount(0);
 
   // In the panel it would take the place of what is typed there.
-  await issue(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await edit(page);
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Draw the front panel");
-  const waits = "RA-1 opens when you've saved or closed what you're writing.";
+  const waits = "RA-1 will open once you've saved or closed what you're writing.";
   await link(page, "RA-1");
   await expect(said(page)).toHaveText(waits);
   await page.waitForTimeout(700);
@@ -141,7 +150,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   // Saved, and the page still has what was typed there.
-  await issue(page).getByRole("button", { name: "Back to the issue before" }).click();
+  await issue(page).getByRole("button", { name: "Back to the previous issue" }).click();
   await expect(item(page, "Draw the front panel")).toBeVisible();
   await expect(subject).toHaveValue("Which capacitor?");
 
@@ -179,13 +188,10 @@ test("Settings has one switch for links, and says when another program has the a
   });
   await page.reload();
   await ready(page);
-  await settingsButton(page).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  const panel = settings.getByRole("region", { name: "Links from chats" });
-  const open = () => settings.getByRole("button", { name: "Links from chats" }).click();
+  const settings = await openSettings(page, "Agents");
+  const panel = settings.getByRole("group", { name: "Open issues from links in a chat" });
   const box = panel.getByRole("checkbox", { name: "Open issues from links in a chat" });
-  const taken = "Another program uses the address for links, so links from chats don't open here.";
-  await open();
+  const taken = "Another program uses the address for links, so they don't open here.";
   await expect(box).toBeChecked();
   await expect(panel).toContainText("It works while Hub is open.");
   await expect(panel.getByRole("status")).toBeEmpty();
@@ -199,7 +205,7 @@ test("Settings has one switch for links, and says when another program has the a
     Object.assign((window as never as { links: object }).links, { fails: true }),
   );
   await box.click();
-  await expect(panel.getByRole("alert")).toHaveText("That didn't work. Try again.");
+  await expect(settings.getByRole("alert")).toHaveText("That didn't work. Try again.");
   await expect(box).toBeChecked();
   await page.evaluate(() =>
     Object.assign((window as never as { links: object }).links, {
@@ -207,15 +213,15 @@ test("Settings has one switch for links, and says when another program has the a
       state: "elsewhere",
     }),
   );
-  await settings.getByRole("button", { name: "Backup" }).click();
-  await open();
+  await page.keyboard.press("Escape");
+  await openSettings(page, "Agents");
   await expect(box).toBeDisabled();
   await expect(panel.getByRole("status")).toHaveText(
     "Links open in the Hub you use every day, and this is another copy.",
   );
 });
 
-test("the browser demo has no links from chats (W24)", async ({ page }) => {
+test("the browser demo has no chat links (W24)", async ({ page }) => {
   await page.goto("/");
   await ready(page);
   await link(page, "PS-1");
@@ -224,11 +230,10 @@ test("the browser demo has no links from chats (W24)", async ({ page }) => {
   await expect(line(page)).toHaveCount(0);
   await ready(page);
   await settingsButton(page).click();
+  // Without a desktop there is nothing to set for agents at all.
   await expect(
-    page
-      .getByRole("dialog", { name: "Settings" })
-      .getByRole("button", { name: "Links from chats" }),
-  ).toHaveCount(0);
+    page.getByRole("navigation", { name: "Sections of Settings" }).getByRole("button"),
+  ).toHaveText(["Approvals", "Statuses and labels"]);
 });
 
 test("a real browser opens a link that comes from outside, and none from a web page (W24)", async ({

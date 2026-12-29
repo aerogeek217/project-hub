@@ -180,7 +180,8 @@ const baseState = {
   port: 4777,
   platform: "linux",
   links: {},
-  local: { enabled: false, decided: true, folders: { claude: "", codex: "" } },
+  apps: [],
+  asked: true,
 };
 
 async function catalog() {
@@ -261,6 +262,13 @@ test("sessions link by key, then ID prefix, then folder, then manual link", asyn
       session({ id: "manual" }),
       session({ id: "stale-manual" }),
     ];
+    // Another project can have it by now, as after a rename on another computer (B106).
+    const inUse = { ...(db.get(synth.id) as Project), key: "FDL" };
+    for (const both of [
+      [inUse, renamed],
+      [renamed, inUse],
+    ])
+      expect(linkSessions(sessions, both, {}, "linux").get("alias")?.projectId).toBe(synth.id);
     const links = linkSessions(
       sessions,
       projects,
@@ -328,12 +336,12 @@ test("Needs you only when reported; other sources show quiet time, never a guess
     lastWriteAt: now - 720_000,
   });
   expect(presence(codex, quiet, now)).toEqual({
-    text: "Working, quiet for 12 min",
+    text: "Working, no activity for 12 min",
     needsYou: false,
   });
   expect(
     presence(session({ status: "idle", statusSince: now - 3 * 86_400_000 }), undefined, now).text,
-  ).toBe("Idle, quiet for 3 d");
+  ).toBe("Idle, no activity for 3 d");
   expect(presence(session({ status: "finished" }), quiet, now).text).toBe("Finished 1 min ago");
   expect(presence(session({ status: "unknown" }), waits, now).text).toBe("Status unknown");
   expect(presence(session({ statusSince: now - 5_000 }), waits, now).text).toBe(
@@ -361,7 +369,7 @@ test("Needs you only when reported; other sources show quiet time, never a guess
     };
     const links = linkSessions(state.sessions, [p], {}, "linux");
     let holds = holdsFor(p.id, state, links, now);
-    const quiet = { text: "Working, quiet for 15 min", wait: false };
+    const quiet = { text: "Working, no activity for 15 min", wait: false };
     expect([...inWork(p, now, holds)]).toEqual([[filter, quiet]]);
     state.sessions.push(
       session({
@@ -408,7 +416,10 @@ test("the Sessions page orders waits, labels quiet sources and groups the rest (
   expect(board.needsYou.map((r) => r.session.id)).toEqual(["w2", "w1"]);
   // Quiet only for working sessions of sources that cannot report waits, ten minutes or more.
   expect(board.quiet.map((r) => r.session.id)).toEqual(["q2", "q3"]);
-  expect(board.quiet[0]?.presence).toEqual({ text: "Working, quiet for 30 min", needsYou: false });
+  expect(board.quiet[0]?.presence).toEqual({
+    text: "Working, no activity for 30 min",
+    needsYou: false,
+  });
   expect(rows.find((r) => r.session.id === "w1")?.quietMs).toBeNull();
   expect(rows.find((r) => r.session.id === "i1")?.quietMs).toBeNull();
 
@@ -534,6 +545,13 @@ test("the desktop source is opt-in, keeps the snapshot in memory and prunes manu
         valid: (l) => l.projectId === projectId && !l.itemId,
         now: () => now,
         get: (port, path) => getJson(port, path, { timeoutMs: 300 }),
+        // An app that Hub could read itself and that is off. Agent Lookout answers for it (PH-97).
+        local: {
+          apps: [{ id: "claude-code", folder: "/h/.claude" }],
+          read: async () => {
+            throw Error("It is off");
+          },
+        },
       });
     const source = make();
     expect(source.state()).toMatchObject({

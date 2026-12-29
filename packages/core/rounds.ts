@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
-import type { Item } from "../contracts/work";
-import { holderSession } from "./index";
+import type { Item, WorkEvent } from "../contracts/work";
+import { holderSession, withKey } from "./index";
 import { agentMade, agentTasks, perProject, setAside, takenIn, taskAmong } from "./tiers";
 
 /**
@@ -30,8 +30,14 @@ export type Round = {
   last?: Party;
   /** The agents that claimed it, reported on it or handed it over since that review. */
   since: Party[];
+  /** Whoever wrote something of the work with one of these, a review not among them. */
+  told: Party[];
+  /** Whether an edit put it in Review and it is there still, so that nobody said what was done. */
+  byHand: boolean;
 };
 type Kept = {
+  /** The entry that made it. */
+  made: number;
   now: Round;
   /** The round that ended with it Done, for work that is. */
   done?: Round;
@@ -40,17 +46,41 @@ type Kept = {
   /** When it last left Review to be worked on again. */
   back?: string;
 };
-/** A step of an agent's own that somebody finished, and when. */
+/** A step of an agent's own that someone finished, and when. */
 export type Finish = { step: string; by: Party; revision: number };
 
-const begin = (from: number): Round => ({ from, sent: [], since: [] });
-const works = new Set(["claim", "progress", "handoff"]);
+const begin = (from: number): Round => ({ from, sent: [], since: [], told: [], byHand: false });
+const reports = new Set(["progress", "handoff"]);
+/**
+ * Whether an agent says with this entry what it did, short of sending the work to review. Letting go
+ * of it with a note says so as much as a note before.
+ */
+export const saysWork = (w: WorkEvent) => reports.has(w.type) || (w.type === "release" && !!w.note);
+/**
+ * The same, and what somebody writes as they claim it or says that it waits for as they let go. That
+ * can say as much, and with a key for the cloud all of it counts (B105).
+ */
+const tells = (w: WorkEvent) =>
+  saysWork(w) ||
+  (w.type === "claim" && !!w.note) ||
+  (w.type === "release" && w.item.wait?.kind === "wake");
+/**
+ * The key an entry came with, by the claim that it gives up (B105). An entry itself doesn't say
+ * which grant or key wrote it, and one that lets go of the work has no claim any longer.
+ */
+export const keyOver = (was: Item | undefined) => {
+  const client = was?.lease?.client ?? "";
+  return withKey(client) ? grantOf(client) : undefined;
+};
+/** Whether what someone did came with a key for the cloud, as far as an entry shows it (B105). */
+export const keyed = ({ grant = "" }: Party) => withKey(grant);
 
 const delivered = perProject((p) => {
   const made = agentMade(p);
   const items = new Map<string, Item>();
   const kept = new Map<string, Kept>();
-  const steps = new Map<string, Finish[]>();
+  // For each piece of work, the steps that agents finished, and every subtask they had a part in.
+  const [steps, parts] = [new Map<string, Set<Finish>>(), new Map<string, Set<Finish>>()];
   const isStep = (item: Item) => taskAmong(item, items, made);
   /** The owner's work a step is for, as things stand at that point in the history. */
   const workOf = (step: Item) => {
@@ -64,17 +94,30 @@ const delivered = perProject((p) => {
     }
     return at.id;
   };
-  const finished = new Map<string, Finish[]>();
-  const add = (work: string, all: Finish[]) => {
-    const known = steps.get(work) ?? [];
-    steps.set(work, [...known, ...all.filter((one) => !known.includes(one))]);
+  /** The work a subtask is in, whoever made it, up to the first that is no subtask itself. */
+  const within = (piece: Item) => {
+    const above = new Set<string>();
+    let at = piece;
+    while (at.kind === "Subtask" && at.parent && !above.has(at.parent)) {
+      above.add(at.parent);
+      const next = items.get(at.parent);
+      if (!next) break;
+      at = next;
+    }
+    return above;
+  };
+  const [finished, shared] = [new Map<string, Set<Finish>>(), new Map<string, Set<Finish>>()];
+  const add = (to: Map<string, Set<Finish>>, id: string, all: Iterable<Finish>) => {
+    const known = to.get(id) ?? new Set();
+    for (const one of all) known.add(one);
+    to.set(id, known);
   };
   for (const { work: w, actor, agent, session, revision, at } of p.history) {
     if (!w || !("item" in w)) continue;
     const { item, type } = w;
     const was = items.get(item.id);
     items.set(item.id, item);
-    const one = kept.get(item.id) ?? { now: begin(revision) };
+    const one = kept.get(item.id) ?? { made: revision, now: begin(revision) };
     kept.set(item.id, one);
     const { now } = one;
     const holder = item.lease?.client;
@@ -82,7 +125,7 @@ const delivered = perProject((p) => {
       agent,
       // From before B55 only the lease says which session it was.
       session: session ?? (holder ? holderSession(holder) : undefined),
-      grant: w.raise?.grant ?? (holder ? grantOf(holder) : undefined),
+      grant: w.raise?.grant ?? (holder ? grantOf(holder) : keyOver(was)),
     };
     const came = (stage: Item["stage"]) => !!was && was.stage !== stage && item.stage === stage;
     /** Whoever sent it with this entry, or finished it. */
@@ -91,17 +134,26 @@ const delivered = perProject((p) => {
       now.last = agent ? by : {};
       now.since = [];
       if (agent) sent = [by];
-    } else if (agent && works.has(type)) now.since.push(by);
+    } else if (agent && (type === "claim" || tells(w))) {
+      if (type === "claim" || saysWork(w)) now.since.push(by);
+      if (tells(w)) now.told.push(by);
+    }
     // An edit doesn't say which grant made it.
     else if (agent && came("Review")) sent = [{ agent, session }];
     // A step can be marked Done by hand. Whoever worked on it did it, or else whoever marked it.
     else if (agent && came("Done") && isStep(item) && !now.sent.length)
       sent = now.since.length ? now.since : [{ agent, session }];
+    now.byHand = item.stage === "Review" && type !== "review" && (now.byHand || came("Review"));
     now.sent.push(...sent);
     if (sent.length && isStep(item)) {
       const all = sent.map((one) => ({ step: item.id, by: one, revision }));
-      finished.set(item.id, [...(finished.get(item.id) ?? []), ...all]);
-      add(workOf(item), all);
+      add(finished, item.id, all);
+      add(steps, workOf(item), all);
+    }
+    if (agent && item.kind === "Subtask" && (sent.length || tells(w))) {
+      const all = [...sent, by].map((one) => ({ step: item.id, by: one, revision }));
+      add(shared, item.id, all);
+      for (const id of within(item)) add(parts, id, all);
     }
     if (came("Done")) one.done = now;
     if (came("Done") || (setAside(item) && was && !setAside(was))) one.settled = at;
@@ -109,10 +161,14 @@ const delivered = perProject((p) => {
     const undone = actor !== "Agent" && item.stage === "To do" && was && was.stage !== "To do";
     if (item.stage === "Done" || undone) one.now = begin(revision);
   }
-  // A step that was moved since counts where it was finished, and where it is now.
+  // One that was moved since counts where it was at that time, and where it is now.
   for (const [id, all] of finished) {
     const step = items.get(id);
-    if (step && isStep(step)) add(workOf(step), all);
+    if (step && isStep(step)) add(steps, workOf(step), all);
+  }
+  for (const [id, all] of shared) {
+    const piece = items.get(id);
+    if (piece) for (const above of within(piece)) add(parts, above, all);
   }
   const under = new Map<string, Item[]>();
   for (const item of items.values())
@@ -122,7 +178,7 @@ const delivered = perProject((p) => {
       if (all) all.push(item);
       else under.set(above, [item]);
     }
-  return { kept, steps, under };
+  return { kept, steps, parts, under };
 });
 
 /** The round some work is in now. */
@@ -131,7 +187,19 @@ export const roundOf = (p: Project, id: string): Round =>
 /** The steps for some work that agents finished in the round it is in now. */
 export function stepsDone(p: Project, id: string) {
   const { from } = roundOf(p, id);
-  return (delivered(p).steps.get(id) ?? []).filter(({ revision }) => revision > from);
+  return [...(delivered(p).steps.get(id) ?? [])].filter(({ revision }) => revision > from);
+}
+/**
+ * Every subtask of it that agents finished or reported something of in that round, the owner's among
+ * them. Work that was never done yet has all of what was moved to it since, also from before it was
+ * made. Only a key for the cloud goes by that (B105).
+ */
+export function partsOf(p: Project, id: string) {
+  const { from } = roundOf(p, id);
+  const all = [...(delivered(p).parts.get(id) ?? [])];
+  return from === delivered(p).kept.get(id)?.made
+    ? all
+    : all.filter(({ revision }) => revision > from);
 }
 
 /** What is in an epic or a milestone: what is still open, and what is Done. */

@@ -49,7 +49,7 @@ const inspect = async (task: {
   linked?: Set<string>;
   ignored?: Set<string>;
   depth?: number;
-}) => scan(task.root ?? "", [], task.linked, task.ignored, task.depth);
+}) => scan(task.root ?? "", task.linked, task.depth);
 async function bench() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "hub-projects-")));
   const store = await openCatalog(":memory:");
@@ -318,9 +318,9 @@ test("the search finds a removed project's folder, and asks before it makes a se
       found.report.items.find((item) => item.title === title)?.location.id;
     const rows = [{ id: id("Radio") }, { id: id("Synth") }];
     const added = await search({ action: "batch", rows }, prompts);
-    expect(asked[0]?.match(/You removed “Synth” from Hub, and it has this folder\./g)).toHaveLength(
-      1,
-    );
+    expect(
+      asked[0]?.match(/You removed “Synth” from Hub, but it's still linked to this folder\./g),
+    ).toHaveLength(1);
     expect(added).toMatchObject({
       kind: "batch",
       projects: [{ title: "Radio" }, { title: "Synth" }],
@@ -336,58 +336,30 @@ test("the search finds a removed project's folder, and asks before it makes a se
         { ...had, title: "B" },
       ]),
     ).toBe(
-      "You removed “A” and “B” from Hub, and they have this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
+      "You removed “A” and “B” from Hub, but they're still linked to this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
     );
   } finally {
     b.end();
   }
 });
 
-test("a watched folder leaves out the folder of a project the owner removed (B145)", async () => {
+test("a search still finds the folder of a project the owner removed (B145)", async () => {
   const b = await bench();
-  const profile = join(b.dir, "profile");
-  mkdirSync(profile);
   try {
     const root = join(b.dir, "Projects");
     const path = b.folder("Projects/Synth", "main.ino", "board/package.json");
     const p = await b.made((await b.chosen(path)).id, "Synth");
-    const search = discoverySession(b.store, inspect as never, fetch, { profile } as never);
-    const prompts = { authorize() {}, choose: async () => root, confirm: async () => true };
-    const count = async () => {
-      const polled = await search({ action: "poll" }, prompts);
-      const { roots } = (await search({ action: "watches" }, prompts)) as {
-        roots: { last?: { count: number } }[];
-      };
-      const seen = await search({ action: "watched" }, prompts);
-      if (polled.kind !== "watch" || seen.kind !== "scan") throw Error(JSON.stringify(seen));
-      // What Hub counts is what it then shows, so nobody learns anything from a difference.
-      expect(roots[0]?.last?.count).toBe(polled.count);
-      expect(seen.report.items).toHaveLength(polled.count);
-      return { count: polled.count, rows: seen.report.directories ?? [] };
-    };
-    await search({ action: "watch" }, prompts);
-    expect((await count()).count).toBe(0);
-    await b.ask({ type: "remove", projectId: p.id });
-    const { count: after, rows } = await count();
-    expect(after).toBe(0);
-    // It stands among what is left out, as if the owner had said so, and nothing in it is new either.
-    const row = rows.find(({ title }) => title === "Synth");
-    expect(row).toMatchObject({ state: "Ignored", linked: false, remembered: true, pruned: true });
-    expect(JSON.stringify(rows)).not.toMatch(/removed/i);
-    // They can still make a project of it there, as with any that is left out.
-    const ids = [row?.location.id ?? ""];
-    await search({ action: "arrange", operation: "Restore", ids }, prompts);
-    const back = await search({ action: "arrange", operation: "Project", ids }, prompts);
-    if (back.kind !== "scan") throw Error(JSON.stringify(back));
-    expect(back.report.items.map(({ title }) => title)).toEqual(["Synth"]);
     b.folder("Projects/Radio", "package.json");
-    expect((await count()).count).toBe(1);
-    // The search of any other folder goes on showing it.
-    const all = await search({ action: "scan" }, prompts);
-    if (all.kind !== "scan") throw Error(JSON.stringify(all));
-    expect(all.report.items.map(({ title }) => title).sort()).toEqual(["Radio", "Synth"]);
-    await b.ask({ type: "putBack", projectId: p.id });
-    expect((await count()).count).toBe(1);
+    const search = discoverySession(b.store, inspect as never);
+    const prompts = { authorize() {}, choose: async () => root, confirm: async () => true };
+    const titles = async () => {
+      const all = await search({ action: "scan" }, prompts);
+      if (all.kind !== "scan") throw Error(JSON.stringify(all));
+      return all.report.items.map(({ title }) => title).sort();
+    };
+    expect(await titles()).toEqual(["Radio"]);
+    await b.ask({ type: "remove", projectId: p.id });
+    expect(await titles()).toEqual(["Radio", "Synth"]);
   } finally {
     b.end();
   }
@@ -444,7 +416,7 @@ test("Hub forgets the folder once the project is made or the form is left (B145,
     const requestId = uuid();
     const made = await b.start(next.id, "Synth", requestId);
     if (made.type !== "started" || !made.result.ok) throw Error(JSON.stringify(made));
-    // An agent reads this ID of a project that is in Hub, and it stands for nothing any more.
+    // An agent reads this ID of a project that is in Hub, and it stands for nothing now.
     const known = made.result.project.locations[0]?.id ?? "";
     expect([known, next.id].map((one) => b.desk.folder(one))).toEqual([undefined, undefined]);
     b.store.remove(made.result.project.id);
@@ -523,7 +495,7 @@ test("Settings hears what a removed project still uses, and why that can't go (B
     const without = { ...was, categories: was.categories.filter(({ id }) => id !== "Lighting") };
     expect(() => b.store.configure(without, undefined)).toThrow("Protected definition");
     expect(stillUsed(was, without, await uses())).toBe(
-      "You removed “Lamp” from Hub, and it still uses “Lighting”. Put it back first, or keep “Lighting”.",
+      "You removed “Lamp” from Hub, but it still uses “Lighting”. Restore it first, or keep “Lighting”.",
     );
     // What nothing uses can go, and nothing is said of it.
     const spare = { ...was, categories: was.categories.filter(({ id }) => id !== "Electronics") };
@@ -545,7 +517,7 @@ test("Settings hears what a removed project still uses, and why that can't go (B
     await b.ask({ type: "remove", projectId: lamp.id });
     expect(() => b.store.configure(urgent(), undefined)).toThrow();
     expect(stillUsed(was, urgent(), await uses())).toBe(
-      "An agent was working on an issue with the priority “High” when you removed “Lamp”. Hub waits up to half an hour for that agent, so replace the priority after that.",
+      "An agent was working on an issue with the priority “High” when you removed “Lamp”. Hub gives that agent up to half an hour, so wait until then to replace the priority.",
     );
     // Both at once: one after the other is said.
     expect(stillUsed(was, { ...urgent(), categories: without.categories }, await uses())).toContain(
@@ -584,8 +556,8 @@ test("the question before a removal says what goes, what stays and whom it stops
   expect(words.ask).toBe("Remove “Synth” from Hub?");
   expect(words.what).toContain("Its folder and files stay where they are.");
   expect(words.agents.map(({ text }) => text)).toEqual([
-    "Builder and Tester are working on SYN-1 and SYN-2, and can't tell Hub about that any more.",
-    "Builder has access to this project alone, and that ends.",
+    "Builder and Tester are working on SYN-1 and SYN-2, and won't be able to report back to Hub.",
+    "Builder has access to this project only, and that access ends.",
   ]);
   const none = removalWords({ ...p, locations: [] }, leavesBehind(p, [], undefined));
   expect(none.what).toContain("Nothing on your disk changes.");
@@ -608,7 +580,9 @@ test("the question before a removal says what goes, what stays and whom it stops
     [[], [here], [away]].map((holders) => folderIs({ holders })),
   );
   expect(heldWords({ holders: [here, { ...here, title: "C" }] })).toBe(
-    "“A” and “C” have this folder in Hub already, so a new project can't start from it.",
+    "“A” and “C” already have this folder, so you can't start a new project from it.",
   );
-  expect(heldWords({ holders: [away] })).toBe("You removed “B” from Hub, and it has this folder.");
+  expect(heldWords({ holders: [away] })).toBe(
+    "You removed “B” from Hub, but it's still linked to this folder.",
+  );
 });

@@ -21,7 +21,7 @@ import { workspace } from "../../packages/core/work";
 import { commitsReady, readCommits } from "./catalog";
 import { Fold, useFold } from "./Fold";
 import { OwnerOpened } from "./Pulls";
-import { useNames } from "./Settings";
+import { useStatusOf } from "./Settings";
 import { agoFrom, dayOf, lasted } from "./time";
 
 /** Reading waits this long after opening, so moving through a list reads nothing. */
@@ -107,7 +107,7 @@ const Refresh = ({ busy, again }: { busy: boolean; again: () => void }) => (
     {busy ? "Reading…" : "Refresh"}
   </button>
 );
-const failedWords = "Hub couldn't look just now.";
+const failedWords = "Hub couldn't look in Git just now.";
 
 /**
  * On an issue in Review or Done that names a commit: whether that is in the main branch, on a
@@ -168,9 +168,9 @@ function Line({
         {row ? (
           <Words>{commitWords(row, tell)}</Words>
         ) : (
-          !lost && "Hub looks for this commit in the project's Git folder."
+          !lost && "Hub is looking for this commit in the project's Git folder."
         )}
-        {old && ` Hub looked ${agoFrom(result?.at ?? now, now)}.`}
+        {old && ` Last checked ${agoFrom(result?.at ?? now, now)}.`}
         <span role="status">{lost ? ` ${failedWords}` : ""}</span>{" "}
         <Refresh busy={busy} again={again} />
       </p>
@@ -240,8 +240,8 @@ function List({ about, project, result, found, now, openItem }: ListProps & { ab
       {result && !result.why && !missing.length && (
         <p>
           {result.alone || unsure.length
-            ? "Hub knows of nothing else missing."
-            : "Hub knows of nothing missing in these."}
+            ? "Nothing else seems to be missing."
+            : "Nothing seems to be missing from these."}
         </p>
       )}
       {missing.length > 0 && (
@@ -253,7 +253,7 @@ function List({ about, project, result, found, now, openItem }: ListProps & { ab
 }
 type RowsProps = { project: Project; openItem: (item: string) => void; rows: CommitRow[] };
 const otherRemote =
-  "These are in the main branch of one remote, but Hub can't tell about another one.";
+  "These are in one remote's main branch, but Hub can't tell whether they're in another's.";
 /** What Hub can't tell, folded away, with each reason once above the issues it is about. */
 function Unsures({
   rows,
@@ -299,7 +299,7 @@ function Rows({
   openItem,
 }: RowsProps & { title: ReactNode; words: (row: CommitRow) => string; quiet?: boolean }) {
   const id = useId();
-  const names = useNames();
+  const statusOf = useStatusOf();
   const [shown, show] = useState(shownAtOnce);
   const { items } = workspace(project);
   const keys = itemKeys(project);
@@ -321,7 +321,7 @@ function Rows({
                   <span className="key">{keys.get(item.id)}</span> <bdi>{item.title}</bdi>
                 </button>
                 <small>
-                  {names[item.stage]}. <Words>{words(row)}</Words>
+                  {statusOf(item)}. <Words>{words(row)}</Words>
                 </small>
               </li>
             )

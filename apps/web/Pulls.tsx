@@ -45,7 +45,7 @@ const settleMs = 400;
 const namesShown = 2;
 
 const nextWords: Record<PullsNext, string> = {
-  allow: "Show pull requests from GitHub",
+  allow: "Show pull requests",
   link: "Link GitHub in Details",
   key: "Fix the key in Details",
   renew: "Renew the key in Details",

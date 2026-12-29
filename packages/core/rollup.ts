@@ -21,6 +21,8 @@ export type Closed = {
   actor: "Owner" | "Migration" | "Agent";
   agent?: string;
   session?: string;
+  /** The key of an agent in the cloud (B106). */
+  key?: string;
   /** Closed by that agent before the owner checked it, and not checked since (B60). */
   unchecked?: true;
   /** The helper that did the work, on the word of the agent that closed it (B63). */
@@ -79,8 +81,9 @@ export function isTop(item: Item, items: ReadonlyMap<string, Item>, agent = none
 export const facts = perProject((p): Facts => {
   const { items } = workspace(p);
   const agent = agentTasks(p);
-  const byAgent = new Map<string, Heard>();
-  const byAnyone = new Map<string, Heard>();
+  type Entry = (typeof p.history)[number];
+  const byAgent = new Map<string, Entry>();
+  const byAnyone = new Map<string, Entry>();
   const closed = new Map<string, Closed>();
   const sent = new Set<string>();
   const created: Facts["created"] = new Map();
@@ -89,13 +92,8 @@ export const facts = perProject((p): Facts => {
     const w = entry.work;
     if (!w || !("item" in w)) continue;
     const id = w.item.id;
-    const heard: Heard = {
-      at: entry.at,
-      ...(entry.agent ? { agent: entry.agent } : {}),
-      ...(entry.session ? { session: entry.session } : {}),
-    };
-    byAnyone.set(id, heard);
-    if (entry.actor === "Agent") byAgent.set(id, heard);
+    byAnyone.set(id, entry);
+    if (entry.actor === "Agent") byAgent.set(id, entry);
     if (w.type === "create" && !created.has(id))
       created.set(id, {
         at: entry.at,
@@ -109,6 +107,7 @@ export const facts = perProject((p): Facts => {
         actor: entry.actor,
         ...(entry.agent ? { agent: entry.agent } : {}),
         ...(entry.session ? { session: entry.session } : {}),
+        ...(entry.key ? { key: entry.key } : {}),
         ...(w.unchecked ? { unchecked: true as const } : {}),
         ...(w.doneBy ? { doneBy: w.doneBy } : {}),
         ...(w.raise?.spot ? { spot: w.raise.id } : {}),
@@ -130,8 +129,17 @@ export const facts = perProject((p): Facts => {
   const held: Item[] = [];
   for (const item of items.values()) {
     const said = byAgent.get(item.id) ?? byAnyone.get(item.id);
-    if (said) heard.set(item.id, said);
-    if (item.parent) children.set(item.parent, [...(children.get(item.parent) ?? []), item]);
+    if (said)
+      heard.set(item.id, {
+        at: said.at,
+        ...(said.agent ? { agent: said.agent } : {}),
+        ...(said.session ? { session: said.session } : {}),
+      });
+    if (item.parent) {
+      const under = children.get(item.parent);
+      if (under) under.push(item);
+      else children.set(item.parent, [item]);
+    }
     if (!counted(item)) continue;
     const open = item.stage !== "Done";
     if (
@@ -199,10 +207,10 @@ export type Rollup = { done: number; inWork: number; blocked: number; toDo: numb
 export function rollupOf(p: Project, item: Item): Rollup {
   return rollUp(tasksOf(p, item), facts(p).items);
 }
-/** A roll-up in words, "2 of 5 agent tasks done, 1 blocked"; null with no agent tasks (B59). */
+/** A roll-up in words, "Agent subtasks: 2 of 5 done, 1 blocked"; null with no agent tasks (B59). */
 export function rollupWords(r: Rollup) {
   if (!r.total) return null;
-  return `Agents' own issues: ${r.done} of ${r.total} done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
+  return `Agent subtasks: ${r.done} of ${r.total} done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
 }
 /** Count tasks as a roll-up; `items` is every item, so a hidden prerequisite still blocks. */
 export function rollUp(tasks: Item[], items: ReadonlyMap<string, Item>): Rollup {

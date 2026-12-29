@@ -4,6 +4,7 @@ import type { Action, PlanningEntry, Turn } from "../../packages/contracts/plann
 import { messageMost, sourceMost, topics } from "../../packages/contracts/planning";
 import { addWords, wontDo } from "../../packages/core/answerNames";
 import type { Becomes } from "../../packages/core/becomes";
+import { leavesWords } from "../../packages/core/cloudSays";
 import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import {
@@ -34,6 +35,7 @@ import { LongLine, LongText } from "./LongText";
 import { Promotion } from "./Promotion";
 import { firstClick } from "./press";
 import { Named, Parts } from "./Said";
+import { useSyncOf } from "./syncing";
 import { agoFrom } from "./time";
 import { askWords, WorkOnThis } from "./WorkOnThis";
 
@@ -139,7 +141,7 @@ export function LooseIdea(props: Props) {
       transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [length, talk]);
 
-  /** It is refused when somebody has written since, which the owner reads before they go on. */
+  /** It is refused when someone has written since, which the owner reads before they go on. */
   function refused(why: string, from: Element | null) {
     setError(why);
     setTalk(true);
@@ -267,7 +269,9 @@ export function LooseIdea(props: Props) {
               if (made) setDraft(undefined);
               if (made?.projectId)
                 await openMade(made.projectId).catch(() =>
-                  setError("Hub made the project, but can't open it. Load the page again."),
+                  setError(
+                    "Hub created the project but can't open it. Press Ctrl+R, or Cmd+R on a Mac, to reload Hub.",
+                  ),
                 );
             }}
           />
@@ -318,7 +322,7 @@ export function LooseIdea(props: Props) {
             )}
             {can.includes("back") && (
               <button type="button" onClick={() => void end({ type: "back", ideaId: id })}>
-                Put back
+                Restore
               </button>
             )}
           </div>
@@ -353,7 +357,7 @@ export function LooseIdea(props: Props) {
                   })
                 }
               >
-                Make it a project…
+                Convert to project…
               </button>
             </p>
           </>
@@ -478,6 +482,8 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
   const [chosen, choose] = useState(projects.length === 1 ? projects[0]?.id : undefined);
   const field = useRef<HTMLSelectElement>(null);
   const project = projects.find((p) => p.id === chosen);
+  const synced = useSyncOf(project?.id ?? "");
+  const goesUp = synced && synced.state.is !== "off";
   /** The project with this in it, so that the line above the buttons says what would be. */
   const there = useMemo(
     () => project && asPutIn(entries, id, project, new Date()),
@@ -509,8 +515,9 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
             </label>
           </div>
           <p className="hint" role="status" id={`${at}-says`}>
-            Agents that work in {project ? <bdi>{project.title}</bdi> : "that project"} can then
-            read all of this, every message included. It can't be taken out again.
+            Agents working in {project ? <bdi>{project.title}</bdi> : "that project"} will be able
+            to read all of this, including every message.{goesUp && ` ${leavesWords}`} You can't
+            take it back out.
           </p>
         </>
       )}
@@ -527,7 +534,7 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
           give={(to) =>
             to.to === "idea" ? keep() : to.to === "drop" ? drop() : put(project.id, to)
           }
-          more={[{ label: "Put it there as an idea", run: () => put(project.id) }]}
+          more={[{ label: "Add as idea", run: () => put(project.id) }]}
         />
       ) : (
         <div className="actions work-answers">

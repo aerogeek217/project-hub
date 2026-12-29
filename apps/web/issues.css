@@ -20,9 +20,11 @@ main:has(>.issues-page){max-width:none;padding:0}
 .more-menu:has([aria-expanded=true]){z-index:3}
 .more-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
 .more-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
+.more-menu[data-says]>button{display:inline-flex;align-items:center;gap:5px;width:auto}
 .more-menu .popup{top:100%;right:0;left:auto;min-width:160px}
 .more-menu .popup[data-up]{top:auto;bottom:100%}
 .more-menu .popup small{display:block;max-width:260px;padding:0 10px 8px;font-size:13px;line-height:1.4;color:#55625c}
+.more-menu .menu-heading{padding:6px 10px 4px;font-size:13px;color:#55625c}
 
 /* What narrows the list and the board down, in one line, and below it how much that is. What is
    chosen is never cut: what has no room goes to the next line. */
@@ -92,6 +94,8 @@ dialog.close-epic{width:min(500px,94%);padding:22px;font-size:15px;line-height:1
 .issue-no{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .issues-page small[data-tone=wait]{font-weight:600;color:#8a4b00}
 .issues-page small[data-tone=late]{color:#8a2f1d}
+.issues-page small[data-ready]{padding:2px 8px;border-radius:6px;background:#dcebfa;font-weight:650;color:#0e4a80}
+.issues-page small[data-ready][data-tone=wait]{background:#fdebc8;color:#7a4200}
 
 .issue-list{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;background:white;font-size:14px;color:#16211d}
 .issue-list :is(th,td){padding:0 12px;border-bottom:1px solid #eaeeeb;text-align:left;vertical-align:middle}

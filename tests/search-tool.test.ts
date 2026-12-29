@@ -5,12 +5,12 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { AgentRules } from "../apps/desktop/agentRules";
 import { Sessions } from "../apps/desktop/agents";
 import { rulesHere } from "../apps/desktop/rules";
-import { descriptions } from "../apps/service/descriptions";
 import { release, toolsLevel } from "../packages/contracts/clients";
 import { refusalWords } from "../packages/core/clients";
 import { coordinatingGuide } from "../packages/core/coordinating";
 import { agentGuide } from "../packages/core/guide";
 import { searchWords } from "../packages/core/searchReply";
+import { toolTexts as descriptions } from "../packages/core/toolTexts";
 import { callOwner } from "../packages/platform/channel";
 import { type Reply, type SearchedHub, searchedHub, uuid } from "./fixtures/searched";
 

@@ -4,8 +4,8 @@ import type { Action, Idea, PlanningEntry } from "../contracts/planning";
 import { type Item, reportImages, type WorkInput, workFields } from "../contracts/work";
 import { landed } from "./blockers";
 import { ideaAction } from "./focus";
-import { type Planned, unsureWords } from "./ideaPage";
-import { givenLimits, mb, reportLimits, reportRefused } from "./images";
+import type { Planned } from "./ideaPage";
+import { givenLimits, mb, reportLimits, reportRefused, unsureWords } from "./images";
 import { clip } from "./index";
 import { conversation, stillTo } from "./planning";
 import { listed, quoted } from "./requests";
@@ -83,9 +83,9 @@ export function reported(
       ? [rest, text.more.trim(), !free && asks(text) && `Opening question: ${asks(text)}`]
       : (
           [
-            ["What goes wrong", rest],
-            ["What should happen", text.should.trim()],
-            ["How to see it happen", text.steps.trim()],
+            ["What happened", rest],
+            ["Expected behavior", text.should.trim()],
+            ["Steps to reproduce", text.steps.trim()],
           ] as const
         ).map(([heading, said]) => said && `${heading}\n${said}`);
   return { title, description: parts.filter(Boolean).join("\n\n") };
@@ -105,7 +105,7 @@ export const tooLong = (kind: ReportKind, text: ReportText, free = false) =>
 /** What is said of a text that is too long by this many characters. It is never cut. */
 export const overWords = (by: number, to: "save" | "send" = "save") =>
   by > 0
-    ? `That's ${by.toLocaleString("en-US")} ${by === 1 ? "character" : "characters"} more than Hub can keep. Shorten it to ${to} it.`
+    ? `That's ${by.toLocaleString("en-US")} ${by === 1 ? "character" : "characters"} too long. Shorten it to ${to} it.`
     : undefined;
 /** An idea that belongs to no project yet, as its first message (B65). One line is both title and text. */
 export function freeIdea(text: ReportText): Idea {
@@ -160,14 +160,14 @@ export function alongWords(text: ReportText) {
   const category = text.category?.trim();
   const words = [
     asks(text) && "The opening question goes into its description.",
-    category && category !== plainCategory && `The category ${quoted(category)} isn't kept.`,
+    category && category !== plainCategory && `The category ${quoted(category)} won't be kept.`,
   ].filter(Boolean);
   return words.length ? words.join(" ") : undefined;
 }
 /** What the form says of the words it kept: for which project, when that isn't the one it was opened from. */
 export function keptWords(kept: Project | undefined, opened: Project | undefined) {
-  if (kept?.id === opened?.id) return "This is what you had here before. Cancel clears it.";
-  return `This is what you had before, for ${kept ? kept.title : "no project yet"}. Cancel clears it.`;
+  if (kept?.id === opened?.id) return "This is your earlier draft. Cancel clears it.";
+  return `This is your earlier draft, for ${kept ? kept.title : "an idea without a project"}. Cancel clears it.`;
 }
 
 /** A bug the owner reports, with pictures or without: it waits in triage, or is planned at once with `first`. */
@@ -186,7 +186,11 @@ export const bugAction = ({
   origin: "report" as const,
 });
 /** A bug as it would be in the project, to ask who decides on it. */
-const { resources: _, ...bare } = workFields.parse({ kind: "Issue", title: "A bug" });
+const {
+  resources: _,
+  computerOnly: _no,
+  ...bare
+} = workFields.parse({ kind: "Issue", title: "A bug" });
 const asked: Item = {
   ...bare,
   id: "00000000-0000-4000-8000-000000000000",
@@ -204,16 +208,18 @@ export function goesTo(
   first: boolean,
   { standard, there }: Places,
 ) {
-  if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
-  if (kind === "idea") return "It's kept under Ideas. No agent works on it until you plan it.";
-  if (first) return "It goes to the top of the backlog right away.";
+  if (!p)
+    return "You'll find it under Ideas. You can put it in a project later, or turn it into one.";
+  if (kind === "idea")
+    return "You'll find it under Ideas. Agents won't work on it until you plan it.";
+  if (first) return "This bug goes to the top of the backlog right away.";
   const { items } = workspace(p);
   const who = (one: There) => decides(p, asked, items, standard, one);
   // Until Hub has said who is there, only what holds either way is said.
-  if (there === undefined && who(someone) !== who([])) return "It goes to the Inbox.";
+  if (there === undefined && who(someone) !== who([])) return "This bug goes to the Inbox.";
   return who(there ?? []) === "coordinator"
-    ? "Your coordinator decides where it goes."
-    : "You decide where it goes.";
+    ? "Your coordinator decides what happens next."
+    : "You decide what happens next.";
 }
 
 /** What the line after it says once it is saved. */
@@ -237,7 +243,7 @@ const begun = (p: Project, id: string) =>
   );
 /**
  * Why what the owner reported or added stays, or undefined while it is as they left it. The line
- * with Undo can stand for hours. Dropping it then would undo what somebody else decided, or leave
+ * with Undo can stand for hours. Dropping it then would undo what someone else decided, or leave
  * other work that hangs on it with nothing to hang on.
  */
 function stays(p: Project, id: string): string | undefined {
@@ -246,23 +252,23 @@ function stays(p: Project, id: string): string | undefined {
   if (!item) return undefined;
   const name = nameOf(p, id);
   const into = landed(id, items);
-  if (into !== id) return `${name} went into ${nameOf(p, into)} meanwhile. Open it to undo that.`;
-  const because = (why: string) => `${name} stays, because ${why}.`;
+  if (into !== id) return `${name} has been merged into ${nameOf(p, into)}. Open it to undo that.`;
+  const because = (why: string) => `Hub kept ${name}, because ${why}.`;
   if (item.into) return because("it's a requirement now");
   if (item.suggestion === "dismissed") return undefined;
-  if (item.stage === "Done") return because("it's done already");
-  if (begun(p, id)) return because("work on it has started");
+  if (item.stage === "Done") return because("it's already done");
+  if (begun(p, id)) return because("work on it has already started");
   // Nobody but the owner parks or drops it, and then Undo is only the last word.
   const answer = trailOf(p, id)?.answer;
   if (answer?.outcome === "accept") {
     const who = byAgent(answer.by) ? (answer.by.agent ?? "an agent") : "you";
-    return because(`${who} added it to the plan meanwhile`);
+    return because(`${who} already added it to the plan`);
   }
   const below = [...items.values()].filter((i) => i.parent === id && i.suggestion !== "dismissed");
   for (const [others, one, more] of [
     [mergedInto(id, items), "was merged into it", "were merged into it"],
     [below, "is under it", "are under it"],
-    [stranded(item, items), "waits for it", "wait for it"],
+    [stranded(item, items), "is blocked by it", "are blocked by it"],
   ] as const) {
     if (!others.length) continue;
     const names = others.slice(0, 3).map((other) => nameOf(p, other.id));
@@ -287,7 +293,7 @@ export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   if (gone(project))
     return { ok: true, text: `Undone. You can still find ${name} in Issues by its number.` };
   if (sent.ok || !sent.unsure)
-    return { ...failed, text: `${name} wasn't taken back.${sent.ok ? "" : ` ${sent.text}`}` };
+    return { ...failed, text: `${name} is still there.${sent.ok ? "" : ` ${sent.text}`}` };
   return { ...failed, text: undoUnsure };
 }
 /** The same for an idea that belongs to no project, which stays once it went into one (B65). */
@@ -298,20 +304,20 @@ export async function undoFree(
 ): Promise<Undone> {
   // One the window doesn't know can't be looked at, and then nothing is dropped.
   if (!entries.some(({ requestId }) => requestId === id))
-    return { ...failed, text: "Hub couldn't take that back. Try again." };
+    return { ...failed, text: "Hub couldn't undo that. Try again." };
   const { idea, ended: had } = conversation(entries, id);
   const name = quoted(idea.title, titleShown);
   const sent = stillTo(had).includes("drop") ? await send({ type: "drop", ideaId: id }) : undefined;
   const ended = sent ? conversation(sent.entries, id).ended : had;
   if (ended?.how === "dropped")
-    return { ok: true, text: `Undone. You can still find ${name} under Ideas, and put it back.` };
+    return { ok: true, text: `Undone. You can still find and restore ${name} under Ideas.` };
   if (ended)
     return {
       ok: false,
-      text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} already.`,
+      text: `Hub kept ${name}, because it ${ended.how === "moved" ? "is already in a project" : "has become a project"}.`,
     };
   if (!sent || sent.ok || sent.unsure) return { ...failed, text: undoUnsure };
-  return { ...failed, text: `${name} wasn't taken back. ${sent.text}` };
+  return { ...failed, text: `${name} is still there. ${sent.text}` };
 }
 
 /** A line in the bar about something that was saved, by what it is about. */
@@ -426,12 +432,12 @@ export class NotTaken extends Error {
 /** A file that isn't in the form, by its name. */
 export type LeftOut = { why: NotTakenWhy; name: string };
 const notTaken: Record<NotTakenWhy, string> = {
-  "not-image": "Hub takes PNG, JPEG and WebP pictures that don't move.",
-  "too-large": `Hub takes pictures up to ${mb(givenLimits.bytes)}, ${Math.floor(givenLimits.pixels / 1e6)} megapixels and ${givenLimits.side.toLocaleString("en-US")} pixels a side.`,
-  broken: "It can't be opened. The file may be damaged.",
-  unread: "Hub couldn't read the file. Try it again.",
+  "not-image": "Pictures have to be PNG, JPEG or WebP, and can't be animated.",
+  "too-large": `Pictures can be up to ${mb(givenLimits.bytes)}, ${Math.floor(givenLimits.pixels / 1e6)} megapixels and ${givenLimits.side.toLocaleString("en-US")} pixels a side.`,
+  broken: "Hub couldn't open the file. It may be damaged.",
+  unread: "Hub couldn't read the file. Try adding it again.",
   many: `A bug can have up to ${reportImages} pictures.`,
-  saving: "The bug was just being saved.",
+  saving: "The bug was already being saved.",
 };
 /** Which files weren't added and why, a sentence or two for each reason. */
 export const notTakenWords = (all: readonly LeftOut[]) =>
@@ -555,7 +561,7 @@ export class ReportForm<Given extends { name: string }> {
   add(given: readonly Given[]) {
     if (!given.length) return;
     if (!this.reading) this.left = [];
-    // What is being sent doesn't change any more.
+    // What is being sent no longer changes.
     if (this.busy === "answer") this.skip(given, "saving");
     else this.spare = [...this.spare, ...given];
     this.pause();
@@ -752,6 +758,7 @@ export class ReportForm<Given extends { name: string }> {
     if (!result) return this.unheard(this.saying(sent), await desk.read());
     if ("project" in result) return { project: result.project, id };
     const { problem, image } = result;
+    if (problem === "unsure") return this.unheard(this.saying(sent), await desk.read());
     if (problem === "repeated") this.already(await desk.read());
     else {
       if (problem === "taken") this.renew();
@@ -779,7 +786,7 @@ export class ReportForm<Given extends { name: string }> {
   }
   private savedBefore(name: string | undefined) {
     this.failed = {
-      text: `Hub saved this before${name ? `, as ${name}` : ""}. What you changed since isn't in it. If you press ${saveLabel[this.kind]} now, that adds a second one.`,
+      text: `This was already saved${name ? ` as ${name}` : ""}, without your latest changes. If you press ${saveLabel[this.kind]} now, you'll add a second one.`,
       ...(name ? { earlier: this.earlier(name) } : {}),
     };
     this.renew();

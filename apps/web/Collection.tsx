@@ -11,6 +11,7 @@ import {
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
+import { failure } from "./discoveryWords";
 import { Help } from "./Help";
 import { ImportTree, retainedChecks } from "./ImportTree";
 import { Labels } from "./Labels";
@@ -80,7 +81,6 @@ export function Attributes({
 const blank = { status: "", priority: "", categories: "", tags: "" };
 export function Collection({
   rows,
-  watched,
   update,
   items,
   focus,
@@ -92,7 +92,6 @@ export function Collection({
   ai,
 }: {
   rows: Directory[];
-  watched: boolean;
   update: (cmd: Discovery) => Promise<Report | undefined>;
   items: Candidate[];
   focus?: Candidate;
@@ -103,6 +102,7 @@ export function Collection({
     done: () => void,
   ) => ReactNode;
   select: (item?: Candidate) => void;
+  /** Why something didn't work, in Hub's words. */
   imported: (ids: Set<string>, projects: import("../../packages/contracts").Project[]) => void;
   busy: (v: boolean) => void;
   message: (s: string) => void;
@@ -192,7 +192,6 @@ export function Collection({
         <div hidden={reviewing}>
           <ImportTree
             rows={rows}
-            watched={watched}
             picked={checked}
             pick={pick}
             preview={preview}
@@ -203,8 +202,8 @@ export function Collection({
         <div className="assignment-pane" ref={pane}>
           {reviewing && (
             <div className="row">
-              <h3>Review import · {count}</h3>
-              <small>Checked projects only · No covers in batch imports</small>
+              <h3>Review import: {count}</h3>
+              <small>Only the selected projects, without covers.</small>
             </div>
           )}
           {!reviewing && !focus && !!chosen.length && (
@@ -213,14 +212,15 @@ export function Collection({
                 <b>
                   Apply to {chosen.length} selected{" "}
                   <Help label="About bulk edits">
-                    Blank fields keep each project’s values. Review individual assignments below.
+                    A field you leave empty stays as it is in each project. You can change each
+                    project below.
                   </Help>
                 </b>
                 <Attributes bulk values={bulk} change={(patch) => fill({ ...bulk, ...patch })} />
                 <div className="row">
                   {pending ? (
                     <button type="button" className="text-link" onClick={() => fill(blank)}>
-                      Discard bulk edits
+                      Discard changes
                     </button>
                   ) : (
                     <span />
@@ -264,31 +264,30 @@ export function Collection({
                             : [tags, value].filter(Boolean).join(", "),
                         };
                       });
-                      message("Review suggested tags before importing.");
+                      message("Look at the suggested tags before you import.");
                     } else if (result.kind === "group") {
                       apply((i) => ({
                         categories: display(p.categories, result.categories[i] ?? ""),
                       }));
-                      message("Review AI suggestions before importing.");
+                      message("Look at the suggested categories before you import.");
                     } else
                       message(
-                        result.kind === "error"
-                          ? `AI request · ${result.reason}`
-                          : "No suggestions.",
+                        result.kind === "error" ? failure(result) : "There are no suggestions.",
                       );
                     busy(false);
                   })
                 ) : (
-                  <p>For optional AI suggestions select at most 25 projects.</p>
+                  <p>If you want suggestions from AI, select at most 25 projects.</p>
                 ))}
             </>
           )}
           {shown.length ? (
             <>
-              {!reviewing && <h3>Review assignments</h3>}
+              {!reviewing && <h3>Project details</h3>}
               {batch && chosen.length > 0 && !batch.success && (
                 <p role="alert">
-                  Check labels. Use up to 32 unique values per field, each at most 80 characters.
+                  Check the labels. A project can have up to 32 categories and 32 tags, each
+                  different and at most 80 characters long.
                 </p>
               )}
               {shown.length > 20 && (
@@ -321,7 +320,7 @@ export function Collection({
                   <button
                     className="text-link"
                     type="button"
-                    aria-label={`Exclude ${item.title}`}
+                    aria-label={`Exclude folder ${item.title}`}
                     onClick={() =>
                       void adjust({
                         action: "arrange",
@@ -330,7 +329,7 @@ export function Collection({
                       })
                     }
                   >
-                    Exclude branch
+                    Exclude folder
                   </button>
                 );
                 return reviewing ? (
@@ -348,7 +347,7 @@ export function Collection({
                           <Mark rows={p.priorities} id={values.priority} />
                         </span>
                         <span>
-                          {values.categories || "Uncategorized"}
+                          {values.categories || "No category"}
                           <small>{values.tags}</small>
                         </span>
                       </summary>
@@ -369,7 +368,10 @@ export function Collection({
               })}
             </>
           ) : reviewing ? (
-            <p>No projects checked. Go back to select projects or undo the last exclusion.</p>
+            <p>
+              No projects are selected. Go back to the folders to select some, or undo your last
+              correction.
+            </p>
           ) : focus ? (
             <>
               <div className="row">
@@ -384,7 +386,7 @@ export function Collection({
                       set(retainedChecks(rows, next));
                     }}
                   />
-                  Include this project
+                  Select this project
                 </label>
                 <button type="button" className="text-link" onClick={() => select(undefined)}>
                   Back to selection
@@ -408,17 +410,18 @@ export function Collection({
                 {checked.size
                   ? "Folders selected"
                   : items.length
-                    ? "Ready to organize"
-                    : "No remaining matches"}
+                    ? "Choose what to import"
+                    : "Nothing left to import"}
               </h3>
               {(items.length > 0 || checked.size > 0) && (
                 <p>
                   {checked.size
-                    ? "Use Bulk actions to classify or exclude folders."
-                    : "Check projects to import or click a name to preview."}
+                    ? "Press Change selected to say what these folders are, or to exclude them."
+                    : "Select the projects you want to import, or press a name to see more about it."}
                   <Help label="How to select projects">
-                    Check a folder to include all its projects. Right-click or use the folder menu
-                    to exclude a branch, correct a match or make immediate children projects.
+                    If you select a folder, you select all the projects in it. Its menu, which also
+                    opens with a right-click, is where you exclude it, say what it is or make each
+                    folder in it a project.
                   </Help>
                 </p>
               )}
@@ -428,8 +431,10 @@ export function Collection({
       </div>
       <footer className="scan-summary">
         <div>
-          <b>{chosen.length} selected for import</b> · {items.length} detected · {excluded} excluded{" "}
-          {excluded === 1 ? "branch" : "branches"}
+          <b>
+            {chosen.length} of {items.length} {items.length === 1 ? "project" : "projects"} selected
+          </b>
+          {excluded > 0 && `, ${excluded} ${excluded === 1 ? "folder" : "folders"} excluded`}
         </div>
         {reviewing ? (
           <>
@@ -465,12 +470,16 @@ export function Collection({
                     imported(new Set(chosen.map((i) => i.location.id)), result.projects);
                     pick(new Set());
                     reviewAll(false);
-                    message(`Imported ${count}. Source files stay in place.`);
+                    message(
+                      chosen.length === 1
+                        ? "1 project is in Hub now. Its files stay where they are."
+                        : `${count} are in Hub now. Their files stay where they are.`,
+                    );
                   } else
                     message(
                       result.kind === "error" && result.reason === "cancelled"
-                        ? "Cancelled. Nothing changed."
-                        : "Could not import. Check assignments and rescan if a folder changed or expired.",
+                        ? "Nothing was imported."
+                        : "Hub couldn't import these projects. Check their details. If a folder has changed, or the scan is more than half an hour old, scan again.",
                     );
                 } finally {
                   busy(false);
@@ -485,7 +494,7 @@ export function Collection({
             type="button"
             className="primary"
             disabled={!chosen.length || pending || !!focus}
-            title={pending ? "Apply or discard pending bulk edits" : undefined}
+            title={pending ? "Apply or discard your changes first" : undefined}
             onClick={() => {
               select(undefined);
               reviewAll(true);

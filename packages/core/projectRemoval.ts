@@ -35,24 +35,24 @@ export function removalWords(p: Pick<Project, "title" | "locations">, l: Leaves)
     const many = l.agents.length > 1 ? "are" : "is";
     const on = l.works.length > 3 ? `${l.works.length} issues in it` : listed(l.works);
     agents.push({
-      text: `${listed(l.agents)} ${many} working on ${on || "something in it"}, and can't tell Hub about that any more.`,
+      text: `${listed(l.agents)} ${many} working on ${on || "something in it"}, and won't be able to report back to Hub.`,
       names: l.agents,
     });
   }
   if (l.alone.length)
     agents.push({
-      text: `${listed(l.alone)} ${l.alone.length > 1 ? "have" : "has"} access to this project alone, and that ends.`,
+      text: `${listed(l.alone)} ${l.alone.length > 1 ? "have" : "has"} access to this project only, and that access ends.`,
       names: l.alone,
     });
   return {
     ask: `Remove ${titled(p)} from Hub?`,
-    what: `You won't see its issues, requirements and messages any more, and neither will agents. ${files}`,
-    back: "Nothing is erased. You can put it back any time: open Projects, press the three dots and choose Removed projects.",
+    what: `You and your agents will no longer see its issues, requirements and messages. ${files}`,
+    back: "Nothing is deleted, and you can restore the project at any time: open Projects, press the three dots and choose Removed projects.",
     agents,
   };
 }
 export const removedWords = (p: Pick<Project, "title" | "locations">) =>
-  `${titled(p)} is out of Hub. ${p.locations.length ? "Its files are still there." : "You can still put it back."}`;
+  `You removed ${titled(p)} from Hub. ${p.locations.length ? "Its files weren't touched." : "You can still restore it."}`;
 /** `also` has the titles of others that have its folder by now. */
 export const backWords = (p: Pick<Project, "title">, also: readonly string[] = []) =>
   [
@@ -65,10 +65,10 @@ export const backWords = (p: Pick<Project, "title">, also: readonly string[] = [
   ].join(" ");
 /** An answer there couldn't be saved, and nobody would come back to it with the project gone. */
 export const answerFirst = (p: Pick<Project, "title">) =>
-  `${titled(p)} is still in Hub, because an answer you gave there isn't saved. See to that first, then remove it again.`;
+  `${titled(p)} wasn't removed, because one of your answers there couldn't be saved. Take care of that first, then try again.`;
 export const notRemoved = (p: Pick<Project, "title">) =>
   `Hub couldn't remove ${titled(p)}. Try again.`;
-export const notBack = (title: string) => `Hub couldn't put ${titled({ title })} back. Try again.`;
+export const notBack = (title: string) => `Hub couldn't restore ${titled({ title })}. Try again.`;
 
 /** What a removed project had: "SYN, 12 issues". */
 export const hadWords = ({ key, issues }: { key?: string | undefined; issues: number }) =>

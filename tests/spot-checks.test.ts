@@ -75,7 +75,7 @@ const no = (why: string) => ({ reason: "forbidden", why });
 const words = {
   note: "Say in note what you checked and how. It may be all the owner sees.",
   spot: "Only the owner answers a spot check.",
-  putAway: "Hub picked this work for the owner to look at, so only they put it away.",
+  putAway: "Hub picked this work for the owner to look at, so only they drop it.",
 };
 const level = (level: ReviewLevel | null, capability?: string): WorkInput => ({
   type: "level",
@@ -391,7 +391,7 @@ test("a Pass leaves the work Done, and a Fail reopens it without taking its file
   // The owner has looked at it since the agent closed it, and that is said before it is reopened.
   expect(row()).toBeUndefined();
   expect(reopenAsks(b.state.p, one.id)).toBe(
-    "You checked this after Coordinator closed it, and that won't count any more. Open it again?",
+    "You reviewed this after Coordinator closed it, and that will no longer count. Reopen it?",
   );
 
   const two = picked(b, files);
@@ -448,7 +448,7 @@ test("an ignored spot check blocks nothing and lets its pictures go", () => {
   expect(list(at + 14 * day)).toEqual([]);
   expect(settledWords(b.request(spot))).toBe("worth a look");
   expect(wentWords(p, b.request(spot)).text).toBe(
-    "PS-1 left this list after 14 days. You can still check it on its own page.",
+    "PS-1 left this list after 14 days. You can still review it on its page.",
   );
   // The pictures stay that long, and then a week as after any answer.
   const gone = () => imageReferences([b.state.p]).map((r) => r.resolvedAt);
@@ -1049,7 +1049,7 @@ test("a backup, a restore and an export keep every spot check", async () => {
     await exportCatalog(home, join(dir, "export"));
     const lines = readFileSync(join(dir, "export", "projects.md"), "utf8")
       .split("\n")
-      .filter((line) => line.includes("Spot check"));
+      .filter((line) => line.includes("Worth a look"));
     expect(lines).toHaveLength(3);
     expect(lines[0]).toContain("not answered, waits on nobody");
     expect(lines[1]).toContain("passed");
@@ -1063,8 +1063,8 @@ test("a backup, a restore and an export keep every spot check", async () => {
 test("the history says what happened to a spot check in the owner's words", () => {
   const b = free();
   const { id, spot } = picked(b);
-  expect(said(b.state.p)).toBe("Coordinator closed this without your check");
+  expect(said(b.state.p)).toBe("Coordinator closed this without your review");
   pass(b, id, spot);
   expect(settledWords(b.request(spot))).toBe("you approved it");
-  expect(wentWords(b.state.p, b.request(spot)).text).toBe("PS-1 was already checked.");
+  expect(wentWords(b.state.p, b.request(spot)).text).toBe("PS-1 was already reviewed.");
 });

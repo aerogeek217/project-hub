@@ -161,24 +161,24 @@ export const harnessStates = [
   "invalid",
 ] as const;
 /**
- * The built-in reader for this computer (ADR 0035). `decided` records that the
- * owner answered the one-time notice naming the folders below.
+ * An app on this computer whose sessions Hub can show (ADR 0035, ADR 0073). The window shows this list
+ * and knows none of them by name, so another app is added in the desktop alone (PH-97).
  */
-export const localHarness = z.strictObject({
-  enabled: z.boolean(),
-  decided: z.boolean(),
-  checkedAt: time.optional(),
-  folders: z.strictObject({ claude: z.string(), codex: z.string() }),
+export const sessionApp = z.strictObject({
+  /** The ID of its source. */
+  id: z.string(),
+  name: z.string(),
+  on: z.boolean(),
+  /** What Hub learns from it and what it can't, for the owner to read before they turn it on. */
+  about: z.string(),
+  /** Where its session files are, when Hub reads them itself. */
+  folder: z.string().optional(),
+  /** What the owner adds to a file of the app once, when the app has to tell Hub. Hub never does it. */
+  setup: z
+    .strictObject({ file: z.string(), lines: z.string(), note: z.string().optional() })
+    .optional(),
 });
-
-/** Antigravity, whose hooks tell Hub of its sessions (ADR 0073). Off until the owner turns it on. */
-export const antigravityState = z.strictObject({
-  enabled: z.boolean(),
-  /** The file the owner adds `hooks` to. Hub never writes there. */
-  file: z.string(),
-  hooks: z.string(),
-});
-export type AntigravityState = z.infer<typeof antigravityState>;
+export type SessionApp = z.infer<typeof sessionApp>;
 
 export const harnessState = z.strictObject({
   /** Agent Lookout is read. `state`, `port` and `version` describe it alone. */
@@ -193,25 +193,27 @@ export const harnessState = z.strictObject({
   sources: harnessSource.array(),
   sessions: harnessSession.array(),
   links: harnessLinks,
-  local: localHarness,
-  /** Answering Claude Code permission requests (ADR 0036); absent where unavailable. */
+  apps: sessionApp.array(),
+  /** The owner has said which apps to show, or that none should be. */
+  asked: z.boolean(),
+  /** When Hub last read the session files itself. */
+  readAt: time.optional(),
+  /** Answering an app's permission requests (ADR 0036); absent where unavailable. */
   answering: answeringState.optional(),
-  /** Absent where unavailable. */
-  antigravity: antigravityState.optional(),
 });
 export type HarnessState = z.infer<typeof harnessState>;
 
 export const harnessRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("status") }),
-  /** Read now: one poll while enabled, then the state (ADR 0030). */
+  /** Refresh: one poll while enabled, then the state (ADR 0030). */
   z.strictObject({ type: z.literal("refresh") }),
   z.strictObject({ type: z.literal("configure"), enabled: z.boolean(), port: harnessPort }),
-  /** Read Claude Code and Codex on this computer, or stop; also answers the notice (ADR 0035). */
+  /** The answer to the one-time notice: read the apps that need no setup, or none (ADR 0035). */
   z.strictObject({ type: z.literal("local"), enabled: z.boolean() }),
-  /** Open or close the approval channel for Claude Code's hook (ADR 0036). */
+  /** Show the sessions of one app, or stop and forget what it told Hub (ADR 0073). */
+  z.strictObject({ type: z.literal("app"), id: z.string().max(80), enabled: z.boolean() }),
+  /** Open or close the channel for permission requests (ADR 0036). */
   z.strictObject({ type: z.literal("answering"), enabled: z.boolean() }),
-  /** Take what Antigravity's hooks tell, or stop and forget it (ADR 0073). */
-  z.strictObject({ type: z.literal("antigravity"), enabled: z.boolean() }),
   z.strictObject({
     type: z.literal("link"),
     sessionId: harnessSessionId,
@@ -220,7 +222,7 @@ export const harnessRequest = z.discriminatedUnion("type", [
 ]);
 export type HarnessRequest = z.infer<typeof harnessRequest>;
 
-/** Whether any source is on: Agent Lookout, this computer's files or Antigravity's hooks. */
+/** Whether any source is on: Agent Lookout or an app on this computer. */
 export function harnessOn(state: HarnessState | null | undefined): state is HarnessState {
-  return !!state && (state.enabled || state.local.enabled || !!state.antigravity?.enabled);
+  return !!state && (state.enabled || state.apps.some((app) => app.on));
 }

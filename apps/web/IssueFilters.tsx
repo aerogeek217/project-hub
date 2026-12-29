@@ -26,13 +26,13 @@ import { awayWords } from "../../packages/core/triagePage";
 import { Config } from "./Settings";
 import { usePopup } from "./usePopup";
 
-/** What a new bug or idea is called until somebody has sorted it. */
+/** What a new bug or idea is called until someone has decided on it. */
 const fresh = awayWords({ suggestion: "open" } as Item);
 const sorts: { id: `${Sort["by"]}:${boolean}`; name: string }[] = [
   { id: "changed:true", name: "Last changed first" },
   { id: "priority:false", name: "Highest priority first" },
   { id: "status:false", name: "By status" },
-  { id: "who:false", name: "By who has it" },
+  { id: "who:false", name: "By assignee" },
   { id: "title:false", name: "By title" },
   { id: "key:false", name: "Oldest first" },
 ];
@@ -64,7 +64,7 @@ export function IssueFilters({
   const prefs = useContext(Config);
   const words = useRef<HTMLInputElement>(null);
   const people = useMemo(() => whoIn(projects), [projects]);
-  // Whoever is chosen stays there to be seen, also once they have nothing any more.
+  // Whoever is chosen stays there to be seen, also once they have nothing now.
   const gone =
     ![...people.map(({ id }) => id), "anyone", "nobody", ownerId].includes(filters.who) &&
     filters.who;
@@ -104,18 +104,18 @@ export function IssueFilters({
         {!board && (
           <>
             <option value="idea">Ideas</option>
-            <option value="all">Everything</option>
+            <option value="all">All</option>
           </>
         )}
       </select>
       {!board && (
         <select
-          aria-label={epics ? "When" : "Status"}
+          aria-label={epics ? "Roadmap" : "Status"}
           value={filters.status}
           onChange={(e) => change({ status: e.target.value })}
         >
           <option value="open">Not done</option>
-          <option value="any">{epics ? "All of them" : "Every status"}</option>
+          <option value="any">{epics ? "All" : "Every status"}</option>
           {statuses.map((stage) => (
             <option key={stage.id} value={stage.id}>
               {stage.name}
@@ -123,19 +123,19 @@ export function IssueFilters({
           ))}
           <option value="triage">{fresh}</option>
           <optgroup label="Not done, and">
-            <option value="blocked">Waiting for another issue</option>
+            <option value="blocked">Blocked</option>
             <option value="held">On hold</option>
-            <option value="overdue">Past the due date</option>
+            <option value="overdue">Overdue</option>
           </optgroup>
         </select>
       )}
       <select
-        aria-label="Who"
+        aria-label="Assignee"
         value={filters.who}
         onChange={(e) => change({ who: e.target.value })}
       >
         <option value="anyone">Anyone</option>
-        <option value="nobody">Nobody yet</option>
+        <option value="nobody">Unassigned</option>
         <option value={ownerId}>You</option>
         {people.map(({ id, name }) => (
           <option key={id} value={id}>
@@ -164,7 +164,7 @@ export function IssueFilters({
           }}
         >
           {!sorts.some(({ id }) => id === `${sort.by}:${sort.down}`) && (
-            <option value={`${sort.by}:${sort.down}`}>As you sorted it</option>
+            <option value={`${sort.by}:${sort.down}`}>Custom order</option>
           )}
           {sorts.map(({ id, name }) => (
             <option key={id} value={id}>
@@ -342,7 +342,7 @@ function Saved({
             requestAnimationFrame(() => field.current?.focus());
           }}
         >
-          Save this view
+          Save view
         </button>
         <form id={formId} className="popup save-view" hidden={!naming.open} onSubmit={save}>
           <label htmlFor={`${formId}-name`}>Name of the view</label>

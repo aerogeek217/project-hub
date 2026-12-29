@@ -145,7 +145,7 @@ test("scrolling to the bottom clears the dot, and Hub remembers it (B148)", asyn
   await bus.click();
   await expect(said(page, 1)).toBeInViewport();
   await through(page);
-  // On to another at once, as somebody does who is through with it.
+  // On to another at once, as someone does who is through with it.
   await topicRow(page, /Which map/).click();
   await expect(bus).not.toContainText("new between agents", soon);
   expect(read(hub)).toBeGreaterThanOrEqual(31);
@@ -229,7 +229,7 @@ for (const [width, height] of sizes)
     expect((await topic(page).locator("header").boundingBox())?.height).toBe(header?.height);
     // All of them are behind it, and Escape goes back.
     await people(page).press("Enter");
-    const list = topic(page).getByRole("list", { name: "Who takes part" });
+    const list = topic(page).getByRole("list", { name: "Participants" });
     await expect(list.getByRole("listitem")).toHaveCount(30);
     await expect(list).toBeInViewport({ ratio: 1 });
     expect(await tooWide(page)).toBe(0);
@@ -297,7 +297,7 @@ test("an app that has access and is silent isn't called disconnected (PH-15)", a
     hub.agent("App", "discuss", start(`For ${name}`, "Hm?", { to: { kind: "Agent", name } }));
   for (const name of ["Systems", "Nav", "Flight"]) ask(name);
   await openTopic(page, /For Systems/);
-  await expect(said(page, 1)).toContainText("Systems will see it when it next asks Hub.");
+  await expect(said(page, 1)).toContainText("Systems will see it the next time it checks in.");
   await topicRow(page, /For Nav/).click();
   await expect(said(page, 1)).toContainText("Nav hasn't seen this yet.");
   await topicRow(page, /For Flight/).click();
@@ -580,7 +580,7 @@ test("the menu of a message is in sight in a low window, and a long answer leave
     await said(page, n).evaluate((el) => el.scrollIntoView({ block: "center" }));
     await said(page, n).hover();
     await said(page, n).getByRole("button", { name: "More for this message" }).click();
-    const copy = said(page, n).getByRole("button", { name: "Copy a link to this message" });
+    const copy = said(page, n).getByRole("button", { name: "Copy link" });
     await expect(copy).toBeInViewport({ ratio: 1 });
     const [box, at] = [await flow(page).boundingBox(), await copy.boundingBox()];
     if (!box || !at) throw Error("nothing there");

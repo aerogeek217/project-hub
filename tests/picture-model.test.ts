@@ -125,7 +125,7 @@ test("an epic in another one has a card of its own, and an issue counts in the n
   expect(inside(d, "Sound").sort()).toEqual(["Measure it", "Move the mixer"]);
 });
 
-test("an epic that serves one requirement is one card, met only by the owner's check (ADR 0066)", () => {
+test("an epic that serves one requirement is one card, met only by the owner's review (ADR 0066)", () => {
   const d = new IdeaDesk(now);
   const sound = epic(d, "Sound", { lane: "Now" });
   const tune = d.need("Stay in tune", { ...met(["Cold", "Warm", "On mains"]), capability: sound });
@@ -299,15 +299,15 @@ test("the owner's ideas show, and those of agents are told in one line (W23, B12
     ["Paint it red", "kept"],
   ]);
   expect(theirsWords(page.theirs)).toBe(
-    "Show 3 from agents: 1 your coordinator hasn't sorted yet, 1 nobody has sorted yet and 1 your coordinator kept for later",
+    "Show 3 from agents: 1 your coordinator hasn't decided on yet, 1 nobody has decided on yet and 1 your coordinator kept for later",
   );
   // With no coordinator, nobody sorts it, and it is counted in the same line.
   const alone = look(d);
   expect(theirsWords(alone.theirs.filter(({ theirs }) => theirs !== "kept"))).toBe(
-    "Show 1 from agents that nobody has sorted yet",
+    "Show 1 from agents that nobody has decided on yet",
   );
   expect(theirsWords(page.theirs.filter(({ theirs }) => theirs === "sorting"))).toBe(
-    "Show 1 from agents that your coordinator hasn't sorted yet",
+    "Show 1 from agents that your coordinator hasn't decided on yet",
   );
   expect(theirsWords([])).toBeUndefined();
   // Ideas with no project are left out with a choice of projects.
@@ -587,7 +587,7 @@ test("everything stands where it was, and says what is so now (W21, B132, B141)"
     ["Order the case", "In an epic now"],
   ]);
   expect(says(now2.ideas).filter(([title]) => title === "A second voice")).toEqual([
-    ["A second voice", "An issue now"],
+    ["A second voice", "Became an issue"],
   ]);
   // The heads count what is there now.
   const count = countsOf(pictureView(from([d.p])), +now);

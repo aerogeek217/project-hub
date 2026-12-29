@@ -4,7 +4,13 @@ import type { Project } from "../../packages/contracts";
 import { packageMost } from "../../packages/contracts/levels";
 import { type ReviewLevel, reviewLevels } from "../../packages/contracts/work";
 import { zoneName } from "../../packages/core/dates";
-import { leadChoices, leadWords, levelSays, noLeads } from "../../packages/core/levelPage";
+import {
+  leadChoices,
+  leadWords,
+  levelAsk,
+  levelPicks,
+  noLeads,
+} from "../../packages/core/levelPage";
 import { heard } from "../../packages/core/levels";
 import { span } from "../../packages/core/sessionBoard";
 import {
@@ -77,7 +83,7 @@ export function StartSession({
     length.at === null
       ? never
       : end && end <= now
-        ? "Choose a time later than now."
+        ? "Choose a time in the future."
         : end - now > week
           ? "A session can last seven days at most."
           : "";
@@ -92,7 +98,7 @@ export function StartSession({
     >
       <div className="session-start-head">
         <h2 id={`${id}-title`}>
-          Start a work session in <bdi>{project.title}</bdi>
+          Start work session in <bdi>{project.title}</bdi>
         </h2>
         <button
           type="button"
@@ -104,7 +110,7 @@ export function StartSession({
         </button>
       </div>
       <WriteForm
-        label="Start a work session"
+        label="Start work session"
         button="Start now"
         draft={draft}
         chosen={[...picked, lead, level, length.minutes, length.at].join()}
@@ -164,12 +170,12 @@ export function StartSession({
                   ? noLeads
                   : some
                     ? gone(lead, there)
-                    : "The agent that gives out the work."}
+                    : "The agent that assigns the work."}
               </small>
             </div>
             {some && (
               <div>
-                <label htmlFor={`${id}-level`}>How much you check</label>
+                <label htmlFor={`${id}-level`}>{levelAsk}</label>
                 <select
                   id={`${id}-level`}
                   value={level}
@@ -179,9 +185,7 @@ export function StartSession({
                 >
                   {[...reviewLevels].reverse().map((one) => (
                     <option key={one} value={one}>
-                      {one === "delegated" && lead
-                        ? `${lead} checks finished work`
-                        : levelSays[one]}
+                      {one === "delegated" && lead ? lead : levelPicks[one].name}
                     </option>
                   ))}
                 </select>
@@ -189,7 +193,7 @@ export function StartSession({
               </div>
             )}
             <fieldset className="session-length">
-              <legend className="sr-only">How long it lasts</legend>
+              <legend className="sr-only">Duration</legend>
               {length.fields("For a length of time", true)}
             </fieldset>
           </div>
@@ -211,7 +215,7 @@ export function StartSession({
             {!some && (
               <p>
                 Going to be away? Pick an epic or a few issues, and one agent can finish them for
-                you. How much you check in the rest of the project stays as it is.
+                you. Nothing changes in the rest of the project.
               </p>
             )}
           </div>
@@ -220,7 +224,7 @@ export function StartSession({
           {[
             some && holds(level, lead),
             ends &&
-              `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}. That's ${span(end - now)} from now. Pausing doesn't move the end.`,
+              `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}, ${span(end - now)} from now. Pausing doesn't extend it.`,
           ]
             .filter(Boolean)
             .join(" ")}
@@ -236,7 +240,7 @@ const gone = (lead: string | undefined, there: Parameters<typeof leadWords>[1]) 
 const holds = (level: ReviewLevel, lead: string | undefined) =>
   `Until the session ends, only ${
     level === "hands-on" ? "you" : `you and ${lead ?? "your coordinator"}`
-  } can finish this work. The rest of the project stays as it is.`;
+  } can approve this work. Nothing changes for the rest of the project.`;
 
 /** One epic, or a few issues, by some letters of a name or a number. */
 function PickWork({
@@ -378,7 +382,7 @@ function PickWork({
             </div>
           ))}
           {!rows.length && (
-            <p>{all.length ? "Nothing open goes by that." : "This project has no open issues."}</p>
+            <p>{all.length ? "Nothing open matches that." : "This project has no open issues."}</p>
           )}
           {more > 0 && <p>{more} more. Type part of a name or a number.</p>}
         </div>

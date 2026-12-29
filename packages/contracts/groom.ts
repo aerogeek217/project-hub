@@ -33,6 +33,7 @@ export const groomChange = z.discriminatedUnion("field", [
   z.strictObject({ field: z.literal("parent"), from: parent, to: parent }),
   z.strictObject({ field: z.literal("dependencies"), from: dependencies, to: dependencies }),
   z.strictObject({ field: z.literal("reviewer"), from: reviewer, to: reviewer }),
+  z.strictObject({ field: z.literal("computerOnly"), from: z.boolean(), to: z.boolean() }),
 ]);
 export type GroomChange = z.infer<typeof groomChange>;
 export const groomFields = [
@@ -42,6 +43,7 @@ export const groomFields = [
   "parent",
   "dependencies",
   "reviewer",
+  "computerOnly",
 ] as const;
 export type GroomField = (typeof groomFields)[number];
 /** Either `place` or `change`, never both: core says so in words. `note` is why. */

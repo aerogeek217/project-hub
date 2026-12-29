@@ -1,6 +1,7 @@
 import type { Project, WorkResult } from "../contracts";
 import type { DiscussionsWaiting, WaitingFound } from "../contracts/discussions";
 import type { Item, WorkInput } from "../contracts/work";
+import { blockedBy } from "./blockers";
 import { awaitingDecision, counted } from "./focus";
 import { claimed, holderOf, owner, personId } from "./issuePanel";
 import { isPlan, planChoice } from "./plans";
@@ -111,17 +112,17 @@ export async function afterLook(
 }
 /** What is in the way where Hub can never read the messages of a project. */
 export const blindWords = (p: Project, name: string) =>
-  `Hub can't read the messages of ${quoted(p.title)}, so it can't tell whether somebody asked you something about ${name} first.`;
+  `Hub can't read the messages in ${quoted(p.title)}, so there may be a question about ${name} that you haven't seen.`;
 /** Why nothing was changed when nobody could say whether a question waits. `more` is whether some was. */
 export function unseenWords(p: Project, unseen: Unseen, name: string, more = false) {
   if (unseen === "unread")
-    return `Hub couldn't check whether an agent asked you something about ${name}, so nothing${more ? " more" : ""} was changed.`;
+    return `Hub couldn't check whether an agent has a question about ${name}, so nothing${more ? " more" : ""} was changed.`;
   return `${blindWords(p, name)} Nothing${more ? " more" : ""} was changed.`;
 }
 /** The same for any of the reasons, about what a write was for. */
 export function heldWords(p: Project, action: WorkInput, held: Held) {
   if (held.held === "asked")
-    return `${held.asks.who} asked you something about ${nameOf(p, held.asks.item)}, so nothing was changed. Answer that first.`;
+    return `${held.asks.who} has a question for you about ${nameOf(p, held.asks.item)}, so nothing was changed. Answer it first.`;
   return unseenWords(p, held.held, "id" in action && action.id ? nameOf(p, action.id) : "this");
 }
 
@@ -129,7 +130,7 @@ export function heldWords(p: Project, action: WorkInput, held: Held) {
 export function heldBy(item: Item, now: number) {
   if (!claimed(item, now)) return undefined;
   const who = holderOf(item);
-  return who && personId(who) === personId(owner) ? undefined : (who?.name ?? "somebody");
+  return who && personId(who) === personId(owner) ? undefined : (who?.name ?? "someone");
 }
 /**
  * Whether an agent's finished work waits for a check: one it asked for, whoever that is up to, or
@@ -140,16 +141,16 @@ export const waitsForCheck = (p: Project, item: Item) =>
   item.stage === "Review" &&
   (openOn(p, item).some(isCheck) || (facts(p).sent.has(item.id) && !isAgentTask(p, item)));
 
-/** What it waits with, for the owner or for a check, and what somebody opens to settle that. */
+/** What it waits with, for the owner or for a check, and what someone opens to settle that. */
 export type Asks = { why: string; is: "plan" | "question" | "check"; talk?: TalkAsk };
 export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefined {
-  const answer = { why: "waits for your answer", is: "question" } as const;
+  const answer = { why: "is waiting for your answer", is: "question" } as const;
   if (awaitingDecision(item)) return answer;
   const open = openOn(p, item);
   if (open.some(isPlan)) return { why: "has a plan for you to read", is: "plan" };
   if (open.some(({ kind }) => kind === "decide")) return answer;
   // What is asked about a step stands on the issue above it, and is told of there. What is done
-  // isn't finished by anything any more, so a question on it is in the way of nothing.
+  // is no longer finished by anything, so a question on it is in the way of nothing.
   const asked =
     item.stage === "Done"
       ? undefined
@@ -157,7 +158,10 @@ export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefine
   if (asked) return { ...answer, talk: asked };
   if (!waitsForCheck(p, item)) return undefined;
   const check = open.find(isCheck);
-  return { why: check?.for ? "waits for a check" : "waits for your check", is: "check" };
+  return {
+    why: check?.for ? "is waiting for a review" : "is waiting for your review",
+    is: "check",
+  };
 }
 /** The same as the end of a sentence about it. */
 export const asksWords = (p: Project, item: Item, talk?: Talk) => asking(p, item, talk)?.why;
@@ -168,6 +172,17 @@ export const asksWords = (p: Project, item: Item, talk?: Talk) => asking(p, item
 export function asksFirst(p: Project, item: Item, to: Item["stage"] | undefined, talk?: Talk) {
   const asks = asking(p, item, to === "Done" ? talk : undefined);
   return asks?.is === "check" && to === "Review" ? undefined : asks;
+}
+
+/**
+ * What keeps work from starting, or from being done before it has: a hold, or other work that comes
+ * first. The store refuses both, so nothing offers them (PH-96).
+ */
+export function notYet(p: Project, item: Item, to: Item["stage"] | undefined) {
+  const leaves = item.stage === "To do" && to !== "To do";
+  if (item.hold && (leaves || to === "Done")) return "is on hold";
+  const [first] = leaves ? blockedBy(item, facts(p).items) : [];
+  return first && `is blocked by ${nameOf(p, first)}`;
 }
 
 /** Something that isn't settled, and why, as the end of a sentence about it. */

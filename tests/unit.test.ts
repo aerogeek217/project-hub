@@ -9,6 +9,7 @@ import { indexPortfolio, list } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
 import { discussionDesk } from "../packages/core/discussionDesk";
 import { openCatalog } from "../packages/sqlite";
+import { resaved } from "./fixtures/saved";
 
 test("catalog rejects unexpected fields including local paths", () => {
   expect(() => list({ all: () => [{ ...samples[0], path: "private" }] })).toThrow();
@@ -27,6 +28,11 @@ test("reopen, index changes and reject future schema", async () => {
       db.exec(
         "INSERT INTO project(id,title,status,brief,revision,priority,nextAction,resumeConditions) VALUES('p','Radio','Active','antenna',1,'Normal','','')",
       );
+      const all = { title: "Radio", status: "Active", brief: "antenna" };
+      const at = new Date().toISOString();
+      const entry = { actor: "Owner", at, before: null, after: all, revision: 1 };
+      db.prepare("INSERT INTO history VALUES('p',1,?,NULL,NULL)").run(JSON.stringify(entry));
+      resaved(path);
       const matches = () =>
         db.prepare("SELECT rowid FROM project_search WHERE project_search MATCH ?").all("antenna");
       expect(matches()).toHaveLength(1);
@@ -38,9 +44,10 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=43");
+      db.exec("DELETE FROM state_block; DELETE FROM state; DELETE FROM history");
+      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=50");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(43);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(50);
     } finally {
       db.close();
     }
@@ -146,7 +153,7 @@ test("project creation and revisioned editing survive restart and reject stale w
     try {
       expect(list(again).projects).toEqual([saved]);
       expect(saved.history[1]?.before?.title).toBe("Draft");
-      expect(saved.history[1]?.after).toEqual(edit.fields);
+      expect(saved.history[1]?.after).toEqual({ key: "DR", ...edit.fields });
     } finally {
       again.close();
     }
@@ -180,7 +187,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 42 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 49 : 1);
         if (valid)
           expect(
             check
@@ -642,6 +649,8 @@ test("a full disk is named as the reason, and nothing of the write is there (B91
   const store = await openCatalog(join(dir, "test.sqlite"));
   spy.mockRestore();
   try {
+    // A few pages of a new catalog are free, which a write would get before the disk is asked.
+    db?.exec("VACUUM");
     const { id } = store.save({
       ...{ version: 2, requestId: crypto.randomUUID(), expectedRevision: 0 },
       fields: { title: "Radio", key: "RA" },
@@ -687,7 +696,7 @@ test("a full disk is named as the reason, and nothing of the write is there (B91
           },
         ),
     };
-    const full = "The disk is full, so nothing was saved. Try again once there's more room on it.";
+    const full = "The disk is full, so nothing was saved. Try again once there's more space.";
     const limit = (pages: number) => db?.exec(`PRAGMA max_page_count=${pages}`);
     const before = JSON.stringify([store.all(), store.planning()]);
     for (const [what, write] of Object.entries(tries)) {

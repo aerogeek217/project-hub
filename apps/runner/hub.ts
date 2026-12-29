@@ -63,6 +63,10 @@ const count = z
   .array()
   .optional()
   .transform((v) => v?.length ?? 0);
+/** What an item waits for since someone let go of it, and whether that is over (B182). */
+const wakes = z
+  .object({ from: z.string().optional(), until: z.string().optional(), over: some.optional() })
+  .optional();
 const queueRow = z.object({
   projectId: z.string(),
   id: z.string(),
@@ -76,6 +80,7 @@ const queueRow = z.object({
   later: some.optional(),
   returned: some.optional(),
   triage: some.optional(),
+  wait: wakes,
   answered: z.object({ request: z.string() }).array().optional(),
   review: z
     .object({
@@ -114,8 +119,10 @@ const look = z
     hold: some.optional(),
     timeGate: some.optional(),
     later: some.optional(),
+    readOnly: some.optional(),
     plan: z.string().optional(),
     triage: some.optional(),
+    wait: wakes,
     blockedBy: count,
     reservedBy: count,
     returned: z.object({ to: z.object({ worker: z.string().nullish() }) }).optional(),
@@ -135,7 +142,7 @@ const look = z
   })
   .transform(({ holder, ...rest }) => ({
     ...rest,
-    /** Somebody has a live claim, and it isn't the caller. */
+    /** Someone has a live claim, and it isn't the caller. */
     taken: !!holder && !rest.mine,
     holderName: holder?.name ?? undefined,
     /** A question that nobody has answered holds it. */
@@ -164,11 +171,14 @@ const plain = z.object({
   revision: z.number().optional(),
 });
 
-/** How often a write is tried again when somebody else changed the project in between. */
+/** How often a write is tried again when someone else changed the project in between. */
 const attempts = 5;
 export type Written = {
-  /** "gone" when there is nothing left to write to: no such item, or no claim to release. */
-  how: "done" | "gone" | "paused" | "refused";
+  /**
+   * "gone" when there is nothing left to write to: no such item, or no claim to release. "later"
+   * when the project can only be read now, such as while Hub can't reach the owner's server (B106).
+   */
+  how: "done" | "gone" | "paused" | "later" | "refused";
   /** The project's revision after it, or as it was last seen. */
   revision: number;
 };
@@ -239,6 +249,8 @@ export function talk(hub: Hub) {
       // A write that Hub takes adds one entry, on exactly the revision that was sent.
       if (reply.ok) return { how: "done", revision: revision + 1 };
       if (reply.reason === "paused") return { how: "paused", revision };
+      // It was there a moment ago, so it isn't gone.
+      if (reply.reason === "unavailable") return { how: "later", revision };
       if (reply.reason !== "conflict") break;
     }
     return { how: "refused", revision };

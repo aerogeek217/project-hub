@@ -67,6 +67,8 @@ import { undo } from "./fixtures/owner-writes";
 /* Issues as a list, a board and a backlog (W21, H33, B133). Everything in it is made up. */
 
 const now = new Date("2026-12-22T12:00:00.000Z");
+/** What a note goes by: when it is, and who is there. */
+const at = { standard: { review: undefined, now: now.getTime() }, there: undefined };
 const prefs = withLabels(defaults(), []);
 const all: ReadonlySet<string> = new Set();
 const only = (...projects: Project[]) => new Set(projects.map(({ id }) => id));
@@ -89,7 +91,7 @@ const row = (d: IdeaDesk, id: string) => {
   if (!found) throw Error("No such issue");
   return found;
 };
-/** One of every kind, some of them done, dropped or somebody's. */
+/** One of every kind, some of them done, dropped or someone's. */
 function some(d: IdeaDesk) {
   const sound = d.issue("Sound", { kind: "Epic" });
   const filter = d.issue("Tune the filter", { parent: sound, priority: "High" });
@@ -127,7 +129,7 @@ test("tasks and bugs that aren't done show first, the last changed on top (W21, 
     asked: undefined,
   });
   // One nobody has sorted yet has no status to go by.
-  expect(rows[0]?.away).toBe("Not sorted yet");
+  expect(rows[0]?.away).toBe("New");
 });
 
 test("type, status, who and words each narrow it down (B133)", () => {
@@ -180,15 +182,15 @@ test("words find what the description says too, and the row says so (W21, B133)"
   d.issue("Turn the rotary knob", { description: "It is rotary." });
   const of = (words: string) =>
     list(d, { filters: { words } })
-      .rows.map((one) => [one.item.title, noteOf(one)?.text, one.inText])
+      .rows.map((one) => [one.item.title, noteOf(one, at)?.text, one.inText])
       .sort();
   // One that has it in its title says nothing about where it was found.
   expect(of("rotary")).toEqual([
     ["Turn the rotary knob", undefined, undefined],
-    ["Wire the jack", "Waiting for SY-1", true],
+    ["Wire the jack", "Blocked by SY-1", true],
   ]);
   // Some words can stand in the title and the others in the description.
-  expect(of("jack switch")).toEqual([["Wire the jack", "Waiting for SY-1", true]]);
+  expect(of("jack switch")).toEqual([["Wire the jack", "Blocked by SY-1", true]]);
   expect(of("tune")).toEqual([["Tune the filter", undefined, undefined]]);
   // A whole number still means that issue alone.
   expect(of("sy-3")).toEqual([["Turn the rotary knob", undefined, undefined]]);
@@ -218,11 +220,11 @@ test("who has an issue is the owner, an agent or nobody, and who did it once it 
   expect([mine, sent, free].map((id) => whoWords(row(d, id).who))).toEqual([
     "You",
     "Builder",
-    "Nobody",
+    "Unassigned",
   ]);
   expect(whoIn(d.projects())).toEqual([{ id: "Agent:Builder", name: "Builder" }]);
   expect(titles(list(d, { filters: { who: ownerId } }).rows)).toEqual(["Mine"]);
-  expect(noteOf(row(d, sent))).toEqual({ text: "Waiting for you", wait: true });
+  expect(noteOf(row(d, sent), at)).toEqual({ text: "Waiting for you", wait: true });
 });
 
 test("an issue nobody has is with the agent that works on something of its own for it (H34, B133)", () => {
@@ -231,7 +233,7 @@ test("an issue nobody has is with the agent that works on something of its own f
   const step = d.task(free, "Read the datasheet", -99);
   const next = d.task(free, "Measure it", -98);
   const who = () => whoWords(row(d, free).who);
-  expect(who()).toBe("Nobody");
+  expect(who()).toBe("Unassigned");
   d.claim(step, -80);
   expect(who()).toBe("Builder");
   expect(titles(list(d, { filters: { who: "Agent:Builder" } }).rows)).toEqual(["Free"]);
@@ -243,7 +245,7 @@ test("an issue nobody has is with the agent that works on something of its own f
   d.change(next, { stage: "Done" }, -5);
   expect(who()).toBe("Builder");
   d.change(step, { stage: "Done" }, -4);
-  expect(who()).toBe("Nobody");
+  expect(who()).toBe("Unassigned");
 });
 
 test("the choice of projects narrows it down, and it says how much that leaves out (W21, B133)", () => {
@@ -268,24 +270,24 @@ test("a key finds its issue, and one line says why the filters hide it (B133)", 
   for (let n = 0; n < 12; n++) d.issue(`Spare part ${n}`);
   expect(titles(list(d, { filters: { words: "sy-2" } }).rows)).toEqual(["Tune the filter"]);
   expect(asked("SY-10")).toMatchObject({
-    text: "SY-10 is done, so the filters leave it out.",
+    text: "SY-10 is done, so the filters hide it.",
     row: { key: "SY-10" },
   });
-  expect(asked("SY-9")?.text).toBe("SY-9 won't be done, so the filters leave it out.");
-  expect(asked("SY-1")?.text).toBe("SY-1 is an epic, so the filters leave it out.");
-  expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters leave it out.");
-  expect(asked("SY-5")?.text).toBe("SY-5 is one of the agents' own issues, and those are hidden.");
+  expect(asked("SY-9")?.text).toBe("SY-9 won't be done, so the filters hide it.");
+  expect(asked("SY-1")?.text).toBe("SY-1 is an epic, so the filters hide it.");
+  expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters hide it.");
+  expect(asked("SY-5")?.text).toBe("SY-5 is an agent subtask, and those are hidden.");
   expect(asked("SY-2", { filters: { status: "To do" } })?.text).toBe(
-    "SY-2 has the status Doing, so the filters leave it out.",
+    "SY-2 has the status In progress, so the filters hide it.",
   );
   expect(asked("SY-2", { filters: { who: "nobody" } })?.text).toBe(
-    "SY-2 is with Builder, so the filters leave it out.",
+    "SY-2 is with Builder, so the filters hide it.",
   );
   expect(asked("SY-3", { filters: { who: ownerId } })?.text).toBe(
-    "SY-3 is with nobody, so the filters leave it out.",
+    "SY-3 is unassigned, so the filters hide it.",
   );
   expect(asked("RA-1", { choice: only(d.p) })?.text).toBe(
-    "RA-1 is in Radio, which you haven't picked at the top.",
+    "RA-1 is in Radio, which isn't selected at the top.",
   );
   expect(asked("SY-99")).toEqual({ text: "There's no issue SY-99." });
   // Asked for, it shows with all else as it was.
@@ -304,7 +306,7 @@ test("words say how many more have them, and what shows those (B133)", () => {
   expect(hidden({})).toBeUndefined();
   expect(hidden({ words: "squeaks" })).toBeUndefined();
   expect(hidden({ words: "case" })).toEqual({
-    text: "1 issue has this word, but the filters leave it out.",
+    text: "1 issue has this word, but the filters hide it.",
     one: true,
     show: {
       list: false,
@@ -314,20 +316,20 @@ test("words say how many more have them, and what shows those (B133)", () => {
   });
   // The idea, what is done and the agent's own.
   const wide = hidden({ words: "e" });
-  expect(wide?.text).toBe("3 more have this word, but the filters leave them out.");
+  expect(wide?.text).toBe("3 more have this word, but the filters hide them.");
   expect(wide?.show).toMatchObject({ steps: true, filters: { type: "all", status: "any" } });
   const all = list(d, { steps: true, filters: wide?.show?.filters ?? {} });
   expect(all.count).toBe(list(d, { filters: { words: "e" } }).count + 3);
   expect(all.hidden).toBeUndefined();
   expect(hidden({ words: "tune the", who: "nobody" })?.text).toBe(
-    "1 issue has these words, but the filters leave it out.",
+    "1 issue has these words, but the filters hide it.",
   );
   expect(hidden({ words: "tune the", who: "nobody" })?.show?.filters.who).toBe("anyone");
   // Another project that isn't chosen has a line of its own.
   d.other.issue("Tune the dial", { stage: "Done" });
   expect(hidden({ words: "tune the" })?.text).toMatch(/^1 more has/);
   expect(hidden({ words: "tune the" }, { choice: only(d.p) })).toBeUndefined();
-  // On the board what has no card shows in the list, and what only somebody has stays there.
+  // On the board what has no card shows in the list, and what only someone has stays there.
   const onBoard = (filters: Partial<Filters>) => board(d, { filters }).hidden?.show;
   expect(onBoard({ words: "loose" })).toMatchObject({
     list: true,
@@ -361,7 +363,7 @@ test("a number on its own finds the issues that have it (B133)", () => {
   const [, second] = [...issueRows(d.p).keys()];
   d.change(second ?? "", { stage: "Done" }, -1);
   expect(list(d, { filters: { words: "2" } }).hidden?.text).toBe(
-    "1 more has this number, but the filters leave it out.",
+    "1 more has this number, but the filters hide it.",
   );
 });
 
@@ -389,7 +391,7 @@ test("a status the owner took out of Settings leaves its issues under the one it
   const id = d.issue("Tune the filter");
   d.change(id, { stage: "Doing", stageId: crypto.randomUUID() }, -5);
   expect(titles(list(d, { filters: { status: "Doing" } }).rows)).toEqual(["Tune the filter"]);
-  expect(cards(d).Doing).toEqual(["Tune the filter"]);
+  expect(cards(d)["In progress"]).toEqual(["Tune the filter"]);
 });
 
 test("a click on a head sorts, and another one turns it round (B133)", () => {
@@ -440,8 +442,8 @@ test("the count says what it counts (B133)", () => {
   expect(words(1, "bug")).toBe("1 bug");
   expect(words(2, "Issue")).toBe("2 tasks");
   expect(words(2, "idea")).toBe("2 ideas");
-  expect(words(5, "work", 2)).toBe("5 issues, 2 of them agents' own");
-  expect(words(1, "work", 1)).toBe("1 issue, an agent's own");
+  expect(words(5, "work", 2)).toBe("5 issues, 2 of them agent subtasks");
+  expect(words(1, "work", 1)).toBe("1 issue, an agent subtask");
   const own = [...prefs.kinds, { id: "x", name: "Chore", color: "#000000", semantic: "Issue" }];
   expect(countWords(2, 0, "x", own)).toBe("2 issues");
   expect(own.map(typeOption)).toEqual(["Epics", "Milestones", "Tasks", "Subtasks", "Chore"]);
@@ -502,7 +504,7 @@ test("the board has a column for each status, with what agents take first on top
   d.act({ type: "order", ids: [jack] }, -4);
   expect(cards(d)).toEqual({
     "To do": ["Wire the jack", "Draw the panel", "The knob squeaks"],
-    Doing: ["Tune the filter"],
+    "In progress": ["Tune the filter"],
     Review: [],
     Done: ["Order the case"],
   });
@@ -522,18 +524,18 @@ test("a board with room for one status opens where something waits for the owner
   const none = new Map<string, string>();
   const name = (asks: ReadonlyMap<string, string> = none, more: Ask = {}) => {
     const drawn = board(d, more);
-    return drawn.columns.find(({ id }) => id === opensOn(drawn, asks))?.name;
+    return drawn.columns.find(({ id }) => id === opensOn(drawn, asks, at))?.name;
   };
   expect(name()).toBeUndefined();
   d.issue("Paint it", { stage: "Done" });
   expect(name()).toBe("Done");
   const filter = d.issue("Tune the filter");
   d.claim(filter, -9);
-  expect(name()).toBe("Doing");
+  expect(name()).toBe("In progress");
   const panel = d.issue("Draw the panel");
   expect(name()).toBe("To do");
   // What an agent's session asks of the owner counts as well.
-  expect(name(new Map([[row(d, filter).id, "Asks to use a tool"]]))).toBe("Doing");
+  expect(name(new Map([[row(d, filter).id, "Asks to use a tool"]]))).toBe("In progress");
   d.deliver(panel, -4);
   d.issue("Wire the jack");
   expect(name()).toBe("Review");
@@ -577,8 +579,10 @@ const stage = (name: string) => {
 test("a move writes what the status in the panel writes, and can be taken back (B133)", async () => {
   const d = new IdeaDesk(now);
   const { jack, panel } = some(d);
-  const moved = await moveIssue(writes(d), d.p, panel, stage("Doing"), prefs, { from: "To do" });
-  expect(moved).toMatchObject({ ok: true, text: "Moved SY-3 to Doing.", undo: "To do" });
+  const moved = await moveIssue(writes(d), d.p, panel, stage("In progress"), prefs, {
+    from: "To do",
+  });
+  expect(moved).toMatchObject({ ok: true, text: "Moved SY-3 to In progress.", undo: "To do" });
   expect(d.item(panel).stage).toBe("Doing");
   expect(d.p.history.at(-1)).toMatchObject({ actor: "Owner", work: { type: "edit" } });
   const back = await moveIssue(writes(d), d.p, panel, stage("To do"), prefs, {
@@ -588,7 +592,9 @@ test("a move writes what the status in the panel writes, and can be taken back (
   expect(back.text).toBe("Undone. SY-3 is back in To do.");
   expect(back.undo).toBeUndefined();
   // What the store refuses stays where it is, and says why.
-  const stuck = await moveIssue(writes(d), d.p, jack, stage("Doing"), prefs, { from: "To do" });
+  const stuck = await moveIssue(writes(d), d.p, jack, stage("In progress"), prefs, {
+    from: "To do",
+  });
   expect(stuck).toMatchObject({ ok: false, text: "Refused: blocked" });
   expect(d.item(jack).stage).toBe("To do");
 });
@@ -600,7 +606,7 @@ test("a move never takes work from an agent that has it (B133)", async () => {
   const moved = await moveIssue(writes(d), d.p, filter, stage("To do"), prefs, { from: "Doing" });
   expect(moved).toMatchObject({
     ok: false,
-    text: "Nothing was saved, because Builder is working on SY-1 right now. Wait until Builder is done, or open SY-1 and take it from Builder first.",
+    text: "Nothing was saved, because Builder is working on SY-1 right now. Wait until Builder is done, or open SY-1 and take over first.",
   });
   expect(d.item(filter)).toMatchObject({ stage: "Doing", worker: { name: "Builder" } });
 });
@@ -638,7 +644,7 @@ const sent: Record<string, (d: IdeaDesk) => string> = {
 };
 for (const [who, send] of Object.entries(sent))
   test(`no move ends the check that waits for ${who} (H33, B133)`, async () => {
-    for (const to of ["Done", "Doing", "To do"]) {
+    for (const to of ["Done", "In progress", "To do"]) {
       const d = new IdeaDesk(now);
       const id = send(d);
       const { revision } = d.p;
@@ -653,7 +659,7 @@ for (const [who, send] of Object.entries(sent))
 test("nobody waits on what the owner put in Review, so it moves like anything else (H33, B133)", async () => {
   const reviewers = [null, { kind: "Agent" as const, name: "Scout" }];
   for (const reviewer of reviewers)
-    for (const to of ["Done", "Doing", "To do"]) {
+    for (const to of ["Done", "In progress", "To do"]) {
       const d = new IdeaDesk(now);
       const id = d.issue("Tune the filter", { reviewer });
       d.change(id, { stage: "Review" }, -20);
@@ -661,7 +667,7 @@ test("nobody waits on what the owner put in Review, so it moves like anything el
       const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
       const said = to === "Done" ? "You closed SY-1." : `Moved SY-1 to ${to}.`;
       expect(moved).toMatchObject({ ok: true, text: said });
-      expect(d.item(id).stage).toBe(to);
+      expect(d.item(id).stage).toBe(stage(to).id);
       // Done is an answer to it, which goes back as any other does (B166).
       if (to === "Done") {
         expect(moved.undo).toBeUndefined();
@@ -669,7 +675,7 @@ test("nobody waits on what the owner put in Review, so it moves like anything el
         expect(text).toBe("Undone. SY-1 is back in Review.");
       } else {
         expect(moved.undo).toBe("Review");
-        const back = { from: to, back: true };
+        const back = { from: stage(to).id, back: true };
         expect(await moveIssue(writes(d), d.p, id, stage("Review"), prefs, back)).toMatchObject({
           ok: true,
           text: "Undone. SY-1 is back in Review.",
@@ -693,7 +699,9 @@ test("a check under a hold isn't in the Inbox, and no move ends it (B70, B133)",
   const id = d.issue("Tune the filter");
   d.deliver(id, -20);
   d.act({ type: "hold", id, reason: "The parts are late" }, -15);
-  const moved = await moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "Review" });
+  const moved = await moveIssue(writes(d), d.p, id, stage("In progress"), prefs, {
+    from: "Review",
+  });
   expect(moved).toMatchObject({ ok: false, check: true });
   expect(askRow(d.p, d.item(id))).toBeUndefined();
 });
@@ -718,34 +726,37 @@ test("an issue an agent moved meanwhile stays where it is, and the move says whe
   const moved = await moveIssue(sends, seen, panel, stage("Review"), prefs, { from: "To do" });
   expect(moved).toMatchObject({
     ok: false,
-    text: "Somebody has moved SY-1 to Doing since, so it stays there.",
+    text: "Someone already moved SY-1 to In progress, so Hub left it there.",
   });
 });
 
 test("a move that changes more than the status offers no Undo (B133)", async () => {
   const d = new IdeaDesk(now);
   const filter = d.issue("Tune the filter");
-  // Nobody has it any more once it is back in To do.
+  // Nobody has it now once it is back in To do.
   d.act({ type: "claim", id: filter, worker: { kind: "Human", name: "Owner" } }, -10);
   const moved = await moveIssue(writes(d), d.p, filter, stage("To do"), prefs, { from: "Doing" });
   expect(moved.ok).toBe(true);
   expect(moved.undo).toBeUndefined();
 });
 
-test("what the owner put in Review goes back, unless somebody sent it since (B133)", async () => {
-  for (const from of ["Doing", "Done"]) {
+test("what the owner put in Review goes back, unless someone sent it since (B133)", async () => {
+  for (const [from, name] of [
+    ["Doing", "In progress"],
+    ["Done", "Done"],
+  ] as const) {
     const d = new IdeaDesk(now);
     const id = d.issue("Tune the filter", { stage: from });
     const back = () =>
-      moveIssue(writes(d), d.p, id, stage(from), prefs, { from: "Review", back: true });
+      moveIssue(writes(d), d.p, id, stage(name), prefs, { from: "Review", back: true });
     const moved = await moveIssue(writes(d), d.p, id, stage("Review"), prefs, { from });
     expect(moved).toMatchObject({ ok: true, undo: from });
-    expect(await back()).toMatchObject({ ok: true, text: `Undone. SY-1 is back in ${from}.` });
+    expect(await back()).toMatchObject({ ok: true, text: `Undone. SY-1 is back in ${name}.` });
     expect(d.item(id).stage).toBe(from);
     await moveIssue(writes(d), d.p, id, stage("Review"), prefs, { from });
     d.deliver(id, -1);
     const late = await back();
-    expect(late.text).toBe("SY-1 is waiting for a check, so it stays in Review.");
+    expect(late.text).toBe("SY-1 is waiting for a review, so it stays in Review.");
     expect(late.check).toBeUndefined();
   }
 });
@@ -765,7 +776,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.delegate();
       return d.closed("Tune the filter", -20).id;
     },
-    asks: "Coordinator closed this, and you haven't looked at it yet. Open it again?",
+    asks: "Coordinator closed this, and you haven't looked at it yet. Reopen it?",
   },
   "what the owner looked at after that": {
     make: (d) => {
@@ -774,7 +785,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.act({ type: "close", id, request: spot }, -10);
       return id;
     },
-    asks: "You checked this after Coordinator closed it, and that won't count any more. Open it again?",
+    asks: "You reviewed this after Coordinator closed it, and that will no longer count. Reopen it?",
   },
   "what the owner approved": {
     make: (d) => {
@@ -782,7 +793,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.act({ type: "close", id, request: d.deliver(id, -20) }, -10);
       return id;
     },
-    asks: "You approved this, and that won't count any more. Open it again?",
+    asks: "You approved this, and that will no longer count. Reopen it?",
   },
   "what a requirement counts on": {
     make: (d) => {
@@ -792,7 +803,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.check([need], -10);
       return id;
     },
-    asks: "You checked “Stay in tune” with this done, and that won't count any more. Open it again?",
+    asks: "You reviewed “Stay in tune” after this was done, and that will no longer count. Reopen it?",
   },
   "what an agent finished for itself": {
     make: (d) => {
@@ -803,7 +814,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.act({ type: "review", id, note: "Read" }, -20, "Builder");
       return id;
     },
-    asks: "Builder finished this. Open it again?",
+    asks: "Builder finished this. Reopen it?",
   },
 };
 for (const [what, { make, asks }] of Object.entries(done))
@@ -814,7 +825,7 @@ for (const [what, { make, asks }] of Object.entries(done))
     expect(d.item(id).stage).toBe("Done");
     expect(reopenAsks(d.p, id)).toBe(asks);
     const move = (sure?: string) =>
-      moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "Done", sure });
+      moveIssue(writes(d), d.p, id, stage("In progress"), prefs, { from: "Done", sure });
     const first = await move();
     if (!asks) {
       expect(first).toMatchObject({ ok: true, undo: "Done" });
@@ -832,31 +843,33 @@ test("the question names up to two requirements, and counts more (B133)", () => 
   const id = d.piece("Tune the filter", needs);
   d.change(id, { stage: "Done" }, -20);
   d.check(needs.slice(0, 2), -15);
-  expect(reopenAsks(d.p, id)).toMatch(/^You checked “Stay in tune” and “Run for a day” with/);
+  expect(reopenAsks(d.p, id)).toMatch(
+    /^You reviewed “Stay in tune” and “Run for a day” after this was done/,
+  );
   d.check(needs.slice(2), -10);
-  expect(reopenAsks(d.p, id)).toMatch(/^You checked 3 requirements with/);
+  expect(reopenAsks(d.p, id)).toMatch(/^You reviewed 3 requirements after this was done/);
 });
 
-test("a move says so when somebody dropped the issue meanwhile, or kept it for later (B133)", async () => {
+test("a move says so when someone dropped the issue meanwhile, or kept it for later (B133)", async () => {
   const d = new IdeaDesk(now);
   const [gone, same, bug] = [d.issue("Add a fan"), d.issue("Cool the case"), d.bug("It rattles")];
   d.decide(bug, { outcome: "accept" }, -15, "");
   d.act({ type: "dismiss", id: gone }, -5);
   const move = (id: string) =>
-    moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "To do" });
+    moveIssue(writes(d), d.p, id, stage("In progress"), prefs, { from: "To do" });
   expect(await move(gone)).toMatchObject({
     ok: false,
-    text: "It was just decided that SY-1 won't be done.",
+    text: "Someone just decided not to do SY-1.",
   });
   d.decide(bug, { outcome: "back" }, -4, "");
   d.decide(bug, { outcome: "park" }, -3, "");
   expect((await move(bug)).text).toBe("SY-3 was kept for later a moment ago.");
   d.decide(bug, { outcome: "back" }, -2, "");
-  expect((await move(bug)).text).toBe("SY-3 isn't sorted yet, so it can't be moved.");
+  expect((await move(bug)).text).toBe("Nobody has decided on SY-3 yet, so it can't be moved.");
   d.decide(bug, { outcome: "merge", into: same } as never, -1, "");
   expect((await move(bug)).text).toBe("SY-3 was merged into SY-2 a moment ago.");
   const put = await placeIssue(writes(d), d.p, gone, prefs.priorities, same);
-  expect(put.text).toBe("It was just decided that SY-1 won't be done.");
+  expect(put.text).toBe("Someone just decided not to do SY-1.");
 });
 
 /* The backlog */
@@ -913,7 +926,7 @@ test("the backlog has what agents take next, in their order, by project (W17, W2
     ids: { length: 3 },
   });
   expect(backlog(d).groups[1]?.still).toBe(
-    "Agents don't take anything from here while the project is paused.",
+    "Agents won't start anything here while the project is paused.",
   );
 });
 
@@ -923,9 +936,9 @@ test("the backlog says in a few words why something can't be taken yet (W17, B13
   const says = (id: string) => barWords(row(d, id), { standard: undefined, now: now.getTime() });
   expect(says(first)).toBeUndefined();
   const second = d.issue("Second", { dependencies: [first] });
-  expect(says(second)).toEqual({ text: "Waiting for SY-1" });
+  expect(says(second)).toEqual({ text: "Blocked by SY-1" });
   d.act({ type: "hold", id: second, reason: "Not now" }, -5);
-  expect(says(second)?.text).toBe("On hold, waiting for SY-1");
+  expect(says(second)?.text).toBe("On hold, blocked by SY-1");
   const third = d.issue("Third", { assignee: { kind: "Agent", name: "Scout" } });
   expect(says(third)?.text).toBe("For Scout");
   // What waits for the owner is all that is said, whoever has it.
@@ -949,10 +962,10 @@ test("a move in the backlog writes the order Hub keeps, and nothing else moves (
   expect(order()).toEqual([one, two, three]);
   const put = (id: string, before: string | undefined) =>
     placeIssue(writes(d), d.p, id, prefs.priorities, before);
-  expect((await put(three, one)).text).toBe("SY-3 is number 1 in the backlog now.");
+  expect((await put(three, one)).text).toBe("SY-3 is now number 1 in the backlog.");
   expect(order()).toEqual([three, one, two]);
   expect(d.p.history.at(-1)?.work).toMatchObject({ type: "order", ids: [three] });
-  expect((await put(three, undefined)).text).toBe("SY-3 is number 3 in the backlog now.");
+  expect((await put(three, undefined)).text).toBe("SY-3 is now number 3 in the backlog.");
   expect(order()).toEqual([one, two, three]);
   // While it is saved it stands there already, with one an agent has added since.
   expect(backlogIds(d.p, prefs.priorities, [two, one])).toEqual([two, one, three]);
@@ -971,7 +984,7 @@ test("Hub keeps the first 50 places, and says so for one further down (B133)", a
   const revision = d.p.revision;
   const far = await placeIssue(writes(d), d.p, ids[52] ?? "", prefs.priorities, ids[51]);
   expect(far).toMatchObject({ ok: false, text: farWords });
-  expect(farWords).toMatch(/^Hub keeps the order you set for 50 issues in each project\./);
+  expect(farWords).toMatch(/^Hub only keeps your order for each project's first 50 issues\./);
   expect(d.p.revision).toBe(revision);
 });
 
@@ -1012,9 +1025,11 @@ test("what waits for an epic under Later is folded away with its epic, and comes
   ]);
   expect(backlogIds(d.p, prefs.priorities)).toContain(strap);
   expect(backlog(d).fromLater).toBe(1);
-  expect(orderChanged(2)).toMatch(/^The backlog goes by priority now, and the 2 issues you had/);
-  expect(laterWords(1)).toBe("1 waits for an epic under Later");
-  expect(laterWords(7)).toBe("7 wait for epics under Later");
+  expect(orderChanged(2)).toMatch(
+    /^The backlog is now sorted by priority, and the 2 issues you had/,
+  );
+  expect(laterWords(1)).toBe("1 issue in an epic under Later");
+  expect(laterWords(7)).toBe("7 issues in epics under Later");
   d.change(epic, { lane: "Next" });
   expect(folded()).toEqual([]);
   expect(backlogIds(d.p, prefs.priorities).slice(3)).toEqual([later, step, strap]);
@@ -1151,7 +1166,7 @@ test("where everything stood, each row, card and count is as it is now (B141, W2
   if (board.tab !== "board") throw Error("No board");
   const toDo = board.board.columns[0];
   expect(texts(toDo?.cards ?? [])).toMatchObject({
-    ...{ "Draw the front panel": "Moved to Doing", "Hear stations at night": "gone" },
+    ...{ "Draw the front panel": "Moved to In progress", "Hear stations at night": "gone" },
     "Wire the jack": "",
   });
   // The head counts what belongs there now, whatever still stands there.
@@ -1160,7 +1175,7 @@ test("where everything stood, each row, card and count is as it is now (B141, W2
   const backlog = liveView(had.backlog.view, saved("backlog"));
   if (backlog.tab !== "backlog") throw Error("No backlog");
   const group = backlog.backlog.groups.find(({ project }) => project.id === d.p.id);
-  expect(texts(group?.rows ?? [])["Draw the front panel"]).toBe("Moved to Doing");
+  expect(texts(group?.rows ?? [])["Draw the front panel"]).toBe("Moved to In progress");
   expect(group?.ids).toContain(panel);
   expect(group?.now).not.toContain(panel);
   expect(group?.now).toContain(jack);
@@ -1175,7 +1190,7 @@ test("where everything stood, each row, card and count is as it is now (B141, W2
   // A line above the rows stays as well, and says what is so now.
   const there = saved("list", { filters: { ...noFilters, words: "SY-2" } });
   const line = liveView(asked.view, there);
-  expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 fits your filters now.");
+  expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 matches your filters now.");
 });
 
 test("one epic narrows the list, the board and the backlog, and rows say which they are in (B152)", () => {
@@ -1218,7 +1233,7 @@ test("one epic narrows the list, the board and the backlog, and rows say which t
   // One that is named by its number says which epic it is in.
   const named = rows.get(lid)?.key ?? "";
   const told = letThrough(ask(d, { filters: { epic: at(sound), words: named } }));
-  expect(told.asked?.text).toBe(`${named} is in “Box”, so the filters leave it out.`);
+  expect(told.asked?.text).toBe(`${named} is in “Box”, so the filters hide it.`);
   const words = letThrough(ask(d, { filters: { epic: at(sound), words: "print" } }));
   expect(words.hidden?.show?.filters.epic).toBe("any");
   expect(isFiltered({ ...noFilters, epic: "none" }, true)).toBe(true);
@@ -1271,7 +1286,7 @@ test("a saved view keeps the filters, the order and which view it is (W21, B133)
     view: { ...mine, filters: { ...mine.filters, type: "work" } },
     gone: "The type this view was for is gone, so it shows more than before.",
   });
-  // The same goes for one of an epic that isn't there any more, and one that is closed still is.
+  // The same goes for one of an epic that is no longer there, and one that is closed still is.
   const d = new IdeaDesk(now);
   const sound = d.issue("Sound", { kind: "Epic", stage: "Done" });
   const inSound = { ...mine, filters: { ...mine.filters, epic: pictureId(d.p, sound) } };

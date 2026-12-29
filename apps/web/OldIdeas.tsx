@@ -24,10 +24,8 @@ export function OldIdeas({
     <>
       <Title>{oldTitle(ideas.length)}</Title>
       <p>
-        {ideas.length === 1
-          ? "Would you still like to do this?"
-          : "Would you still like to do these?"}{" "}
-        <b>Keep for later</b> puts one aside for another month.
+        {ideas.length === 1 ? "Do you still want to do this?" : "Do you still want to do these?"}{" "}
+        <b>Keep for later</b> puts an idea aside for another month.
       </p>
       <ul className="old-ideas">
         {ideas.map((idea, at) => {
@@ -62,7 +60,7 @@ export function OldIdeas({
         <div className="req-form">
           <div className="actions">
             <button type="button" className="primary" data-answer onClick={() => from(0)}>
-              {ideas.length === 1 ? "Look at it" : "Look at them one by one"}
+              {ideas.length === 1 ? "Show idea" : "Show ideas"}
             </button>
           </div>
         </div>

@@ -108,7 +108,7 @@ test("the lengths hold: 1,800 characters for all, 900 for a project, 30,000 for 
     expect(refused(() => h.save(forDocument(uuid()), text))).toContain("needs a title");
   expect(refused(() => h.save(forDocument(uuid()), boatyard))).not.toBe("went through");
   expect(refused(() => h.save(shared, knots))).not.toBe("went through");
-  // Rules of a project that isn't in Hub, or not any more.
+  // Rules of a project that is no longer in Hub, or not.
   expect(refused(() => h.save(forProject("nowhere"), dinghy))).toBe("invalid");
   h.store.remove(h.radio);
   expect(refused(() => h.save(forProject(h.radio), dinghy))).toBe("invalid");
@@ -185,7 +185,7 @@ test("a suggestion changes nothing before the owner's yes, and their no and thei
   h.store.close();
 });
 
-test("an answer to a suggestion goes back whole, until somebody goes on from it (B166, B156)", async () => {
+test("an answer to a suggestion goes back whole, until someone goes on from it (B166, B156)", async () => {
   const h = await bench();
   h.save();
   const answer = (suggestion: string, approve: boolean, read = h.now()?.now.n ?? 0) => {

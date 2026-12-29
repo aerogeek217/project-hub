@@ -80,7 +80,11 @@ function awayWords({ waiting, silent, away }: Reach) {
     who.length ? [`${names(who)} ${who.length > 1 ? more : one}`] : [];
   const parts = [
     ...say(waiting, "hasn't seen this yet", "haven't seen this yet"),
-    ...say(silent, "will see it when it next asks Hub", "will see it when they next ask Hub"),
+    ...say(
+      silent,
+      "will see it the next time it checks in",
+      "will see it the next time they check in",
+    ),
     ...say(away, "isn't connected", "aren't connected"),
   ];
   const last = parts.pop();
@@ -181,7 +185,7 @@ type RowProps<Is extends Said["is"]> = {
 export const whomWords = (whom: readonly string[] | undefined) =>
   whom && (whom.length ? `To ${names(whom.map(agentName))}` : "To anyone");
 /**
- * What is written to the owner says so for good, and so does what an agent asks somebody else, so
+ * What is written to the owner says so for good, and so does what an agent asks someone else, so
  * that the two are never mixed up (B148).
  */
 export const Marks = ({ yours, whom }: { yours: boolean; whom?: string | undefined }) => (
@@ -391,11 +395,11 @@ const MessageRow = memo(function MessageRow({
                     </p>
                     {!at.known && (
                       <button type="button" onClick={() => pick(() => acts.seenIt(m))}>
-                        Mark as seen
+                        Mark as read
                       </button>
                     )}
                     <button type="button" onClick={() => pick(() => acts.copy(m))}>
-                      Copy a link to this message
+                      Copy link
                     </button>
                   </>
                 )}
@@ -588,16 +592,16 @@ function Deed({
           </>
         );
       default: {
-        if (one.item === null) return "moved this back among the topics about the whole project";
+        if (one.item === null) return "made this a topic about the whole project again";
         const p = projects.find((p) => p.id === ((one.is !== "moved" && one.project) || home.id));
         const { items, keys } = p ? issuesIn(p) : {};
         const item = items?.get(one.item);
-        const did = { made: "made", linked: "linked", moved: "moved this to" }[one.is];
+        const did = { made: "created", linked: "linked", moved: "moved this to" }[one.is];
         // It can be gone, or so new that this window doesn't have it yet.
         if (!p || !item) return `${did} an issue Hub can't show right now`;
         return (
           <>
-            {one.is === "made" ? "made an issue from this topic:" : did}{" "}
+            {one.is === "made" ? "created an issue from this topic:" : did}{" "}
             <button
               type="button"
               className="text-link"

@@ -1,11 +1,13 @@
 import type { Project } from "../contracts";
 import { leftAlone, type ProjectStatus } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
+import { markedAt } from "./computerOnly";
 import { counted, nextUpCompare } from "./focus";
 import { itemKeys } from "./keys";
 import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { claimWaits } from "./levels";
 import { hubNames, type Names } from "./names";
+import { closedTo } from "./reach";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { blockedBy, gateOf, reservedBy, scopeRequired, sharing, workspace } from "./work";
@@ -83,6 +85,8 @@ export const plannedWork = (p: Project, rank: Rank, now = Date.now()): Item[] =>
   nextWork(p, rank, now).planned;
 
 export const barReasons = [
+  "computer",
+  "cloud",
   "inactive",
   "claimed",
   "assigned",
@@ -99,17 +103,25 @@ export type Bar = { reason: (typeof barReasons)[number]; by?: string[] };
 /**
  * Everything that keeps one item from starting, for whoever asks. `agent` is the name of an
  * agent: what is assigned to it isn't in its own way. `standard` is the owner's default review
- * level, which decides whether a plan comes first (B63).
+ * level, which decides whether a plan comes first (B63). `client` says whether whoever asks is in
+ * the cloud, where work that is only for the owner's computer isn't for them (B191).
  */
 export function barsOn(
   p: Project,
   item: Item,
-  { agent, standard, now }: { agent?: string; standard?: ReviewSetting; now: number },
+  {
+    agent,
+    client,
+    standard,
+    now,
+  }: { agent?: string; client?: string; standard?: ReviewSetting; now: number },
 ): Bar[] {
   const { items } = workspace(p);
   const keys = itemKeys(p);
   const named = (ids: readonly string[]) => ids.map((id) => keys.get(id) ?? id);
   const bars: Bar[] = [];
+  const closed = closedTo(p, client, item, items, now);
+  if (closed) bars.push({ reason: closed });
   const live = !!item.lease && Date.parse(item.lease.until) > now;
   if (live) bars.push({ reason: "claimed", ...(item.worker ? { by: [item.worker.name] } : {}) });
   // Handed to someone, or given to them: theirs, also before they have claimed it.
@@ -146,6 +158,8 @@ export type NextRow = {
   /** It is assigned to the caller by name. */
   yours?: true;
   bars?: Bar[];
+  /** It's only for agents on the owner's computer (B191). */
+  computerOnly?: true;
   /** Whoever claims it has to say what it writes, as this project asks (B72). */
   scopeRequired?: true;
 };
@@ -163,6 +177,7 @@ export function nextRows(
   rank: Rank,
   o: {
     agent?: string;
+    client?: string;
     standard?: ReviewSetting;
     inactive?: Inactive;
     now?: number;
@@ -191,6 +206,7 @@ export function nextRows(
         ready: !bars.length,
         ...(mine ? { yours: true as const } : {}),
         ...(bars.length ? { bars } : {}),
+        ...(markedAt(item, items) ? { computerOnly: true as const } : {}),
         ...(scoped && item.resources === undefined ? { scopeRequired: true as const } : {}),
       };
     });

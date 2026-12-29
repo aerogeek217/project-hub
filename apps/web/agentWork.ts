@@ -18,14 +18,14 @@ import { useNames } from "./Settings";
 
 /* What the owner does with agents' work on Agents (H27): gives it to one, or takes it over. */
 
-const unsure = "Hub can't tell whether this was saved. Look at the issue before you try again.";
+const unsure = "Hub can't tell whether this was saved. Check the issue before you try again.";
 /** A full disk says itself what to do, and all else has words of its own below. */
 const reasonOf = ({ reason, why }: Extract<WorkResult, { ok: false }>) =>
   reason === "storage" && why ? why : reason;
 /** The same as anywhere, where the next press already goes by what this page has read since. */
 const words: Partial<Record<string, string>> = {
   ...messages,
-  conflict: "Somebody changed this project just now, so nothing was saved. Try again.",
+  conflict: "Someone changed this project just now, so nothing was saved. Try again.",
 };
 
 /**
@@ -37,9 +37,9 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
   const item = workspace(p).items.get(seen.id);
   const name = itemKeys(p).get(seen.id) ?? quoted(seen.title);
   const nothing = "Nothing was saved.";
-  if (!item) return `${name} isn't in this project any more. ${nothing}`;
-  if (item.stage === "Done") return `${name} is done already, so there's nothing to take over.`;
-  if (setAside(item)) return `${name} isn't planned any more, so there's nothing to take over.`;
+  if (!item) return `${name} is no longer in this project. ${nothing}`;
+  if (item.stage === "Done") return `${name} is already done, so there's nothing to take over.`;
+  if (setAside(item)) return `${name} is no longer planned, so there's nothing to take over.`;
   const { worker } = item;
   const who = worker && workerName(worker);
   const holds = [item, ...tasksOf(p, item)].find(
@@ -47,16 +47,18 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
   );
   if (holds?.worker && holds.lease) {
     const has = workerName(holds.worker);
-    if (has === "you") return `You're working on ${name} already.`;
+    if (has === "you") return `You're already working on ${name}.`;
     return holds.worker.name === agent
       ? `${has} is working on ${name} again. ${nothing}`
       : `${has} is working on ${name} now. ${nothing}`;
   }
   if (item.stage === "Review" && seen.stage !== "Review")
-    return `${who ?? "Somebody"} has finished ${name} in the meantime, and it's waiting for a check. ${nothing}`;
-  if (item.stage !== seen.stage) return `${name} is in ${names[item.stage]} now. ${nothing}`;
+    return `${who ?? "Someone"} has already finished ${name}, and it's waiting for a review. ${nothing}`;
+  if (item.stage !== seen.stage) return `${name} has moved to ${names[item.stage]}. ${nothing}`;
   if (worker?.kind !== seen.worker?.kind || worker?.name !== seen.worker?.name)
-    return who ? `${name} is with ${who} now. ${nothing}` : `Nobody has ${name} now. ${nothing}`;
+    return who
+      ? `${name} is with ${who} now. ${nothing}`
+      : `Nobody is working on ${name} now. ${nothing}`;
   return undefined;
 }
 
@@ -97,10 +99,10 @@ export function useAgentWork(
           taken = !row;
           return row && { action: dispatchAction(row.item, agent) };
         });
-        if (taken) say(`${name} isn't free any more, so nothing was saved.`);
+        if (taken) say(`${name} is no longer available, so nothing was saved.`);
         else if (sent.ok)
           say(
-            `You gave ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
+            `You assigned ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
           );
         else refused(sent, id);
         return sent.ok && !taken;
@@ -119,15 +121,15 @@ export function useAgentWork(
           since = movedOn(p, item, agent, names);
           return since ? undefined : { action: { type: "claim", id, worker: owner } };
         });
-        // Somebody can have claimed it at the same moment, and the project says who.
+        // Someone can have claimed it at the same moment, and the project says who.
         since ??= sent.ok ? undefined : movedOn(sent.project, item, agent, names);
         if (since) say(since);
         else if (!sent.ok) refused(sent, id);
         else
           say(
             tasks
-              ? `${name} is yours now. ${who} can still finish the issues of its own that it has started under it, but can't add any more.`
-              : `${name} is yours now, and ${who} can't change it any more.`,
+              ? `${name} is yours now. ${who} can still finish the subtasks it has started, but can't start new ones.`
+              : `${name} is yours now, and ${who} can no longer change it.`,
           );
       }),
   };

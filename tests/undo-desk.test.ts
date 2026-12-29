@@ -49,7 +49,7 @@ test("the line on an issue has Undo while nobody acted on the answer, and then s
   const wrote = [{ on: id, agent: "Builder", at: new Date(now.getTime() - 1000).toISOString() }];
   expect(answerLine(d.p, id, { ...state, wrote })?.way).toMatchObject({
     ended: { text: "Builder has written about this since." },
-    offers: [{ does: "open", item: id, label: "Open the issue again" }],
+    offers: [{ does: "open", item: id, label: "Reopen" }],
   });
   const fields = { ...fieldsOf(d.item(id)), title: "Smooth both knobs" };
   d.act({ type: "edit", id, fields }, -8, "Builder");
@@ -74,7 +74,7 @@ test("each button is there only while it works", () => {
   };
   expect(offers()).toEqual({ undo: true });
   d.claim(id, -14);
-  expect(offers()).toEqual([["take", "Take the work back"]]);
+  expect(offers()).toEqual([["take", "Stop Builder's work"]]);
   // Its hold is over by then, so there is nobody to take it from.
   expect(wayBack(d.p, event, id, { now: now.getTime() + 60 * 60_000 })).toMatchObject({
     offers: [],
@@ -82,7 +82,7 @@ test("each button is there only while it works", () => {
   const check = d.act({ type: "review", id, note: "Ready", release: true }, -5, "Builder");
   expect(offers()).toEqual([["fix", fixWords]]);
   d.act({ type: "close", id, request: check }, -4);
-  expect(offers()).toEqual([["open", "Open the issue again"]]);
+  expect(offers()).toEqual([["open", "Reopen"]]);
   // Nothing is said of what isn't an answer, or was taken back.
   expect(wayBack(d.p, 1, id, state)).toBeUndefined();
   expect(wayBack(d.p, last(d) + 5, id, state)).toBeUndefined();
@@ -96,22 +96,22 @@ test("what let something else begin says what that is, with a way to take it bac
   expect(wayBack(d.p, event, id, state)).toEqual({ undo: true });
   d.claim(next, -5);
   expect(wayBack(d.p, event, id, state)).toMatchObject({
-    ended: { text: "Builder has already started on SY-2, which was waiting for this.", on: next },
+    ended: { text: "Builder has already started on SY-2, which was blocked by this.", on: next },
     offers: [
-      { does: "take", item: next, label: "Take SY-2 back" },
+      { does: "take", item: next, label: "Stop Builder's work on SY-2" },
       { does: "open", item: id },
     ],
   });
   const sends = ownerWrites(d);
   expect(await takeWork(sends, d.p, next, state.now)).toMatchObject({
     ok: true,
-    text: "You took SY-2 back from Builder. Nobody is working on it now.",
+    text: "You stopped Builder's work on SY-2. Nobody is working on it now.",
   });
   // Pressed a moment too late it writes nothing, and says so.
   const had = d.p.revision;
   expect(await takeWork(sends, d.p, next, state.now)).toMatchObject({
     ok: true,
-    text: "Nobody is working on SY-2 any more.",
+    text: "Nobody is working on SY-2 now.",
   });
   expect(d.p.revision).toBe(had);
 });
@@ -126,14 +126,14 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   sends.see(read);
   expect(await takeBack(sends, read, event, view)).toMatchObject({
     ok: true,
-    text: "Undone. SY-1 waits for your check again.",
+    text: "Undone. SY-1 is waiting for your review again.",
   });
   // Pressed in another window, which still has it as given.
   const revision = d.p.revision;
   const other = ownerWrites(d);
   expect(await takeBack(other, read, event, view)).toMatchObject({
     ok: true,
-    text: "You've taken that back already.",
+    text: "You've already undone that.",
   });
   expect(d.p.revision).toBe(revision);
 
@@ -149,6 +149,22 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   expect(d.item(id).stage).toBe("Review");
 });
 
+test("after Undo a check is said to wait for whoever has it by now (B181)", async () => {
+  const says = async (checker?: { mine: boolean; name?: string }) => {
+    const d = new IdeaDesk(now);
+    const id = d.issue("Smooth the knob", { reviewer: { kind: "Agent", name: "Checker" } });
+    const request = d.deliver(id, -20);
+    d.act({ type: "close", id, request } as WorkInput, -10);
+    const by = checker ? { ...view, checker: () => checker } : view;
+    return (await takeBack(ownerWrites(d), d.p, last(d), by)).text;
+  };
+  expect(await says()).toBe("Undone. SY-1 is waiting for Checker's review again.");
+  expect(await says({ mine: true })).toBe("Undone. SY-1 is waiting for your review again.");
+  expect(await says({ mine: false, name: "Third" })).toBe(
+    "Undone. SY-1 is waiting for Third's review again.",
+  );
+});
+
 test("a reply that got lost takes it back once, and what wasn't saved can be tried again", async () => {
   const { d } = approved();
   const event = last(d);
@@ -156,7 +172,7 @@ test("a reply that got lost takes it back once, and what wasn't saved can be tri
   d.lost = 1;
   expect(await takeBack(sends, d.p, event, view)).toMatchObject({
     ok: true,
-    text: "Undone. SY-1 waits for your check again.",
+    text: "Undone. SY-1 is waiting for your review again.",
   });
   expect(d.p.history.filter(({ work }) => work?.type === "undo")).toHaveLength(1);
   const second = approved(d, "Tune the filter");
@@ -198,7 +214,7 @@ test("the bar says how things stand now, and goes when there is nothing left to 
   expect(says()).toEqual({ undo: true });
   // Taken back in another window, it says the same there.
   await undo(d, event);
-  expect(says()).toEqual({ text: "Undone. SY-1 waits for your check again.", back: true });
+  expect(says()).toEqual({ text: "Undone. SY-1 is waiting for your review again.", back: true });
 
   // Sent back, taken up, and handed in again: the last of these is what counts.
   d.act({ type: "return", id, note: "It's rough" }, -9);
@@ -213,7 +229,7 @@ test("the bar says how things stand now, and goes when there is nothing left to 
   const again = d.act({ type: "review", id, note: "Smooth", release: true }, -7, "Builder");
   expect(says(back)).toMatchObject({
     text: "You sent SY-1 back. Builder has handed it in again.",
-    open: { request: again, label: "Open the check" },
+    open: { request: again, label: "Open the review" },
   });
 
   // Once the owner has gone on themselves there is nothing left to say of it.
@@ -236,7 +252,7 @@ test("the bar says how things stand now, and goes when there is nothing left to 
     -1,
     "Builder",
   );
-  expect(says(...both)).toEqual({ more: "They can't be taken back any more." });
+  expect(says(...both)).toEqual({ more: "They can no longer be undone." });
 });
 
 test("a newer plan or a question is what the bar leads to", () => {

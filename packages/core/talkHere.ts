@@ -21,7 +21,7 @@ import {
  * order, how each topic stands, and who hears of what the owner writes. Pure.
  */
 
-/** Whether somebody should still answer it. */
+/** Whether someone should still answer it. */
 export const waitsStill = (d: Discussion, spot: Spot | undefined) =>
   d.kind !== "update" && !isOver(d) && !d.answered && !overWith(d, spot);
 const isOwner = (who: { kind: string } | null) => who?.kind === "Owner";
@@ -81,7 +81,7 @@ export const talkRows = (p: Project, talk: Talk | undefined, item: string): Talk
 ];
 /** A topic that left the issue while the owner was writing in it here, and where it is now. */
 export type LeftRow = { is: "left"; id: string; d: Discussion; on: Item | undefined };
-/** Those of `written` that aren't on this issue any more. */
+/** Those of `written` that are no longer on this issue. */
 export const leftHere = (
   p: Project,
   talk: Talk | undefined,
@@ -165,12 +165,12 @@ export function talkList<R extends Row>(
   };
 }
 /** What the closed part says of it. That it waits for the owner stands above the title (W26). */
-export function talkNote(rows: readonly TalkRow[], linked: number): string {
+export function talkNote(rows: readonly TalkRow[], linked?: number): string {
   const open = rows.filter(isOpen).length;
   if (open) return `${open} open`;
   const fresh = rows.reduce((sum, row) => sum + (row.is === "topic" ? row.at.fresh.length : 0), 0);
   if (fresh) return `${fresh} new`;
-  return rows.length + linked ? `${rows.length + linked}` : "";
+  return linked !== undefined && rows.length + linked ? `${rows.length + linked}` : "";
 }
 /** Whether it is open when the owner comes to the issue. */
 export const talkStands = (rows: readonly TalkRow[]) =>
@@ -181,39 +181,43 @@ export function standsHere(d: Discussion, spot: Spot): string {
   if (d.state === "resolved") return "Closed";
   if (d.kind === "update") return "";
   if (d.answered) return "Answered";
-  if (overWith(d, spot)) return "Nobody has to answer this any more";
+  if (overWith(d, spot)) return "This no longer needs an answer";
   if (!d.to) return "Nobody has answered yet";
   return isOwner(d.to) ? "Waiting for your answer" : `Waiting for ${nameIn(d.to)} to answer`;
 }
 
 /**
  * Who hears of what the owner writes on an issue, for the line below the box, and the name in it.
- * `reaches` says whether an agent of that name has access now, and `to` is an agent it is written to.
+ * `reaches` says whether an agent of that name has access now, `to` is an agent it is written to, and
+ * `left` that whoever had it has stopped working on it.
  */
 export function hearsWords(
   { holder, item, hears }: Spot,
   asks: boolean,
   reaches: (name: string) => boolean,
   to?: string,
+  left = false,
 ): { text: string; name?: string } {
   if (to !== undefined) {
     const name = agentName(to);
     const text = reaches(to)
       ? "will see this."
-      : "isn't connected now. It will see this once it is.";
+      : "isn't connected right now, but will see this once it is.";
     return { text: `${name} ${text}`, name };
   }
   if (holder?.kind === "Agent") {
     const name = agentName(holder.name);
     const text = reaches(holder.name)
       ? `${name} will see this.`
-      : `${name} has this, but isn't connected now. It will see this once it is.`;
+      : `${name} isn't connected right now, but will see this once it is.`;
     return { text, name };
   }
-  if (holder?.kind === "Human") {
+  // Nobody has what is done or put away, or will take it.
+  const over = item.stage === "Done" || item.suggestion === "dismissed";
+  if (holder?.kind === "Human" && !over) {
     const name = personName(holder.name);
     return {
-      text: `${name} has this, and Hub can't tell people. Agents in this project can read it here.`,
+      text: `This is assigned to ${name}, but Hub can't notify people. Agents in this project can read it here.`,
       name,
     };
   }
@@ -227,11 +231,12 @@ export function hearsWords(
     return { text: `${name}${others} working on part of this and will see it.`, name };
   }
   if (asks) return { text: "Any agent in this project can answer this." };
-  if (holder) return { text: "You have this yourself. Agents can read what you write here." };
-  // Nobody will take what is done or put away.
-  if (item.stage === "Done" || item.suggestion === "dismissed")
-    return { text: "Agents in this project can read this here." };
-  return { text: "Nobody has this yet. The agent that takes it will see what you write." };
+  if (over) return { text: "Agents in this project can read this here." };
+  if (holder && !left)
+    return { text: "This is assigned to you. Agents can read what you write here." };
+  return {
+    text: "Nobody is working on this right now. The agent that takes it on will see what you write.",
+  };
 }
 
 /** What there is to read in a topic: its messages, how it was closed, and why it was reopened. */

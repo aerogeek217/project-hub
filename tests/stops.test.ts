@@ -110,8 +110,8 @@ test("one alert for each stop, whose name stays, and that goes once work goes on
       title: "Tape machine",
       open: 2,
       waits: [
-        { for: "somebody to go on with it", issues: ["DE-2"] },
-        { for: "somebody to take it", issues: ["DE-3"] },
+        { for: "someone to continue it", issues: ["DE-2"] },
+        { for: "someone to take it", issues: ["DE-3"] },
       ],
       says: "Nobody has worked on this epic for 30 minutes or more, and 2 issues are still open. See that the work goes on. `waits` says what each issue waits for.",
       delivery: "queued",
@@ -161,12 +161,12 @@ test("it says what each open issue waits for, in a few words, and the rest in a 
   at(45);
   const [stop] = d.stops();
   expect(stop?.waits).toEqual([
-    { for: "a check by Lead", issues: ["DE-4"] },
+    { for: "a review by Lead", issues: ["DE-4"] },
     { for: "a hold to end: “The motor hasn't come yet”", issues: ["DE-5"] },
-    { for: "somebody to take it", issues: ["DE-6"] },
+    { for: "someone to take it", issues: ["DE-6"] },
     { for: "Fixer to start on it", issues: ["DE-7"] },
     { for: "DE-6", issues: ["DE-8"] },
-    { for: "a coordinator to sort it", issues: ["DE-9"] },
+    { for: "a coordinator to decide on it", issues: ["DE-9"] },
   ]);
   expect(stop?.open).toBe(8);
   expect(stop?.says).toMatch(/2 more are in `list`\.$/);
@@ -175,7 +175,7 @@ test("it says what each open issue waits for, in a few words, and the rest in a 
   const [many] = d.stops();
   expect(many?.open).toBe(48);
   expect(many?.waits).toContainEqual({
-    for: "somebody to take them",
+    for: "someone to take them",
     issues: ["DE-6", "DE-10", "DE-11", "DE-12", "DE-13"],
     more: 36,
   });
@@ -197,7 +197,7 @@ test("when all that is left waits for the owner it is still a stop, and says so 
     {
       waits: [
         { for: "the owner's answer", issues: ["DE-2"] },
-        { for: "the owner's check", issues: ["DE-3"] },
+        { for: "the owner's review", issues: ["DE-3"] },
       ],
       says: "Nobody has worked on this epic for 30 minutes or more, and 2 issues are still open. All of it waits for the owner, who has it in the Inbox. Go on elsewhere until they answer.",
     },
@@ -217,7 +217,7 @@ test("when all that is left waits for the owner it is still a stop, and says so 
   at(60);
   expect(d.names()).not.toContain(was);
   expect(d.stops()).toMatchObject([
-    { waits: [{ for: "somebody to go on with it" }, { for: "the owner's check" }] },
+    { waits: [{ for: "someone to continue it" }, { for: "the owner's review" }] },
   ]);
 });
 
@@ -324,7 +324,7 @@ test("what waits in triage alone is open too, and what was parked isn't (B163)",
   d.edit(id, { stage: "Done" });
   at(30);
   expect(d.stops()).toMatchObject([
-    { id: epic, open: 1, waits: [{ for: "a coordinator to sort it", issues: ["DE-3"] }] },
+    { id: epic, open: 1, waits: [{ for: "a coordinator to decide on it", issues: ["DE-3"] }] },
   ]);
   d.own({ type: "triage", id: idea, outcome: "park" });
   expect(d.names()).toEqual([]);
@@ -395,7 +395,7 @@ test("an issue that is in an epic by its requirement counts where it was when it
   const went = `stopped@${revision(d)}`;
   at(30);
   expect(d.stops()).toMatchObject([{ id: epic, event: went, open: 3 }]);
-  // The owner puts the requirement elsewhere, and with it work that somebody had begun.
+  // The owner puts the requirement elsewhere, and with it work that someone had begun.
   d.own({ type: "requirement", id: asked, fields: { capability: other } });
   const moved = `stopped@${revision(d)}`;
   expect(d.stops()).toMatchObject([{ id: epic, event: went, open: 1 }]);
@@ -535,7 +535,7 @@ test("issues picked for a work session stop by themselves, and each is told once
   expect(d.stops("Fixer/one")).toMatchObject([
     {
       ...{ id: session, event: `stopped@${went}`, key: null, title: null, open: 3 },
-      waits: [{ for: "somebody to take them", issues: ["DE-2", "DE-3"] }, { issues: ["DE-4"] }],
+      waits: [{ for: "someone to take them", issues: ["DE-2", "DE-3"] }, { issues: ["DE-4"] }],
       says: "Nobody has worked on the issues picked for this work session for 30 minutes or more, and 3 issues are still open. See that the work goes on. `waits` says what each issue waits for.",
     },
   ]);
@@ -687,7 +687,7 @@ test("without a coordinator that is there the owner reads it on Agents, in their
       groups: [
         { one: "your answer", issues: ["DE-2"] },
         { one: "a hold to end: “Parts”", issues: ["DE-3"] },
-        { one: "somebody to take it", issues: ["DE-4"] },
+        { one: "someone to take it", issues: ["DE-4"] },
       ],
       more: 1,
     },
@@ -893,7 +893,7 @@ test("a late report that a stop told of doesn't come back, however often Hub sta
   hub.sessions.close();
   const again = await running(d);
   expect((await again.call("feed")).alerts).toEqual([]);
-  // Nor once somebody works on something else in there.
+  // Nor once someone works on something else in there.
   d.claim(other);
   expect((await again.call("feed")).alerts).toEqual([]);
   // Work on it goes on, and the next report is late.
@@ -952,7 +952,7 @@ test("what an agent heard with the epic it doesn't hear again with the work sess
   ]);
   d.deal(epic, told?.event as string, fixer);
   expect(d.stops(fixer)).toEqual([rest]);
-  // Somebody goes on with another issue of the epic, and nobody with those of the session.
+  // Someone goes on with another issue of the epic, and nobody with those of the session.
   d.claim(other);
   expect(d.stops(fixer)).toEqual([rest]);
   d.deal(rest?.id as string, rest?.event as string, fixer);

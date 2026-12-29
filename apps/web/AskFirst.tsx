@@ -129,7 +129,7 @@ export function AskFirst({
   }
   return (
     <>
-      <WriteForm label={`Ask ${agent} something first`} button="Send" draft={draft} save={save}>
+      <WriteForm label={`Ask ${agent} a question`} button="Send" draft={draft} save={save}>
         <label className="req-field">
           <span>
             What do you want to ask <bdi>{agent}</bdi>?
@@ -147,7 +147,7 @@ export function AskFirst({
             }}
           />
         </label>
-        <p className="hint">Every agent in this project can read what you write here.</p>
+        <p className="hint">Every agent in this project can read your question.</p>
       </WriteForm>
       <div className="actions ip-beside">
         <button type="button" onClick={onePress(close)}>

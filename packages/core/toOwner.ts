@@ -25,12 +25,13 @@ const everyone = new Set([
 /** An agent that Hub doesn't know here, which a text begins with and is put to: "@Nav, is it CAN?" */
 const stranger = /^\s*@([\p{L}\p{N}][\p{L}\p{N}_-]*)(?![\p{L}\p{N}_/-])(?=\s*[,:]|[^\n.!]*[?？])/iu;
 const sentencesOf = (text: string) => text.split(/(?<=[.!?？。…]["')\]]*)\s+|\n+/u).filter(Boolean);
-const asks = (sentence: string) => /[?？]["')\]]*$/.test(sentence.trimEnd());
+const asks = (sentence: string) => /[?？][\s"')\]*_!]*$/.test(sentence);
 /** Whether a text asks something. "Why?" on the way to its own answer doesn't, nor does "a ? b : c". */
 const asksOut = (all: readonly string[]) =>
   all.some(
     (one, i) =>
-      asks(one) && (i === all.length - 1 || (/\S[?？]/.test(one) && /\S+\s+\S+\s+\S/.test(one))),
+      asks(one) &&
+      (i === all.length - 1 || (/\S[?？]/.test(one) && one.trim().split(/\s+/).length > 2)),
   );
 type Calls = { begins: RegExp; ends: RegExp };
 const callsBy = new Map<string, Calls>();
@@ -63,7 +64,7 @@ interface Heard {
   asks: boolean;
 }
 const nobody: Heard = { owner: false, agents: new Set(), begins: false, asks: false };
-/** What was heard last, by the names known then. A topic is read anew each time somebody writes. */
+/** What was heard last, by the names known then. A topic is read anew each time someone writes. */
 const heardBy = new Map<string, Map<string, Heard>>();
 let kept = 0;
 /**
@@ -119,6 +120,33 @@ function hear(text: string, here: ReadonlySet<string>): Heard {
   const texts = heardBy.get(key) ?? new Map<string, Heard>();
   heardBy.set(key, texts.set(text, heard));
   return heard;
+}
+/** The owner's name and nothing longer, as "@Owner's plan", "@owner/case" and "@Owner-Tools" are. */
+const itsOwner = String.raw`owner(?![\p{L}\p{N}_/]|-[\p{L}\p{N}_]|['’]\p{L})`;
+/** Bold or italic, as agents write names. */
+const putFirst = new RegExp(String.raw`^[\s*_]*@${itsOwner}[*_]*\s*([,:;!–—-])?`, "iu");
+const callsOther = new RegExp(String.raw`@(?!${itsOwner})[\p{L}\p{N}]`, "iu");
+/**
+ * Whether a text asks the owner, so that it is a question for them although `to` was left out (B184):
+ * "@Owner, brass or steel?" It begins with their name, asks something there or after "@Owner,", and
+ * names no other agent at all. Whom a longer text asks can't be told for sure, and a question for the
+ * owner keeps the issue from being finished. So whatever is in doubt only names the owner, and waits
+ * in the Inbox to be read. `names` are the agents known there.
+ */
+export function asksOwner(text: string, names: Iterable<string>) {
+  const own = ownWords(text);
+  const put = putFirst.exec(own);
+  if (!put || callsOther.test(own)) return false;
+  for (const name of names) {
+    if (fold(name) === calledOwner) continue;
+    // Without the "@" only as it is written, so that "the app" isn't the agent App.
+    if (new RegExp(String.raw`(?<![\p{L}\p{N}_])${literal(name)}(?![\p{L}\p{N}_])`, "u").test(own))
+      return false;
+    // "@Owner Tools, yours?" and "@Owner.bot, yours?" call the agent with that name.
+    if (fold(own).includes(`@${fold(name)}`)) return false;
+  }
+  const sentences = sentencesOf(own.slice(put[0].length));
+  return asksOut(put[1] ? sentences : sentences.slice(0, 1));
 }
 type Words = { id: string; revision: number; by: Voice; text: string; message?: Message };
 /** Everything with words in it, in the order it was written. */

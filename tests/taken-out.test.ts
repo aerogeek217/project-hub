@@ -2,9 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
-import { entryLine } from "../apps/web/Knowledge";
 import type { Project } from "../packages/contracts";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -12,6 +11,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { bench, issue } from "./fixtures/requirements";
+import { resaved } from "./fixtures/saved";
 import left from "./fixtures/taken-out.json";
 
 /*
@@ -20,6 +20,12 @@ import left from "./fixtures/taken-out.json";
  * comparison, one from before teams, and a launch entry of every kind. The simulated drafts left
  * what they used of their made-up money (B170, ADR 0085).
  */
+let entryLine: typeof import("../apps/web/Knowledge")["entryLine"];
+beforeAll(async () => {
+  // The page looks where it is as it loads.
+  vi.stubGlobal("location", { protocol: "file:" });
+  ({ entryLine } = await import("../apps/web/Knowledge"));
+});
 const roots: string[] = [];
 afterEach(() => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
@@ -76,6 +82,7 @@ async function catalog() {
   for (const e of all.history.slice(made.revision)) entry.run(id, e.revision, JSON.stringify(e));
   raw.prepare("UPDATE project SET revision=? WHERE id=?").run(all.revision, id);
   raw.close();
+  resaved(file);
   return { dir, file, id, older, all };
 }
 /** Every row that they left, as it is on disk. */
@@ -87,7 +94,10 @@ function stored(file: string) {
       operations: raw.prepare("SELECT * FROM operations ORDER BY projectId").all(),
       spent: raw.prepare("SELECT * FROM inference_usage ORDER BY id").all(),
       launches: raw
-        .prepare("SELECT * FROM history WHERE json_extract(record,'$.launch') IS NOT NULL")
+        .prepare(
+          `SELECT h.*,c.record kept FROM computer_entry c JOIN history h
+            ON h.projectId=c.projectId AND h.revision=c.revision WHERE c.kind='launch'`,
+        )
         .all(),
     };
   } finally {

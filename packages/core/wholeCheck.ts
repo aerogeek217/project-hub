@@ -155,7 +155,7 @@ function textChanges(before: Requirement, after: Requirement): TextChange[] {
   const numbers = new Set([...before.criteria, ...after.criteria].map((c) => c.n));
   return [
     ...part("Title", before.title, after.title),
-    ...part("What it has to do", before.statement, after.statement),
+    ...part("Description", before.statement, after.statement),
     ...[...numbers]
       .sort((a, b) => a - b)
       .flatMap((n) => part(`Criterion ${n}`, text(before, n), text(after, n))),
@@ -243,7 +243,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     const { id, wording, record, work } = one;
     const view = views.get(id);
     if (!view) {
-      say("This requirement isn't in Hub any more.", "any");
+      say("This requirement is no longer in Hub.", "any");
       continue;
     }
     const key = needName(p, view);
@@ -263,9 +263,9 @@ export function changesSince(p: Project, read: Read): Change[] {
     const [had, has] = [record?.pending, view.record.pending];
     if (record && has && has.revision !== had?.revision)
       say(`${view.proposal?.by ?? has.by} suggested a change to ${key}.`);
-    else if (had && !has && !reworded) say(`The change suggested to ${key} has been answered.`);
+    else if (had && !has && !reworded) say(`The suggested change to ${key} has been answered.`);
     if (view.status === "verified") {
-      say(`You've already checked ${key}.`, "any");
+      say(`You've already reviewed ${key}.`, "any");
       for (const piece of view.work) checked.add(piece);
     } else going.push({ view, work, anew: doneAnew(p, one) });
   }
@@ -277,7 +277,7 @@ export function changesSince(p: Project, read: Read): Change[] {
   for (const id of read.requests) {
     const r = known.get(id);
     if (!r) {
-      say("One of its issues isn't in Hub any more.", "any");
+      say("One of its issues is no longer in Hub.", "any");
       continue;
     }
     mine.add(r.on);
@@ -289,7 +289,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       if (s.outcome === "passed" && checked.has(r.on)) continue;
       say(
         s.unchecked
-          ? `${s.by.agent ?? "An agent"} closed ${key} before you checked it${doneByWords(s.doneBy, s.by.agent)}.`
+          ? `${s.by.agent ?? "An agent"} closed ${key} before you reviewed it${doneByWords(s.doneBy, s.by.agent)}.`
           : wentWords(p, r).text,
         "any",
       );
@@ -297,9 +297,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
     if (item?.hold)
       say(
-        item.heldFor
-          ? `${key} is waiting for your answer to a question first.`
-          : `${key} is on hold.`,
+        item.heldFor ? `You need to answer a question about ${key} first.` : `${key} is on hold.`,
         "any",
       );
     if (ids.length && !ids.some((one) => views.get(one)?.work.includes(r.on))) adrift.push(r.on);
@@ -309,7 +307,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     if (reportedSince(p, r, read.concerns).length) say(`${key}: ${concernSentence(p, r)}`, "pass");
     else if (has < had)
       say(
-        `${has ? "Fewer problems are" : "No problem is"} reported with ${key} ${has ? "now" : "any more"}.`,
+        `${has ? "Agents now report fewer" : "Agents no longer report any"} problems with ${key}.`,
       );
   }
   for (const { view, work } of going) {
@@ -319,7 +317,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       : adrift.filter((id) => lastFor(p, id, ids).includes(need));
     for (const id of gone)
       say(
-        `${nameOf(p, id)} isn't part of ${needName(p, view)} any more.`,
+        `${nameOf(p, id)} is no longer part of ${needName(p, view)}.`,
         adrift.includes(id) ? "any" : undefined,
       );
   }
@@ -378,7 +376,7 @@ export function changesSince(p: Project, read: Read): Change[] {
           const { actor, agent = "An agent" } = closed.get(id) ?? { actor: "Owner" };
           say(`${actor === "Agent" ? agent : "You"} closed ${key} again.`, "pass");
         } else if (work && !work.includes(id))
-          say(`${key} ${done ? "is done, and it's" : "is"} part of ${need} as well now.`);
+          say(`${key} ${done ? "is done, and it's" : "is"} now part of ${need} too.`);
         continue;
       }
       const by = view.playedBy?.get(id);
@@ -386,11 +384,10 @@ export function changesSince(p: Project, read: Read): Change[] {
         linked: `linked ${key} to ${need}`,
         accepted: `added ${key} for ${need}`,
         reopened: `reopened ${key}`,
-        restored: `brought ${key} back`,
+        restored: `restored ${key}`,
       };
       const how = item.hold ? "is on hold" : "isn't done yet";
-      if (asked)
-        say(`${sentBy(p, asked) ?? "An agent"} finished ${key} for ${need} as well.`, "pass");
+      if (asked) say(`${sentBy(p, asked) ?? "An agent"} also finished ${key} for ${need}.`, "pass");
       else
         say(
           by
@@ -401,7 +398,8 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
   }
   for (const view of liveCheck(p, read)?.requirements ?? [])
-    if (!ids.includes(view.record.id)) say(`${needName(p, view)} is ready for your check as well.`);
+    if (!ids.includes(view.record.id))
+      say(`${needName(p, view)} is ready for your review as well.`);
   return out;
 }
 /** How many changes are said before the rest are counted: an agent can make any number of them. */
@@ -479,7 +477,7 @@ export function staysWords(
   }
   return [...waits].map(
     ([what, needs]) =>
-      `${listed(needs)} ${needs.length === 1 ? "isn't" : "aren't"} met yet, because ${what} done.`,
+      `${listed(needs)} ${needs.length === 1 ? "isn't" : "aren't"} met yet because ${what} done.`,
   );
 }
 
@@ -517,7 +515,7 @@ export function acceptedLast(p: Project, item: string) {
   return {
     text: [
       ...(ready.length
-        ? [`${listed(ready.map((view) => needName(p, view)))} still ${need} your check.`]
+        ? [`${listed(ready.map((view) => needName(p, view)))} still ${need} your review.`]
         : []),
       ...staysWords(
         p,
@@ -526,7 +524,7 @@ export function acceptedLast(p: Project, item: string) {
     ],
     open: {
       requirement: first.record.id,
-      label: !ready.length ? "Open it" : ready.length === 1 ? "Check it" : "Check the first",
+      label: !ready.length ? "Open it" : ready.length === 1 ? "Review" : "Review the first",
     },
   };
 }
@@ -691,7 +689,9 @@ export function doubts(p: Project, check: Check): string | undefined {
     ),
     ...(untested.length ? [`Nobody tested ${which(untested)}.`] : []),
     ...(older.length
-      ? [`Nobody tested ${which(older)} as ${older.length === 1 ? "it reads" : "they read"} now.`]
+      ? [
+          `Nobody has tested ${which(older)} since ${older.length === 1 ? "it changed" : "they changed"}.`,
+        ]
       : []),
   ];
   return said.join(" ") || undefined;
@@ -756,15 +756,15 @@ export function partsOf(p: Project, check: Check): PartOf[] {
     const count = `${view.work.length} ${view.work.length === 1 ? "issue" : "issues"}`;
     const part = `Part of ${key}, ${piecesDone(p, view)} of ${count} built`;
     const brief =
-      view.status === "verified" ? `Part of ${key}, which you've already checked` : part;
+      view.status === "verified" ? `Part of ${key}, which you've already reviewed` : part;
     const text =
       view.status === "verified" || !over.has(id)
         ? brief
         : !check.requirements.length
-          ? `${part}. That's too much for one check, so each issue has its own`
+          ? `${part}. That's too much for one review, so you review each issue separately`
           : check.requirements.length < requirementLimits.together
-            ? `Also part of ${key}. That's too much for one check, so ${key} comes after this one`
-            : `Also part of ${key}. One check covers up to ${requirementLimits.together} requirements, so check ${key} on its page after this`;
+            ? `Also part of ${key}. That's too much for one review, so you'll review ${key} after this one`
+            : `Also part of ${key}. One review covers up to ${requirementLimits.together} requirements, so review ${key} on its page after this`;
     return [{ id, key, title, text, brief }];
   });
 }

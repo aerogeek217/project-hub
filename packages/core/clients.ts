@@ -24,6 +24,8 @@ import { asWritten } from "./activity";
 import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
+import { apart } from "./computer";
+import { computerWords, markedAt } from "./computerOnly";
 import { queueFor, returnedBug } from "./control";
 import { coordinatingGuide } from "./coordinating";
 import { agentSays, waitsFor } from "./coordinators";
@@ -56,12 +58,22 @@ import {
   type ItemEvent,
   placeOf,
 } from "./feed";
+import {
+  asHere,
+  changedUnder,
+  fromCloudWords,
+  handedAt,
+  heldHere,
+  isFromCloud,
+  saidHere,
+  wordsAt,
+} from "./fromCloud";
 import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { type HeardBack, hearsBack, takenBackIn } from "./hearsBack";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
-import { author, brief, Conflict, DiskFull, glimpse, list } from "./index";
+import { author, brief, Conflict, DiskFull, glimpse, list, withKey } from "./index";
 import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { gave, lastLook, newIn } from "./known";
@@ -70,8 +82,18 @@ import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
 import { narrowed, onePage, shortRow, type Wanted } from "./listing";
 import { unmerged } from "./merged";
 import { toolNames } from "./names";
-import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
+import {
+  inactiveStatuses,
+  laterCount,
+  laterSays,
+  type NextRow,
+  nextPage,
+  nextRows,
+  rankBy,
+} from "./next";
+import { type Notes, notesAtOnce, wholeNotes } from "./notes";
 import { isPlan, planAsk, planWords } from "./plans";
+import { closedTo, notFor } from "./reach";
 import {
   forCoordinator,
   isCheck,
@@ -98,6 +120,7 @@ import {
 import { facts, rollupOf, tasksOf } from "./rollup";
 import { searchReply, searchWords } from "./searchReply";
 import { stoppedSays } from "./stopWaits";
+import { SyncClosed } from "./syncing";
 import { agentTasks, setAside, sortedByHub, takenIn } from "./tiers";
 import { type There, waitsAbove, withAsker } from "./trail";
 import { triageWords } from "./triage";
@@ -115,6 +138,8 @@ import {
 import { asRead } from "./undo";
 import { undoSays } from "./undoNews";
 import { waitingGuide } from "./waiting";
+import { letGoBy, waitRow, wakeReply } from "./waitSays";
+import { claimWait, sameName, wakeWait } from "./wakeUps";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -143,6 +168,8 @@ import { openPackage, openSession, projectSessions, sessionClock } from "./workS
 import { wrongInput } from "./wrongInput";
 export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
+  /** The whole notes of some entries, where `get` gives only the start of a long one (B160). */
+  notes: Notes;
   /**
    * `agent` names the agent the history entry is attributed to (B47). `check`
    * runs on the current project inside the write, after a retry has been
@@ -172,9 +199,15 @@ export interface Owner extends DiscussionShelf {
   };
   /**
    * Who with full access Hub has heard from in the last hours, so that something in triage can
-   * wait for one of them (B64, B129). Left out it is nobody.
+   * wait for one of them (B64, B129). Left out it is nobody. In a project that syncs that includes
+   * agents elsewhere (B106).
    */
-  there?(): There;
+  there?(projectId?: string): There;
+  /**
+   * Why nothing can be written in a project now, such as while Hub can't reach the owner's server
+   * (B106). Left out everything can.
+   */
+  closed?(projectId: string): string | undefined;
   /**
    * Since when agents could work, in milliseconds: Hub has run since then, on a computer that was
    * awake, with agents free to go on. Infinite while the owner has paused them. Left out it is
@@ -211,6 +244,18 @@ export interface Owner extends DiscussionShelf {
     client: string,
     agent: string,
   ): AlertAcknowledgement;
+  /** Records several at once, and gives how many. A retry gives the same (B188). */
+  acknowledgeMentions?(
+    input: {
+      requestId: string;
+      projectId: string;
+      until: string;
+      all: readonly { id: string; event: string }[];
+      left: number;
+    },
+    client: string,
+    agent: string,
+  ): { marked: number; left: number };
   /** With `full` access an agent moves any topic to an issue or back (B150). */
   discuss?(
     command: DiscussionCommand,
@@ -258,7 +303,7 @@ export interface PictureSource {
   naming<T>(
     naming: Naming,
     authorize: () => void,
-    run: (found: Pictures | undefined) => T,
+    run: (found: Pictures | undefined) => T | Promise<T>,
   ): Promise<T>;
 }
 /** Something a call names that isn't in its project. `why` says so for a requirement (B62). */
@@ -273,9 +318,9 @@ class Unresolved extends Error {
  */
 export const refusalWords = {
   forbidden:
-    "Only the owner can do that. Agents never answer questions, check work or settle their own requests, and a Review is settled only by the agent it names.",
+    "Only the owner can do that. Agents never answer questions, review work for the owner or settle their own requests, and a Review is settled only by the agent it names.",
   limited: "There are too many open requests here. Wait for the owner to answer some first.",
-  claimed: "Somebody else has this. Leave it to them.",
+  claimed: "Someone else has this. Leave it to them.",
   paused: "The owner has paused agents. You can still read. Wait, and send this again later.",
   // The same for what isn't there and for what this agent can't see.
   unavailable:
@@ -311,17 +356,26 @@ export const refusalWords = {
     "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
   noDefault: "Say in default what happens if the owner doesn't answer.",
   imagesElsewhere: "Only review and decide take images.",
+  oneOrMentions:
+    "Name one thing by its id and event, or pass mentionsUntil alone for all messages that name you up to that time.",
+  mentionsLater:
+    "That time hasn't come yet. Pass at of the newest message you know of, or an earlier time.",
+  ownersMentions: (n: number) =>
+    `${n === 1 ? "One message from the owner that you haven't been given yet stays" : `${n} messages from the owner that you haven't been given yet stay`} in your queue. Read ${n === 1 ? "it" : "them"} there.`,
+  whichWait:
+    "Say which wait is over. Send since, as queue, inspect and the reply to release give it, or expectedRevision.",
+  notCommand: "command is Hub's own. Leave it out.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
   requirementList:
-    "Give requirements as a list of up to 8, each by its key, such as PS-R3, or the owner's own ID for it.",
+    "Give requirements as a list of up to 8, each by its key, such as PS-R3, or by its external ID.",
   criteria:
-    "Give criteria as a list, each with requirement, by key or own ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
+    "Give criteria as a list, each with requirement, by key or external ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
   ownerAnswers:
     "Only the owner answers this question, so it stays open. What you wrote is there as a reply, for them to read.",
   noTalk:
     "Hub couldn't read what is written on this issue, so none of it is here. The rest of this reply is right. Look later with discussions and item, and tell the owner if it stays like this.",
   criteriaNowhere:
-    "This review closed the work without a check, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
+    "This closed the work at once, without a review, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
   proposal:
     "Give propose a why, and a title for a new requirement or, with of, what you would change: title, statement, criteria, for or capability. Each of the criteria has text, or only its number n if it stays.",
   triage:
@@ -426,8 +480,14 @@ export function resolveItem(db: Owner, projectId: string, ref: string) {
 }
 function itemIn(db: Owner, projectId: string, ref: string) {
   const key = parseKey(ref);
-  if (!key) return ref;
   const p = db.get(projectId);
+  if (!key) {
+    const small = ref.toLowerCase();
+    // An ID can come from a program that writes it in capitals.
+    return small !== ref && p && !workspace(p).items.has(ref) && workspace(p).items.has(small)
+      ? small
+      : ref;
+  }
   const owner = db.keyOwner
     ? db.keyOwner(key.prefix)
     : p?.key === key.prefix
@@ -520,6 +580,8 @@ export function claimLost(p: Project, id: string, client: string) {
     why: took ?? refusalWords.pastClaim,
   };
 }
+/** Whoever reads it knows that these words come from the cloud and give out no work here (B106). */
+const inCloud = (is: unknown) => (is ? { cloud: true } : {});
 /**
  * What keeps an item from being started: unmet prerequisites by key and stage,
  * the owner's hold, and other issues' reservations of what it writes. Also
@@ -548,6 +610,7 @@ function readiness(
   // The request open on it: the question holding it, else the oldest (B60).
   const asked = openOn(p, item);
   const request = asked.find((r) => r.id === item.heldFor) ?? asked[0];
+  const cloudWords = wordsAt(p, item, items);
   return {
     ...(unmet.length
       ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers, item)) }
@@ -567,12 +630,24 @@ function readiness(
       ? { later: formatKey(p.key, numbers.get(later.id), later.id) }
       : {}),
     ...closedGate(p, item, items),
+    ...(markedAt(item, items) ? { computerOnly: true } : {}),
+    // Handed out there, and which of its words were written there, by the names of the fields (B106).
+    ...(handedAt(p, item) ? { fromCloud: true } : {}),
+    ...(cloudWords.length ? { cloudWords } : {}),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
     // Sent back from review for corrections, and nobody has claimed it since (B73),
     // with the bug a failed check filed (B60).
-    ...(back ? { returned: { ...back, ...returnedBug(p, back.revision, items) } } : {}),
+    ...(back
+      ? {
+          returned: {
+            ...back,
+            ...inCloud(isFromCloud(p, back.revision)),
+            ...returnedBug(p, back.revision, items),
+          },
+        }
+      : {}),
     ...(request ? { request: requestRef(request) } : {}),
     // The owner checks it themselves: no agent may close it (B60).
     ...(item.ownerCheck ? { ownerCheck: true } : {}),
@@ -589,6 +664,7 @@ function canStart(
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
+  client: string,
   {
     blockedBy: unmet,
     hold,
@@ -600,9 +676,22 @@ function canStart(
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
   if (held || unmet || hold || later || taken || closed || !takenIn(item)) return false;
-  if (waitsAbove(p, item, items)) return false;
+  if (waitsAbove(p, item, items) || closedTo(p, client, item, items, Date.now())) return false;
+  const wait = wakeWait(item, Date.now());
+  if (wait && !wait.over) return false;
   return !claimWaits(p, item, items, standard);
 }
+/** That somebody in the cloud changed what an agent here is working on (B106). */
+const changedThere = (
+  p: Project,
+  client: string,
+  item: Item | undefined,
+  items: ReadonlyMap<string, Item>,
+  now: number,
+) =>
+  item && changedUnder(p, client, item, items, now)
+    ? { changedInCloud: fromCloudWords.changed(keyOf(p, item.id)) }
+    : {};
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
 function closedGate(p: Project, item: Item | undefined, items = workspace(p).items) {
   const gate = item && item.stage !== "Done" ? gateOf(p, item, items, new Date()) : null;
@@ -667,6 +756,7 @@ function settled(
       outcome: s.outcome,
       ...(s.why ? { ended: s.why } : {}),
       by: author(s.by),
+      ...inCloud(s.by.key),
       at: s.at,
       revision: s.revision,
       ...(s.choice !== undefined ? { choice: options[s.choice]?.title ?? null } : {}),
@@ -695,6 +785,7 @@ function requestRow(p: Project, r: Request, items: ReadonlyMap<string, Item>) {
     title: items.get(r.on)?.title ?? null,
     ...(r.raise.about ? { about: keyOf(p, r.raise.about) } : {}),
     by: author(r.by),
+    ...inCloud(r.by.key),
     at: r.at,
     ...(r.raise.decide ? { question: r.raise.decide.question } : {}),
     ...(isPlan(r) ? { plan: true } : {}),
@@ -722,6 +813,7 @@ function wholeRequest(
     on: { id: r.on, key: keyOf(p, r.on), title: item?.title ?? null, stage: item?.stage ?? null },
     ...(r.raise.about ? { about: { id: r.raise.about, key: keyOf(p, r.raise.about) } } : {}),
     by: author(r.by),
+    ...inCloud(r.by.key),
     at: r.at,
     revision: r.revision,
     ...(r.note ? { note: r.note } : {}),
@@ -751,6 +843,7 @@ function closedUnchecked(p: Project, id: string) {
   return close?.unchecked
     ? {
         by: author(close),
+        ...inCloud(close.key),
         at: close.at,
         revision: close.revision,
         ...(close.doneBy ? { saysDoneBy: close.doneBy } : {}),
@@ -801,18 +894,18 @@ function closerOf(...of: Parameters<typeof toldOf>) {
   return coordinator === undefined ? {} : { coordinator };
 }
 /** How one worker's hold on an item ended. Never the grant behind it. */
-function endOf(p: Project, { worker, session, ended }: Stint, note = false) {
+function endOf(p: Project, { worker, session, ended }: Stint, notes?: Notes) {
   if (!ended) return null;
   const { how, at, to, revision } = ended;
-  const entry = note && revision ? p.history.find((e) => e.revision === revision) : undefined;
-  const text = entry?.work && "note" in entry.work ? entry.work.note : undefined;
+  const entry = notes && revision ? p.history.find((e) => e.revision === revision) : undefined;
+  const text = notes && entry && wholeNotes(p, [entry], notes)(entry);
   return {
     how,
     at,
     by: worker?.name ?? null,
     session,
     ...(to ? { to } : {}),
-    ...(text ? brief(text) : {}),
+    ...(text ? { ...brief(text), ...inCloud(entry?.key) } : {}),
   };
 }
 /**
@@ -828,12 +921,19 @@ function timing(p: Project, item: Item | undefined, now = new Date()) {
   return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
 }
 /** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
-function wholeAssignment(p: Project, item: Item | undefined, standard: Standard, now = new Date()) {
+function wholeAssignment(
+  p: Project,
+  item: Item | undefined,
+  standard: Standard,
+  notes: Notes,
+  client: string,
+  now = new Date(),
+) {
   const clock = item && assignmentClock(p, item, now);
   const a = item?.assignment;
   if (!clock || !item || !a) return {};
   const { workers, stopped, ...rest }: AssignmentClock = clock;
-  const end = stopped && endOf(p, stopped, true);
+  const end = stopped && endOf(p, stopped, notes);
   const { items } = workspace(p);
   const next = a.followUp ? items.get(a.followUp) : undefined;
   const state = next && readiness(p, next, items, itemNumbers(p), new Map());
@@ -854,7 +954,7 @@ function wholeAssignment(p: Project, item: Item | undefined, standard: Standard,
               title: next.title,
               stage: next.stage,
               // Whether a claim on it could start now, its plan included (B63).
-              ready: canStart(p, next, items, standard, state),
+              ready: canStart(p, next, items, standard, client, state),
             },
           }
         : {}),
@@ -873,6 +973,7 @@ function wholeAssignment(p: Project, item: Item | undefined, standard: Standard,
     },
   };
 }
+type NoteOf = ReturnType<typeof wholeNotes>;
 /** One event of the feed as a coordinator reads it (PH-7). Never the grant behind it. */
 function feedRow(
   p: Project,
@@ -881,6 +982,7 @@ function feedRow(
   numbers: ReadonlyMap<string, number>,
   acknowledged: Acknowledgement[],
   delivery: Delivery,
+  noteOf: NoteOf,
 ) {
   if (e.type === "undo") {
     const need = requirements(p).get(e.about);
@@ -895,7 +997,8 @@ function feedRow(
       ...dealtWith(acknowledged),
     };
   }
-  if (e.type !== "requirement") return itemRow(p, e, items, numbers, acknowledged, delivery);
+  if (e.type !== "requirement")
+    return itemRow(p, e, items, numbers, acknowledged, delivery, noteOf);
   // About what the product must do, not about one piece of work (B62).
   const { act, requirement, note, check } = e.work;
   const view = requirements(p).get(requirement.id);
@@ -904,6 +1007,7 @@ function feedRow(
     at: e.at,
     by: e.by,
     ...(e.session ? { session: e.session } : {}),
+    ...inCloud(isFromCloud(p, e.event)),
     kind: e.kind,
     type: e.type,
     act,
@@ -926,8 +1030,10 @@ function itemRow(
   numbers: ReadonlyMap<string, number>,
   acknowledged: Acknowledgement[],
   delivery: Delivery,
+  noteOf: NoteOf,
 ) {
   const { work } = e;
+  const note = noteOf({ revision: e.event, work });
   const { id } = work.item;
   const item = items.get(id);
   const request = e.request ? requests(p).get(e.request) : undefined;
@@ -935,6 +1041,7 @@ function itemRow(
   const verdict =
     e.type === "return" ? work.resolve?.find((r) => r.outcome !== "ended")?.outcome : undefined;
   const outcome = e.type === "answer" ? request?.resolution?.outcome : verdict;
+  const waited = e.type === "release" || e.type === "endWait" ? work.item.wait : undefined;
   const { hold, blockedBy: unmet } =
     e.kind === "blocker" && e.state === "waiting" && item
       ? readiness(p, item, items, numbers, new Map())
@@ -944,6 +1051,7 @@ function itemRow(
     at: e.at,
     by: e.by,
     ...(e.session ? { session: e.session } : {}),
+    ...inCloud(isFromCloud(p, e.event)),
     kind: e.kind,
     type: e.type,
     id,
@@ -960,7 +1068,20 @@ function itemRow(
     ...(work.concerns ? { concerns: work.concerns } : {}),
     ...(work.unchecked ? { unchecked: true } : {}),
     ...triagedIn(p, work),
-    ...(work.note ? brief(work.note) : {}),
+    ...(note ? brief(note) : {}),
+    // What it was released to wait for, and whether that is over now (B182).
+    ...(waited?.kind === "wake"
+      ? {
+          wait: {
+            for: waited.for,
+            // Whoever ends a wait is in `by`, and is seldom the one that let go (B187).
+            ...(waited.over ? { from: letGoBy(waited) } : {}),
+            ...(waited.look ? { look: waited.look } : {}),
+            ...(waited.over ? { over: true } : {}),
+            ...(waited.over?.outcome ? { outcome: waited.over.outcome } : {}),
+          },
+        }
+      : {}),
     ...(hold ? { hold } : {}),
     ...(unmet ? { blockedBy: unmet } : {}),
     state: e.state,
@@ -997,6 +1118,7 @@ function alertRow(
     key: item ? keyOf(p, a.id) : null,
     title: item?.title ?? null,
     ...(item ? { stage: item.stage } : {}),
+    ...(item && markedAt(item, items) ? { computerOnly: true } : {}),
     ...(a.kind === "ready" ? { because: { ...a.because, key: keyOf(p, a.because.id) } } : {}),
     delivery: delivery(acknowledged),
     ...dealtWith(acknowledged),
@@ -1045,7 +1167,7 @@ function closingRow(p: Project, { item, assignment: a, worker, note, waits, ...r
     ...(owed ? { owed } : {}),
     ...(delivered ? { delivered } : {}),
     ...(accepted ? { accepted } : {}),
-    ...(note ? brief(note) : {}),
+    ...(note ? { ...brief(note), ...inCloud(row.noteCloud) } : {}),
     ...(item.hold ? { hold: masked(item.hold) } : {}),
     ...(item.retests.length
       ? {
@@ -1079,13 +1201,14 @@ const requestPage = 25;
 function changeRow(
   p: Project,
   one: Project["history"][number],
-  cut: (inspected: boolean) => typeof brief,
+  noteOf: NoteOf,
+  cut: (inspected: boolean) => (note: string) => ReturnType<typeof brief>,
 ) {
   const numbers = itemNumbers(p);
   const e = asWritten(one);
   const { work } = e;
   const item = work && "item" in work ? work.item : undefined;
-  const note = work && "note" in work ? work.note : undefined;
+  const note = noteOf(e);
   // Which requirement changed and how, so an agent sees whether what it builds has (B62).
   const { act, requirement } = work?.type === "requirement" ? work : {};
   const view = requirement && requirements(p).get(requirement.id);
@@ -1094,7 +1217,8 @@ function changeRow(
     at: e.at,
     by: author(e),
     ...(e.session ? { session: e.session } : {}),
-    type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
+    ...inCloud(e.key),
+    type: work?.type ?? e.computer ?? apart(e).kind ?? "project",
     // The revision at which the owner took this back, and what that changed (B166).
     ...(one.undone ? { undoneBy: one.undone.by } : {}),
     ...(work?.type === "undo" ? { undid: work.answer, says: undoSays(p, e) } : {}),
@@ -1142,20 +1266,28 @@ function changeRow(
  * when it was updated is no change to tell of, and could fill page after page (B65). `whole` is
  * whether the caller can read any note whole. An older one can do that only for what `inspect` has.
  */
-export function historySince(p: Project, since: number, limit = 50, whole = true) {
+export function historySince(
+  p: Project,
+  since: number,
+  notes: Notes,
+  limit = notesAtOnce,
+  whole = true,
+) {
   const after = p.history.filter((e) => e.revision > since && !sortedByHub(e));
   const page = after.slice(0, limit);
+  const noteOf = wholeNotes(p, page.map(asWritten), notes);
   return {
     history: page.map((one) =>
-      changeRow(p, one, (inspected) => (inspected || whole ? glimpse : brief)),
+      changeRow(p, one, noteOf, (inspected) => (inspected || whole ? glimpse : brief)),
     ),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
 /** The change made at a revision, with its note whole (B171). */
-export function changeAt(p: Project, revision: number) {
+export function changeAt(p: Project, revision: number, notes: Notes) {
   const one = p.history.find((e) => e.revision === revision);
-  return one && changeRow(p, one, () => (note) => ({ note }));
+  const noteOf = one && wholeNotes(p, [asWritten(one)], notes);
+  return noteOf && changeRow(p, one, noteOf, () => (note) => ({ note }));
 }
 /** The last things said to sessions with a write, by the write. This process keeps them. */
 const lately = new Map<string, object>();
@@ -1174,10 +1306,58 @@ function saidOnce<T extends object>(client: string, requestId: string, said: () 
   return now;
 }
 /**
+ * What an agent on a computer reads that doesn't hand out work: nothing of what was written in the
+ * cloud as long as the owner hasn't opened that here (B106). Every answer is made of this.
+ */
+function readsHere(store: Owner): Owner {
+  const opened = (id: string) => !!store.get(id)?.cloudWork?.all;
+  const said = (id: string, entries: DiscussionEntry[]) =>
+    opened(id) ? entries : entries.map(saidHere);
+  const told = <T extends { entry: DiscussionEntry }>(id: string, all: T[]) =>
+    opened(id) ? all : all.map((one) => ({ ...one, entry: saidHere(one.entry) }));
+  const here = (p: Project | undefined) => p && asHere(p);
+  const own: Partial<Owner> = {
+    get: (id) => here(store.get(id)),
+    work: (...of) => asHere(store.work(...of)),
+    ...(store.all
+      ? { all: () => list({ all: () => store.all?.() ?? [] }).projects.map(asHere) }
+      : {}),
+    ...(store.discussions
+      ? {
+          discussions: (id, only) =>
+            (store.discussions?.(id, only) ?? []).map((entries) => said(id, entries)),
+        }
+      : {}),
+    ...(store.shared
+      ? {
+          shared: (id, only) =>
+            (store.shared?.(id, only) ?? []).map((one) => ({
+              ...one,
+              entries: said(one.home, one.entries),
+            })),
+        }
+      : {}),
+    ...(store.discussedSince
+      ? {
+          discussedSince: (id, ...of) => {
+            const found = store.discussedSince?.(id, ...of);
+            return found && told(id, found);
+          },
+        }
+      : {}),
+    ...(store.discussedBefore
+      ? { discussedBefore: (id, ...of) => told(id, store.discussedBefore?.(id, ...of) ?? []) }
+      : {}),
+  };
+  const each = Object.entries(own).map(([name, value]) => [name, { value }]);
+  return Object.create(store, Object.fromEntries(each));
+}
+/**
  * Answer one call by a grant, and say beside that what the owner took back since that session
  * last read the project (B166).
  */
-export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found) {
+export function dispatch(store: Owner, grant: Grant, input: unknown, ...rest: Found) {
+  const db = grant.full || withKey(grant.client) ? store : readsHere(store);
   const reply = answerTo(db, grant, input, ...rest);
   const { data: call } = envelope.safeParse(input);
   if (!call) return reply;
@@ -1262,10 +1442,16 @@ function answerTo(
   const upNext = (projects: readonly Project[], kept: ReturnType<Owner["preferences"]>) =>
     nextRows(projects, rankOf(kept), {
       agent: creator.name,
+      client,
       standard: kept.review,
       inactive: inactive(),
     });
-  const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
+  // A program that calls says nothing of whether the agent is there (B186).
+  const there = (project = projectId) =>
+    withAsker(db.there?.(project || undefined), {
+      ...{ agent: creator.name, client },
+      full: !!grant.full && !grant.command,
+    });
   /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
   const checksIt = (p: Project, id: string) => {
     const { items } = workspace(p);
@@ -1352,7 +1538,7 @@ function answerTo(
       const { write, full } = grant;
       const { review } = db.preferences();
       const now = Date.now();
-      const access = { write, full, there: there() };
+      const access = { write, full, there };
       const rows = queueFor(projects, creator.name, client, review, now, access);
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
@@ -1392,15 +1578,34 @@ function answerTo(
     }
     if (operation === "next") {
       const { offset = 0 } = operations.next.parse(payload);
-      const projects = projectId
+      const found = projectId
         ? [db.get(projectId)].filter((p) => p !== undefined)
         : db.all
           ? list({ all: () => db.all?.() ?? [] }).projects
           : [];
-      if (projectId && !projects.length) return fail("unavailable");
+      if (projectId && !found.length) return fail("unavailable");
+      // Nobody starts on something in a project that can only be read (B106).
+      const closed = found.flatMap((p) => {
+        const says = db.closed?.(p.id);
+        return says ? [{ p, says: `${p.key ?? p.title}: ${says}` }] : [];
+      });
+      const projects = found.filter((p) => !closed.some((one) => one.p === p));
       const kept = db.preferences();
       const later = laterCount(projects, rankOf(kept));
-      const rows = upNext(projects, kept);
+      // What an agent in the cloud can't take it isn't offered, unless it hands out work (B191).
+      const all = upNext(projects, kept);
+      // Nor what came from the cloud an agent on a computer, until the owner opens it (B106).
+      const shut = (row: NextRow, by: string) => !!row.bars?.some(({ reason }) => reason === by);
+      const [theirs, fromCloud] = (["computer", "cloud"] as const).map((by) =>
+        grant.full ? [] : all.filter((row) => shut(row, by)),
+      ) as [NextRow[], NextRow[]];
+      const rows = all.filter((row) => !theirs.includes(row) && !fromCloud.includes(row));
+      const says = [
+        ...(later ? [laterSays(later, toolNames(kept))] : []),
+        ...(theirs.length ? [computerWords.left(theirs.length)] : []),
+        ...(fromCloud.length ? [fromCloudWords.left(fromCloud.length)] : []),
+        ...closed.map((one) => one.says),
+      ];
       const shown = rows.slice(offset, offset + nextPage);
       return {
         ok: true,
@@ -1408,7 +1613,8 @@ function answerTo(
         items: shown,
         next: offset + shown.length < rows.length ? offset + shown.length : null,
         // What isn't in the list, so that it doesn't look as if Hub lost it (B153).
-        ...(later ? { later, says: laterSays(later, toolNames(kept)) } : {}),
+        ...(later ? { later } : {}),
+        ...(says.length ? { says: says.join(" ") } : {}),
       };
     }
     if (operation === "issue") {
@@ -1455,7 +1661,7 @@ function answerTo(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, standards(), there()),
+        ...filed(updated, requestId, standards(), there(), client),
         ...checksIt(updated, requestId),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
@@ -1480,7 +1686,7 @@ function answerTo(
         // it, and nobody else holds: once the owner takes the issue, no more go under it.
         const now = new Date();
         const claims = claimsAbove(above, items, now);
-        if (!claims.length) throw claimGone(current, above, items, client);
+        if (!claims.length) throw claimGone(current, above, items, client, now);
         if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
         // Under held work, the claim in hand adds tasks only at or below the held item (B70).
         const chain = [above, ...workAbove(above, items)];
@@ -1531,7 +1737,7 @@ function answerTo(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, standards(), there()),
+        ...filed(updated, requestId, standards(), there(), client),
       };
     }
     if (operation === "requirements") {
@@ -1591,16 +1797,24 @@ function answerTo(
       const noted = p.history.filter(
         ({ work }) => work && "item" in work && work.item.id === id && work.note,
       );
-      const noteRow = (entry: Project["history"][number], cut: typeof brief) => {
+      const noteRow = (
+        entry: Project["history"][number],
+        noteOf: NoteOf,
+        cut: (note: string) => ReturnType<typeof brief>,
+      ) => {
         const { revision, at, work } = entry;
-        const note = work && "note" in work ? work.note : undefined;
+        const note = noteOf(entry);
+        const ended = work?.type === "endWait" && work.item.wait?.kind === "wake" && work.item.wait;
+        const outcome = ended ? ended.over?.outcome : undefined;
         return {
           revision,
           at,
           by: author(entry),
           ...(entry.session ? { session: entry.session } : {}),
+          ...inCloud(entry.key),
           type: work?.type,
           ...(work ? triagedIn(p, work) : {}),
+          ...(outcome ? { outcome } : {}),
           ...(note ? cut(note) : {}),
         };
       };
@@ -1614,7 +1828,7 @@ function answerTo(
           revision: p.revision,
           id,
           key: keyOf(p, id),
-          note: noteRow(entry, (note) => ({ note })),
+          note: noteRow(entry, wholeNotes(p, [entry], db.notes), (note) => ({ note })),
         };
       }
       // The long parts, which can be the same for days.
@@ -1679,7 +1893,8 @@ function answerTo(
         ({ revision }) => revision < (before ?? Infinity) && revision > from,
       );
       const page = fits.slice(-4);
-      const activity = page.map((e) => noteRow(e, e === noted.at(-1) ? brief : glimpse));
+      const noteOf = wholeNotes(p, page, db.notes);
+      const activity = page.map((e) => noteRow(e, noteOf, e === noted.at(-1) ? brief : glimpse));
       if (noted.some(({ revision }) => revision <= from)) leftOut.push("activity");
       // The bugs that failed checks filed under it and that are still open (B60).
       const bugs = [...items.values()]
@@ -1692,7 +1907,7 @@ function answerTo(
       const sent = sentBack(p, id);
       const failed = unmetAt(p, sent?.entry.revision ?? 0);
       const reason = { ...("unmet" in failed ? { unmet: failed.unmet } : {}), note: sent?.note };
-      // It stays after somebody claimed the work or moved it, since it is corrected by that (B171).
+      // It stays after someone claimed the work or moved it, since it is corrected by that (B171).
       const corrects = !back && sent;
       const heard = !!talk && last?.talk === talk;
       if (heard) leftOut.push("talk");
@@ -1706,7 +1921,9 @@ function answerTo(
         now: standard.now,
       };
       const plan = planOn(p, item, items, standard);
+      const readOnly = db.closed?.(p.id);
       const says = agentSays(p, item, items, standard, caller);
+      const wait = waitRow(p, item, items, standard, caller.there, creator.name, client);
       // How it stands with triage (B64). What to do about it is in `levelSays`.
       const entry = entryOf(p, item, items, standard, caller);
       return {
@@ -1723,6 +1940,7 @@ function answerTo(
         ...toldOf(p, item, items, standard),
         ...(item.reviewer ? { reviewer: item.reviewer.name } : {}),
         ...checksIt(p, id),
+        ...(readOnly ? { readOnly } : {}),
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
@@ -1737,13 +1955,21 @@ function answerTo(
             }
           : {}),
         ...ready,
+        ...changedThere(p, client, item, items, standard.now),
         ...(back ? { returned: { ...back, ...reason } } : {}),
         ...(corrects
-          ? { toCorrect: { revision: sent.entry.revision, by: author(sent.entry), ...reason } }
+          ? {
+              toCorrect: {
+                ...{ revision: sent.entry.revision, by: author(sent.entry) },
+                ...{ ...inCloud(sent.entry.key), ...reason },
+              },
+            }
           : {}),
         ...long,
         ...holding(item, client, lastLeaseEvents(p)),
-        ...wholeAssignment(p, item, standard),
+        // What it waits for, as whoever had it said (B182).
+        ...(wait ? { wait } : {}),
+        ...wholeAssignment(p, item, standard, db.notes, client),
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
         ...(bugs.length ? { bugs } : {}),
@@ -1793,6 +2019,10 @@ function answerTo(
       const standard = standards();
       const present = there();
       const waits = (item: Item) => standingOf(p, item, items, standard, present);
+      const waitIn = (item: Item) => {
+        const wait = waitRow(p, item, items, standard, present, creator.name, client);
+        return wait ? { wait } : {};
+      };
       const head = { ok: true, requestId, revision: p.revision, title: p.title, ...found.about };
       if (short)
         return {
@@ -1826,6 +2056,7 @@ function answerTo(
           ...inTriage(waits(item)),
           ...closerOf(p, item, items, standard),
           ...holding(item, client, last),
+          ...waitIn(item),
           ...timing(p, item),
         })),
       };
@@ -1842,8 +2073,8 @@ function answerTo(
       return "refused" in found ? fail("invalid", searchWords[found.refused]) : found;
     }
     if (operation === "requests") {
-      // Read like inspect: a work grant in its own project, or full access (B60).
-      if (!may.texts) return noRead();
+      // A work grant in its own project, or full access (B60).
+      if (!grant.write) return noRead();
       const { id, offset = 0 } = operations.requests.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -1877,8 +2108,8 @@ function answerTo(
       };
     }
     if (operation === "feed") {
-      // Read like inspect: a work grant in its own project, or full access (PH-7).
-      if (!may.texts) return noRead();
+      // A work grant in its own project, or full access (PH-7).
+      if (!grant.write) return noRead();
       const { after = 0, waiting, mine, progress, lead } = operations.feed.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -1896,16 +2127,18 @@ function answerTo(
       const now = new Date();
       const standard = standards(now.getTime());
       const reads = grant.full ? { agent: creator.name, client } : undefined;
-      const found = feedNow(p, standard, db.there?.(), reads).filter(
+      const items = workspace(p).items;
+      const closed = notFor(p, client, !!grant.full, now.getTime());
+      const found = feedNow(p, standard, db.there?.(p.id), reads).filter(
         (e) =>
           e.event > from &&
+          !(e.kind === "handoff" && e.state === "waiting" && closed(e.about)) &&
           (progress || e.kind !== "progress") &&
           (!mine || e.to === creator.name || e.also === creator.name) &&
           (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
       );
       const page = found.slice(0, feedPage);
       const more = found.length > page.length;
-      const { items } = workspace(p);
       const numbers = itemNumbers(p);
       // About the agent the open work session names, or else about whoever reads (PH-8).
       const named = openSession(projectSessions(p), now)?.coordinator;
@@ -1917,7 +2150,8 @@ function answerTo(
       const holds = alertsOf(p, now, standard.review, lead, inactive(), db.upSince?.());
       const own = kept.filter(({ agent }) => agent === creator.name);
       const alerts = alertsFor(p, holds, creator.name, own)
-        .filter((a) => !mine || a.to === creator.name)
+        .filter((a) => !mine || sameName(a.to ?? undefined, creator.name))
+        .filter((a) => a.kind !== "ready" || !closed(a.id))
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
@@ -1927,6 +2161,8 @@ function answerTo(
           about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
         ),
       );
+      const noted = page.map(({ event, work }) => ({ revision: event, work }));
+      const noteOf = wholeNotes(p, noted, db.notes);
       return {
         ok: true,
         requestId,
@@ -1944,15 +2180,15 @@ function answerTo(
         discussions: about.feedRows(about.page(talked, noticePage)),
         moreDiscussions: talked.length > noticePage,
         ...left,
-        events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
+        events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery, noteOf)),
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
         more,
       };
     }
     if (operation === "closing") {
-      // Read like inspect: a work grant in its own project, or full access (PH-9).
-      if (!may.texts) return noRead();
+      // A work grant in its own project, or full access (PH-9).
+      if (!grant.write) return noRead();
       const { session, offset = 0 } = operations.closing.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -2006,7 +2242,7 @@ function answerTo(
           const plan = planWaits(p, item, items, review);
           return {
             ...named(item),
-            ready: canStart(p, item, items, review, state),
+            ready: canStart(p, item, items, review, client, state),
             // The owner approves a plan before this work starts (B63).
             ...(plan ? { plan } : {}),
             holder,
@@ -2109,7 +2345,45 @@ function answerTo(
     }
     if (operation === "acknowledge") {
       if (!grant.write) return readOnly();
-      const { id: ref, event } = operations.acknowledge.parse(payload);
+      const { id: ref, event, mentionsUntil } = operations.acknowledge.parse(payload);
+      if (mentionsUntil !== undefined) {
+        if (ref !== undefined || event !== undefined)
+          return fail("invalid", refusalWords.oneOrMentions);
+        const p = db.get(projectId);
+        if (!p || !db.acknowledgeMentions) return fail("unavailable");
+        const until = Date.parse(mentionsUntil);
+        // Only what names it. A question, and an answer to its own, wait until they are settled, and
+        // what the owner wrote until Hub has given it to an agent of this name (B188).
+        const about = talk(db, p, reader, open, place);
+        // An agent of its name in another project is someone else.
+        const own = ({ by, guest }: Discussion) =>
+          readerKey(by) === readerKey({ ...reader, project: guest?.project ?? null });
+        const waits = about.notices().filter((n) => n.kind === "mention" && n.mine);
+        // Unless one was written while the clock was ahead.
+        const newest = Math.max(Date.now(), ...waits.map((n) => Date.parse(n.at)));
+        if (until > newest) return fail("invalid", refusalWords.mentionsLater);
+        const named = waits.filter(
+          (n) =>
+            Date.parse(n.at) <= until &&
+            // One that answers its question and names it as well.
+            !(n.message?.answer && own(n.discussion)),
+        );
+        const unread = named.filter((n) => n.by.kind === "Owner" && about.isNew(n));
+        const all = named
+          .filter((n) => !unread.includes(n))
+          .map((n) => ({ id: n.discussion.id, event: n.event }));
+        const input = { requestId, projectId, until: mentionsUntil, all, left: unread.length };
+        const { marked, left } = db.acknowledgeMentions(input, client, creator.name);
+        return {
+          ok: true,
+          requestId,
+          ...{ mentionsUntil, marked },
+          ...(left ? { left, says: refusalWords.ownersMentions(left) } : {}),
+          revision: p.revision,
+        };
+      }
+      if (ref === undefined || event === undefined)
+        return fail("invalid", refusalWords.oneOrMentions);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
       const noticed = noticeName.safeParse(event).data;
@@ -2191,11 +2465,14 @@ function answerTo(
       };
     }
     if (!grant.write) return readOnly();
-    if (!("id" in data) || !("expectedRevision" in data)) return fail("invalid");
+    if (!("id" in data) || !data.id || !("expectedRevision" in data || operation === "endWait"))
+      return fail("invalid");
     const id = resolveItem(db, projectId, data.id);
     subject = id;
     near = id;
-    const { expectedRevision } = data;
+    // Only the end of a wait goes without one: it is about that wait, whatever else changed (B186).
+    const read = "expectedRevision" in data ? data.expectedRevision : undefined;
+    const expectedRevision = read ?? db.get(projectId)?.revision ?? 1;
     // Only as Hub read them: the call names files, and Hub adds the folder and the digest (B61).
     let images: Image[] | undefined;
     if ("images" in data && data.images?.length) {
@@ -2309,8 +2586,14 @@ function answerTo(
       };
       // A parent and prerequisites may be named by key, like any other item here.
       const named = change?.field === "parent" || change?.field === "dependencies";
-      const value = (v: string | string[] | null) =>
-        v === null || !named ? v : Array.isArray(v) ? v.map(work) : work(v);
+      const value = (v: string | string[] | boolean | null) =>
+        v === null && change?.field === "computerOnly"
+          ? false
+          : v === null || typeof v === "boolean" || !named
+            ? v
+            : Array.isArray(v)
+              ? v.map(work)
+              : work(v);
       const { data: action } = groomAction.safeParse({
         type: "groom",
         id,
@@ -2351,6 +2634,7 @@ function answerTo(
               ...(item.parent ? { parent: keyOf(updated, item.parent) } : { parent: null }),
               dependencies: item.dependencies.map((one) => keyOf(updated, one)),
               reviewer: item.reviewer?.name ?? null,
+              ...(change?.field === "computerOnly" ? { computerOnly: !!item.computerOnly } : {}),
               ...checksIt(updated, id),
             }
           : {}),
@@ -2419,9 +2703,24 @@ function answerTo(
         ...(Object.keys(verify).length ? { verify } : {}),
         ...(concerns ? { concerns } : {}),
       };
-    } else if (operation === "progress")
-      action = { type: operation, id, note: operations.progress.parse(payload).note };
-    else if (operation === "claim") {
+    } else if (operation === "progress") {
+      const { note, wait } = operations.progress.parse(payload);
+      // Hub takes the work back once its access ends, so it keeps it no longer than that (B182).
+      const ends = grant.ends ? { ends: new Date(grant.ends).toISOString() } : {};
+      action = { type: operation, id, note, ...(wait ? { wait: { ...wait, ...ends } } : {}) };
+    } else if (operation === "endWait") {
+      const { note, outcome, since } = operations.endWait.parse(payload);
+      // An agent read about one wait, and another one can have begun since. A program was told which
+      // run it is about, and says so in its command where that matters (B186).
+      if (!since && read === undefined && !grant.command)
+        return fail("invalid", refusalWords.whichWait);
+      action = {
+        ...{ type: operation, id, note },
+        ...(outcome ? { outcome } : {}),
+        ...(since ? { since } : {}),
+        ...(grant.command ? { command: true as const } : {}),
+      };
+    } else if (operation === "claim") {
       const { resources, note } = operations.claim.parse(payload);
       action = {
         type: "claim",
@@ -2431,8 +2730,8 @@ function answerTo(
         ...(note ? { note } : {}),
       };
     } else {
-      const { note } = operations.release.parse(payload);
-      action = { type: "release", id, ...(note ? { note } : {}) };
+      const { note, wait } = operations.release.parse(payload);
+      action = { type: "release", id, ...(note ? { note } : {}), ...(wait ? { wait } : {}) };
     }
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
@@ -2448,7 +2747,7 @@ function answerTo(
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
     // when none is named (B59).
     // A write that is sent again gets its first result, but its time as it is now: the
-    // claim may have been renewed since, or be somebody else's (PH-6).
+    // claim may have been renewed since, or be someone else's (PH-6).
     const current = workspace(now).items.get(id);
     const lease = current?.lease;
     // A review of the owner's work says which check it opened: the owner's Verify,
@@ -2463,16 +2762,35 @@ function answerTo(
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
         : undefined;
     const hears = operation === "claim" || operation === "progress" || operation === "review";
+    // Until when it keeps the work without a word, or who hears that someone has to be woken (B182).
+    const { items: held } = workspace(now);
+    const keeps =
+      lease?.client === client && current ? claimWait(current, standard.now) : undefined;
+    // The wait that this began or ended. What was sent again may be about an earlier one than the
+    // work has now, of which it says nothing (B186).
+    const lets = operation === "release" || operation === "endWait";
+    const about = lets && sent?.wait?.kind === "wake" ? sent.wait : undefined;
+    const me = grant.command ? undefined : creator.name;
+    const wakesUp =
+      about && current?.wait?.at === about.at
+        ? wakeReply(now, current, held, standard, there(), me, client)
+        : undefined;
     return {
       ok: true,
       requestId,
       ...written(result, id),
       claimedUntil: lease?.client === client ? lease.until : null,
+      ...(keeps ? { wait: { for: keeps.for, until: keeps.until } } : {}),
+      ...(about && operation === "release" ? { wait: { since: about.at } } : {}),
+      ...wakesUp,
       ...(operation === "claim" ? checksIt(now, id) : {}),
+      ...changedThere(now, client, current, held, standard.now),
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
-      ...(operation === "claim" ? wholeAssignment(now, current, standard) : timing(now, current)),
+      ...(operation === "claim"
+        ? wholeAssignment(now, current, standard, db.notes, client)
+        : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
       // Which coordinator it waits for, where the owner chose one (B138).
       ...(opened && sent && forCoordinator(opened)
@@ -2511,6 +2829,8 @@ function answerTo(
         "internal",
         `${error.message} Tell the owner, and don't delete anything yourself.`,
       );
+    if (error instanceof SyncClosed)
+      return fail(error.closed === "unsure" ? "internal" : "unavailable", error.forAgents);
     if (!(error instanceof WorkError)) return fail("internal");
     // Say which prerequisites are open, why the item is held (B70), or who holds
     // what it writes (B72).
@@ -2522,6 +2842,7 @@ function answerTo(
       error.hold && items && near ? decisionHolding(items.get(near), items, error.hold) : undefined;
     return {
       ...fail(error.reason, whyNot(error.reason, error.why)),
+      ...(typeof error.cause === "string" ? { cause: error.cause } : {}),
       ...(error.unmet && p && items && numbers
         ? {
             blockedBy: error.unmet.map((id) =>
@@ -2529,7 +2850,7 @@ function answerTo(
             ),
           }
         : {}),
-      ...(error.hold ? { hold: error.hold } : {}),
+      ...(error.hold ? { hold: heldHere(p, error.hold) } : {}),
       ...(error.gate ? { timeGate: error.gate } : {}),
       ...(heldFor ? { request: { id: heldFor, kind: "decide", for: "owner" } } : {}),
       ...(error.conflicts && p && items && numbers

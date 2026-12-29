@@ -173,7 +173,7 @@ test("the choice of projects says what it leaves out, and what waits there", asy
   const some = look(rows, { entries, choice: new Set(["air"]) });
   expect(titles(some)).toEqual(["Air"]);
   expect(some.left).toBe(
-    "2 other projects and 1 idea without a project aren't shown. 1 thing there is waiting for you.",
+    "2 other projects and 1 idea without a project aren't shown. 1 thing is waiting for you there.",
   );
   expect([some.ideas, some.theirs]).toEqual([[], []]);
   const both = rows.slice(0, 2);
@@ -239,9 +239,9 @@ test("what waits in a project that doesn't show is said with it", () => {
   const lamp = named(d.p, "Lamp", { status: "Paused" });
   const air = named(new IdeaDesk(now).p, "Air");
   expect(hiddenWords(look([air, lamp]))).toBe(
-    "Not shown: 1 Paused. 1 thing there is waiting for you.",
+    "Not shown: 1 Paused. 1 thing is waiting for you there.",
   );
   const all = look([air, lamp], { status: everyStatus });
-  expect(waitsThere(all.cards)).toBe("1 thing there is waiting for you.");
+  expect(waitsThere(all.cards)).toBe("1 thing is waiting for you there.");
   expect(waitsThere(all.cards.slice(0, 1))).toBeUndefined();
 });

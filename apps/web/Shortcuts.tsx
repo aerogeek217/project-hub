@@ -40,8 +40,7 @@ export function Shortcuts({ project }: { project: Project }) {
     >
       <summary>Program shortcuts</summary>
       <p>
-        Add a program you trust, then open it from here. Hub asks you each time before it starts
-        one.
+        Add a program you trust, then open it from here. Hub will always ask before starting it.
       </p>
       <fieldset className="workspace-body" disabled={busy}>
         <button type="button" onClick={() => send({ type: "add" })}>

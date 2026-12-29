@@ -68,7 +68,7 @@ test("ideas are the first column of the board, those that wait first, and agents
   await expect(view(page).locator(".issues-size")).toHaveText("3 issues, 4 ideas");
   await shot(page, "1280");
   // What agents had and nobody has put to the owner is one line that unfolds.
-  const line = button(ideas(page), "2 more from agents aren't sorted yet");
+  const line = button(ideas(page), "2 more from agents are new");
   await expect(button(ideas(page), "Print the score")).toHaveCount(0);
   await line.click();
   await expect(line).toHaveAttribute("aria-expanded", "true");
@@ -96,7 +96,7 @@ test("a drop on To do asks and saves nothing, the menu does the same, and no oth
   const { d, glow } = await start();
   await open(page, d);
   await openBoard(page);
-  await card(page, "Keys that glow").dragTo(column(page, "Doing"));
+  await card(page, "Keys that glow").dragTo(column(page, "In progress"));
   await expect(page.locator(".issue-panel")).toHaveCount(0);
   await card(page, "Keys that glow").dragTo(column(page, "To do"));
   const step = ideaIn(page).getByRole("region", { name: "Work on this?" });
@@ -136,11 +136,11 @@ test("an issue nobody has started goes back to the ideas, by a drag or its menu,
   const part = d.issue("Read the pedal", { parent: sound, priority: "Low" });
   await open(page, d);
   await openBoard(page);
-  // What somebody has begun stays: nothing is left half done.
-  await column(page, "Doing").getByRole("listitem").first().dragTo(ideas(page));
+  // What someone has begun stays: nothing is left half done.
+  await column(page, "In progress").getByRole("listitem").first().dragTo(ideas(page));
   expect(d.sent).toEqual([]);
   await expect(
-    button(column(page, "Doing").getByRole("listitem").first(), "Move to Ideas"),
+    button(column(page, "In progress").getByRole("listitem").first(), "Move to Ideas"),
   ).toHaveCount(0);
   await column(page, "To do")
     .getByRole("listitem")
@@ -187,7 +187,7 @@ test("an idea is written down in the column, which folds to a strip and stays th
   await expect(plus).toBeFocused();
   await expect(field).toHaveCount(0);
 
-  await button(ideas(page), "Fold the ideas to the side").click();
+  await button(ideas(page), "Collapse ideas").click();
   const strip = button(ideas(page), "Show the ideas, 4, 1 waiting for you");
   await expect(strip).toBeFocused();
   await expect(card(page, "A second voice")).toBeHidden();
@@ -203,7 +203,7 @@ test("an idea is written down in the column, which folds to a strip and stays th
   await expect(button(ideas(page), "Show the ideas, 5, 1 waiting for you")).toBeVisible();
   await button(ideas(page), "Show the ideas, 5, 1 waiting for you").click();
   await expect(card(page, "Play two notes at once")).toBeVisible();
-  await expect(button(ideas(page), "Fold the ideas to the side")).toBeFocused();
+  await expect(button(ideas(page), "Collapse ideas")).toBeFocused();
 });
 
 test("the column stands still while an agent writes and the owner reads (B153, W21)", async ({
@@ -247,7 +247,7 @@ test("in a narrow window the ideas are one of the columns to choose (B153, W21)"
   await chooseIn(card(page, "Keys that glow"));
   await expect(ideaIn(page).getByRole("heading", { name: "Work on this?" })).toBeFocused();
   expect(await sideways(page)).toBe(0);
-  await button(page, "Back to the board").click();
+  await button(page, "Back to board").click();
   await button(nav, "To do 2").click();
   await expect(card(page, "A second voice")).toBeHidden();
   await expect(column(page, "To do")).toBeVisible();
@@ -283,9 +283,9 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   const { d, echo, breath } = await old();
   await open(page, d);
   await openBoard(page);
-  await expect(ideas(page)).toContainText("3 untouched for a month. Look");
+  await expect(ideas(page)).toContainText("3 untouched for a month. Show ideas");
   await shot(page, "old");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   // The one that lies longest comes first, at the question.
   const step = ideaIn(page).getByRole("region", { name: "Work on this?" });
   await expect(step.getByRole("heading", { name: "Work on this?" })).toBeFocused();
@@ -294,7 +294,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(step).toContainText("2 more after this one.");
   await shot(page, "old-step");
   await button(step, "Keep for later").click();
-  await expect(bar(page)).toContainText("Hub brings it up again in a month.");
+  await expect(bar(page)).toContainText("Hub will bring it up again in a month.");
   expect(d.sent).toMatchObject([{ type: "triage", id: echo, outcome: "park" }]);
   // Taken back it lies there as long as before.
   await expect(ideas(page)).toContainText("2 untouched for a month.");
@@ -302,7 +302,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(bar(page)).toContainText(/Undone\. SY-\d+ is still an idea\./);
   await expect(ideas(page)).toContainText("3 untouched for a month.");
   await page.keyboard.press("Escape");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   await expect(title(page)).toHaveText("Tape echo");
   await button(step, "Keep for later").click();
   await expect(title(page)).toHaveText("Play it with a breath");
@@ -322,7 +322,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(bar(page)).toContainText("Undone. “A box for the stage” is still an idea.");
   await expect(ideas(page)).toContainText("1 untouched for a month.");
   await page.keyboard.press("Escape");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show idea").click();
   await button(ideaIn(page), "Keep for later").click();
   await expect(ideas(page)).not.toContainText("untouched for a month");
   // It is remembered on this computer.
@@ -355,7 +355,7 @@ test("the Inbox has one row for them that nothing counts, and closing the panel 
   await page.keyboard.press("Escape");
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText("2 ideas untouched for a month");
   await expect(inbox.locator(".ip-title [role=status]")).toHaveText(count ?? "");
-  await button(pane, "Look at them one by one").click();
+  await button(pane, "Show ideas").click();
   await button(ideaIn(page), "Keep for later").click();
   await expect(title(page)).toHaveText("A box for the stage");
   // The last one gets a project first, and the panel goes on with it there.
@@ -363,7 +363,7 @@ test("the Inbox has one row for them that nothing counts, and closing the panel 
   await button(ideaIn(page), "Add to backlog").click();
   await expect(bar(page)).toContainText(/You added SY-\d+ to the backlog\./);
   await expect(title(page)).toHaveText("A box for the stage");
-  await expect(ideaIn(page)).toHaveCount(0);
+  await expect(ideaIn(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(pane).toContainText("You've been through all of these.");
 });
@@ -373,16 +373,16 @@ test("in a narrow window they are offered the same way (B153, W21)", async ({ pa
   await open(page, d, { width: 390, height: 844 });
   await openBoard(page);
   await shot(page, "old-390");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   await expect(title(page)).toHaveText("Tape echo");
   expect(await sideways(page)).toBe(0);
   await shot(page, "old-step-390");
-  await button(page, "Back to the board").click();
-  await expect(button(ideas(page), "Look")).toBeFocused();
+  await button(page, "Back to board").click();
+  await expect(button(ideas(page), "Show ideas")).toBeFocused();
   await goTo(page, "Inbox");
   await page.locator("summary", { hasText: "Worth a look" }).click();
   await page.getByRole("button", { name: /3 ideas untouched for a month/ }).click();
-  await expect(button(page, "Look at them one by one")).toBeVisible();
+  await expect(button(page, "Show ideas")).toBeVisible();
   expect(await sideways(page)).toBe(0);
   await shot(page, "old-inbox-390");
 });

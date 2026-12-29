@@ -118,6 +118,12 @@ export function workflowStore({
       settings = next;
       return settings;
     },
+    /** The same for all projects at once, as another computer of the owner's has them (B106). */
+    limits(returns: Record<string, number>) {
+      const next = workflowSettings.parse({ ...settings, returns });
+      write(settingsFile, next);
+      settings = next;
+    },
     /** After how many returns the owner wants to see a project's work themselves, if they do. */
     returnLimit: (projectId: string): number | undefined =>
       Object.hasOwn(settings.returns, projectId) ? settings.returns[projectId] : undefined,
@@ -173,7 +179,7 @@ export function workflowStore({
     /** What the sessions of an access were told of answers that the owner took back. */
     saidBack: (id: string): readonly SaidBack[] =>
       Object.hasOwn(said, id) ? (said[id] ?? []) : [],
-    /** Written down only for an access that outlasts Hub, and only when somebody was told. */
+    /** Written down only for an access that outlasts Hub, and only when someone was told. */
     keepSaidBack(id: string, all: readonly SaidBack[], lasts: boolean) {
       said = { ...said, [id]: saidLately(all, now()) };
       if (!lasts) return;

@@ -64,10 +64,14 @@ export type AnswersApp = {
   sends: (p: Project) => Sends;
   /** What goes into whether an answer can be taken back: what agents wrote, and what waits in messages. */
   now: (p: Project) => Now;
+  /** Another object with each message, since one can end the time for an Undo. */
+  heard: object | undefined;
   /** What still works once it can't. */
   offer: (p: Project, offer: Offer) => void;
   /** Whether something in triage waits for the owner in the Inbox. */
   sorts: (p: Project, item: Item) => boolean;
+  /** Who has a check by now that names an agent: the owner, that agent, or another one by name. */
+  checker: (p: Project, item: Item) => { mine: boolean; name?: string | undefined };
 };
 /** Something the bar says besides the answers, until the owner closes it. */
 export type Notice = {
@@ -350,12 +354,13 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     return {
       status: ({ stage }: Item) => names[stage],
       sorts: (item: Item) => latest.current.sorts(p, item),
+      checker: (item: Item) => latest.current.checker(p, item),
     };
   };
   /** Takes back something that is no answer. */
   function goBack(...[line, run, about = [line.id]]: Parameters<GoBack>) {
     const { id, projectId } = line;
-    say({ id, projectId, text: "Taking it back…", busy: true, undone: true });
+    say({ id, projectId, text: "Undoing…", busy: true, undone: true });
     const going = run().catch((): WentBack => ({ ok: false, text: undoUnsure, again: run }));
     outbox.waitFor(going.then(({ ok }) => ok));
     void going.then(({ ok, text, again }) => {
@@ -407,7 +412,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     const gone: { text: string; many: HowMany; rows: string[]; ids: string[] }[] = [];
     const run = async () => {
       for (const [i, one] of all.entries()) {
-        const text = many ? `Taking them back, ${i + 1} of ${all.length}…` : "Taking it back…";
+        const text = many ? `Undoing ${i + 1} of ${all.length}…` : "Undoing…";
         say({ id, projectId, text, busy: true, undone: true });
         mark(one, true);
         const p = latest.current.project(one.projectId);
@@ -468,7 +473,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       return { id, projectId, text, ...(gone.length ? { undone: true } : {}), ...retry };
     }
     if (!first) return { id, projectId, text: gone[0]?.text ?? "", undone: true };
-    // Somebody was a moment faster, and the bar says so by itself, with what still works.
+    // Someone was a moment faster, and the bar says so by itself, with what still works.
     const p = latest.current.project(first.one.projectId);
     const way = p && wayBack(p, first.one.event, undefined, latest.current.now(p));
     if (p && way && !way.undo)
@@ -616,7 +621,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       show: (p) => latest.current.saved(p),
     }),
     [
-      ...[list, asks, notices, told, turn, back, taken, outbox, drafts, triage],
+      ...[list, asks, notices, told, turn, back, taken, outbox, drafts, triage, app.heard],
       ...[answered, say, pass, setLine],
     ],
   );

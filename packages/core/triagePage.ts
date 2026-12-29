@@ -181,7 +181,7 @@ export function entriesWords(rows: readonly EntryRow[]) {
   return `${n} ${one ? "bug" : "bugs"}${ideas ? " and ideas" : ""}`;
 }
 /**
- * The one line for what nobody has put to the owner yet, such as "3 ideas aren't sorted yet" or
+ * The one line for what nobody has put to the owner yet, such as "3 ideas are new" or
  * "2 bugs are waiting for your coordinator, 1 of them for over a day" (B129). `late` is what
  * `waitedLong` gives of them. Undefined when there is none.
  */
@@ -197,7 +197,7 @@ export function unsortedWords(rows: readonly TriageRow[], late: readonly EntryRo
     const one = some.length === 1;
     const what = parts.join(" and ");
     if (!what) return [];
-    if (who === "nobody") return [`${what} ${one ? "isn't" : "aren't"} sorted yet`];
+    if (who === "nobody") return [`${what} ${one ? "is" : "are"} new`];
     if (long === some.length)
       return [`${what} ${one ? "has" : "have"} been waiting for your coordinator for over a day`];
     const which = long ? `, ${long} of them for over a day` : "";
@@ -252,7 +252,7 @@ export const nameOf = (p: Project, id: string) => {
   const title = workspace(p).items.get(id)?.title;
   return key ?? (title === undefined ? "another issue" : quoted(title, titleShown));
 };
-/** Who reported it, for the line below its title. `who` is somebody's own name, so it is told apart. */
+/** Who reported it, for the line below its title. `who` is someone's own name, so it is told apart. */
 export function fromWords({
   mine,
   origin,
@@ -277,14 +277,13 @@ export function waitsWords(
 ): { words: string; by?: string } | undefined {
   if (waits === "coordinator")
     return { words: "This is waiting for your coordinator. You can also decide yourself." };
-  if (waits === "nobody")
-    return { words: "Nobody has sorted this yet. You can also decide yourself." };
+  if (waits === "nobody") return { words: "Nobody has decided on this yet, but you can." };
   const kept = withOwner(p, item);
   if (!kept) return undefined;
-  if (kept.why === "back") return { words: "You put this back, so agents leave it to you." };
+  if (kept.why === "back") return { words: "You moved this back to New, so it's up to you now." };
   const by = kept.by.agent ?? "An agent";
   if (kept.why === "asked")
-    return { words: `${by} asked you a question about this, so agents leave it to you.`, by };
+    return { words: `${by} asked you a question about this, so it's up to you now.`, by };
   // The newest advice says that it was left, unless another agent has advised since.
   return adviceOn(p, item, workspace(p).items)?.left
     ? undefined
@@ -298,9 +297,9 @@ export type Advised = {
   /** What it suggests for an entry it left to the owner, for where that it did so is told already. */
   would?: string;
   note?: string;
-  /** The answer it suggests. None when it named none, or when that can't be given any more. */
+  /** The answer it suggests. None when it named none, or when that can no longer be given. */
   call?: TriageCall;
-  /** Why it can't be done any more. */
+  /** Why it can no longer be done. */
   gone?: string;
 };
 const doing = (p: Project, item: Item, { outcome, into, under }: Advice, what: string) =>
@@ -338,7 +337,7 @@ export const callWords = (p: Project, item: Item, call: TriageCall, now: number)
     merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
     park: "Keep for later",
     drop: wontDo,
-    back: "Put back",
+    back: "Restore",
   }[outcome ?? "back"];
 };
 /** Where an entry goes once the owner takes it: under an epic, to the backlog or somewhere else in the plan. */
@@ -358,7 +357,7 @@ export function advised(p: Project, item: Item): Advised | undefined {
     ? `${by} suggests ${doing(p, item, advice, "this")}.`
     : `${by} left this to you${it ? ` and suggests ${it}` : ""}.`;
   // Core says why for whoever asks. Its first sentence is what the owner needs of it.
-  const why = gone && `That can't be done any more. ${gone.split(/(?<=\.) /)[0]}`;
+  const why = gone && `That's no longer possible. ${gone.split(/(?<=\.) /)[0]}`;
   const does = outcome && outcome !== "back" && !why;
   return {
     by,
@@ -489,7 +488,7 @@ function underWords(
   name: string,
   way: "accept" | "restore",
 ): string[] {
-  const does = way === "accept" ? `plan ${name}` : `bring ${name} back`;
+  const does = way === "accept" ? `plan ${name}` : `restore ${name}`;
   const words = (under: readonly Item[], cant: string) => {
     if (!under.length) return [];
     const [are, them] = under.length === 1 ? ["is", "it"] : ["are", "them"];
@@ -503,7 +502,7 @@ function waitingWords(p: Project, waiting: readonly Item[], name: string): strin
   const [wait, them, link] =
     waiting.length === 1 ? ["waits", "it", "that link"] : ["wait", "them", "those links"];
   return [
-    `${several(p, waiting)} ${wait} for ${name}. Nobody can work on ${them} until you plan or merge ${name}, or take ${link} away.`,
+    `${several(p, waiting)} ${wait} for ${name}. Nobody can work on ${them} until you plan or merge ${name}, or remove ${link}.`,
   ];
 }
 /** What any answer but Accept would leave stuck, and the way on. The owner is told, and can go on. */
@@ -523,15 +522,20 @@ export function backLeaves(p: Project, item: Item) {
   // Work that waited for what this was merged into waits for this again.
   const waiting = stranded(back, new Map(items).set(item.id, back));
   const under = planned ? stuckUnder(p, item) : { planned: [], waiting: [] };
+  const what = backAsIdea(p, item)
+    ? "If you make this an idea again"
+    : planned
+      ? "If you move this to New"
+      : "If you restore this";
   const below = (some: readonly Item[], cant: string) => {
     if (!some.length) return [];
     const [is, them] = some.length === 1 ? ["is", nameOf(p, some[0]?.id ?? "")] : ["are", "them"];
-    return `If you put this back, ${cant} ${several(p, some)}, which ${is} under it, until you plan this again or move ${them} somewhere else.`;
+    return `${what}, ${cant} ${several(p, some)}, which ${is} under it, until you plan this again or move ${them} somewhere else.`;
   };
   const [wait, link] = waiting.length === 1 ? ["waits", "that link"] : ["wait", "those links"];
   const told = [
     waiting.length
-      ? `If you put this back, nobody can work on ${several(p, waiting)}, which ${wait} for it, until you plan or merge this again, or take ${link} away.`
+      ? `${what}, nobody can work on ${several(p, waiting)}, which ${wait} for it, until you plan or merge this again, or remove ${link}.`
       : [],
     below(under.planned, "nobody can work on"),
     below(under.waiting, "you can't plan"),
@@ -542,7 +546,11 @@ export function backLeaves(p: Project, item: Item) {
 export const putAwayHolds = (p: Project, item: Item): string[] =>
   underWords(p, stuckUnder(p, item), "this", "restore");
 /** Why planned work can't go on, when something it waits for is in triage or was put away, and the way on. */
-export function waitsForWords(p: Project, item: Item): string[] {
+/** Why nobody can work on something, and what the owner does about it, a sentence each. */
+export type Stopped = { on: string; why: string; until: string };
+const stoppedWords = ({ why, until }: Omit<Stopped, "on">) => `${why} ${until}`;
+/** The links to work that isn't in the plan, which nobody will ever finish as things stand. */
+export function linksStop(p: Project, item: Item): Stopped[] {
   if (!takenIn(item) || item.stage === "Done") return [];
   const { items } = workspace(p);
   const on = new Set(item.dependencies.map((id) => landed(id, items)));
@@ -556,15 +564,25 @@ export function waitsForWords(p: Project, item: Item): string[] {
         ? ["is kept for later", `plan ${name} or `]
         : at.into
           ? ["is a requirement now", ""]
-          : ["won't be done", `bring ${name} back or `];
-    return `This waits for ${name}, which ${is}. Nobody can work on this until you ${way}take that link away.`;
+          : ["won't be done", `restore ${name} or `];
+    return {
+      on: id,
+      why: `This is blocked by ${name}, which ${is}.`,
+      until: `Nobody can work on this until you ${way}remove that link.`,
+    };
   });
 }
+export const waitsForWords = (p: Project, item: Item) => linksStop(p, item).map(stoppedWords);
 /**
  * Why no agent works on planned work, when something above it is in triage or was put away, and
  * the way on. It stays in the backlog, so nothing else says it.
  */
-export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
+/** What it is under isn't in the plan, so no agent takes it up. */
+export function placeStops(
+  p: Project,
+  item: Item,
+  it: "this" | "it" = "this",
+): Stopped | undefined {
   if (!takenIn(item) || item.stage !== "To do") return undefined;
   const at = waitsAbove(p, item, workspace(p).items);
   if (!at) return undefined;
@@ -573,8 +591,16 @@ export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
     ? ["isn't planned yet", `plan ${name}`]
     : at.suggestion === "parked"
       ? ["is kept for later", `plan ${name}`]
-      : ["won't be done", `bring ${name} back`];
-  return `${name}, which ${it} is under, ${is}. No agent can work on ${it} until you ${way} or move ${it} somewhere else.`;
+      : ["won't be done", `restore ${name}`];
+  return {
+    on: at.id,
+    why: `${name}, which ${it} is under, ${is}.`,
+    until: `No agent can work on ${it} until you ${way} or move ${it} somewhere else.`,
+  };
+}
+export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
+  const stopped = placeStops(p, item, it);
+  return stopped && stoppedWords(stopped);
 }
 /** The same for all the owner ticked, in one sentence for each project. */
 export function stuckByMany(rows: readonly EntryRow[]): string[] {
@@ -597,7 +623,7 @@ export function stuckByMany(rows: readonly EntryRow[]): string[] {
       cant: string,
     ) =>
       some.size
-        ? `${several(p, [...some])} ${some.size === 1 ? one : more} something you ticked, so ${cant} ${some.size === 1 ? "it" : "them"} until you plan that.`
+        ? `${several(p, [...some])} ${some.size === 1 ? one : more} something you selected, so ${cant} ${some.size === 1 ? "it" : "them"} until you plan that.`
         : [];
     return [
       words(left, ["needs", "need"], "nobody can work on"),
@@ -635,7 +661,7 @@ export function ownWords(p: Project, item: Item) {
 /** The same for all the owner ticked, in one sentence for each project. */
 export function ownByMany(
   rows: readonly EntryRow[],
-  who = "What you ticked also covers",
+  who = "What you selected also covers",
 ): string[] {
   const projects = new Map(rows.map(({ project }) => [project.id, project]));
   return [...projects.values()].flatMap((p) => {
@@ -755,7 +781,7 @@ export class TriageDrafts<Line = unknown> {
     return this.pages.size > 0;
   }
   readonly state = () => this.now;
-  /** What the owner typed. A page hears of it once that isn't for an earlier text any more. */
+  /** What the owner typed. A page hears of it once that is no longer for an earlier text. */
   note(row: string, note: Note | undefined) {
     const had = this.notes.get(row);
     if (note) this.notes.set(row, note);
@@ -849,7 +875,7 @@ export function entryBecomes(p: Project, id: string) {
   const name = nameOf(p, id);
   return item && (waitsInTriage(item) || item.suggestion === "parked")
     ? `${name} becomes this requirement when you save it.`
-    : `This comes from ${name}. That has been decided already, so it stays as it is.`;
+    : `This comes from ${name}, which has already been decided. Saving this won't change it.`;
 }
 /** A link the merged entry had that the other work doesn't have, for the owner to add. */
 export type LinkLeft = {
@@ -871,7 +897,7 @@ export type EntryAnswered =
       /** The answer it was, for taking that back. Not when it stood so already. */
       event?: number;
     }
-  /** `changed` when it isn't what the owner had read any more. */
+  /** `changed` when it is no longer what the owner had read. */
   | { ok: false; project: Project; text: string; changed?: true };
 /** Sends the owner's answer to an entry, or takes one back, and says what came of it. */
 export async function answerEntry(
@@ -928,11 +954,12 @@ export async function answerEntry(
   const why = ownerTriage(now, there, call, workspace(now).items, new Date())?.why;
   return { ok: false, project: now, text: why ?? sent.text };
 }
-/** What is said when what the owner takes back isn't the last answer any more. */
-const newerWords = (name: string) => `${name} has been decided again since, so it stays as it is.`;
+/** What is said when what the owner takes back is no longer the last answer. */
+const newerWords = (name: string) =>
+  `There's a newer decision on ${name}, so Hub didn't undo this one.`;
 /**
  * Takes back one answer to an entry, the owner's or an agent's. `answer` says which: when
- * somebody has answered it another way since, that stands.
+ * someone has answered it another way since, that stands.
  */
 export async function backEntry(
   sends: Sends,
@@ -955,7 +982,7 @@ export function undoneWords(back: readonly HowMany[], of: number, left: readonly
   const words = first
     ? [`Undone. ${ofAll(back.length, of)} ${rest.length ? same.many : same.one}.`]
     : [`${of === 2 ? "Neither of them" : "None of them"} could be undone.`];
-  return [...words, ...some(left, "stay as they are.")].join(" ");
+  return [...words, ...some(left, "couldn't be undone.")].join(" ");
 }
 /** The start of a sentence about several: "Both", "All 3" or "2 of 3". */
 export const ofAll = (n: number, of: number) =>
@@ -977,8 +1004,8 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
   const item = workspace(p).items.get(id);
   if (outcome === "back")
     return item?.suggestion === "parked"
-      ? `You put ${name} back. It's an idea again. ${keptAt}`
-      : `You put ${name} back. It's waiting for you again.`;
+      ? `You restored ${name}. It's an idea again. ${keptAt}`
+      : `You moved ${name} back to New. It's waiting for you again.`;
   if (outcome === "merge" && into) return `You merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `You kept ${name} for later. ${keptAt}`;
   if (outcome === "drop") return droppedWords(name);
@@ -1010,12 +1037,12 @@ function stuckAfter(
     // An entry holds nothing up yet, so it isn't said as if it did.
     told.push(
       takenIn(first)
-        ? `${one} and ${other} now wait for each other.`
-        : `Once ${one} is planned, it and ${other} wait for each other.`,
+        ? `${one} and ${other} now block each other.`
+        : `Once ${one} is planned, it and ${other} will block each other.`,
     );
   } else if (first)
     told.push(
-      `${several(p, waiting)} ${waiting.length === 1 ? "waits" : "wait"} for ${name}, and can't go on now.`,
+      `${several(p, waiting)} ${waiting.length === 1 ? "is" : "are"} blocked by ${name} and can't continue now.`,
     );
   const { planned } = under;
   if (planned.length) {
@@ -1046,9 +1073,9 @@ function linkLeft(p: Project, id: string): LinkLeft | undefined {
   const names = listed(views.map((view) => requirementKey(p, view)));
   const it = views.length === 1 ? "it" : "them";
   return {
-    words: `${nameOf(p, id)} was for ${names}, and ${nameOf(p, to.id)} isn't linked to ${it}.`,
+    words: `${nameOf(p, id)} was linked to ${names}, but ${nameOf(p, to.id)} isn't linked to ${it}.`,
     label: `Link ${nameOf(p, to.id)}`,
-    done: `You merged ${nameOf(p, id)} into ${nameOf(p, to.id)}, and linked that to ${names}.`,
+    done: `You merged ${nameOf(p, id)} into ${nameOf(p, to.id)}, which is now linked to ${names}.`,
     to: to.id,
     add: views.map((view) => view.record.id),
   };
@@ -1059,6 +1086,8 @@ export type DecidedWords = {
   /** The agent that decided. None when it was the owner. */
   by?: string;
   words: string;
+  /** What became of it alone, without the full stop, for a sentence that goes on. */
+  said: string;
   note?: string;
   at: string;
   /** Whether it is still out of the plan because of it. */
@@ -1069,9 +1098,10 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const { answer, from } = trailOf(p, id) ?? {};
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
-  if (putAway(p).has(id)) return { words: awayWhy, at, outcome };
+  const plain = (said: string) => ({ said, words: `${said}.`, at, outcome });
+  if (putAway(p).has(id)) return plain(awayWhy.slice(0, -1));
   const turned = from?.kind !== "Epic" && items.get(id)?.kind === "Epic" ? " as an epic" : "";
-  if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
+  if (hubKept(answer)) return plain(triageWords.sorted);
   const by = byAgent(answer.by) ? agentName(answer.by.agent ?? "An agent") : undefined;
   const who = by ?? "You";
   const withdrew =
@@ -1089,12 +1119,14 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
     if (outcome === "accept")
       return `${who} added this to ${under ? nameOf(p, under) : "the plan"}${turned}`;
     const at = landed(id, items);
-    const on = into && at !== into.id && at !== id ? `, which went into ${nameOf(p, at)}` : "";
+    const on =
+      into && at !== into.id && at !== id ? `, which was merged into ${nameOf(p, at)}` : "";
     return `${who} merged this${into ? ` into ${nameOf(p, into.id)}` : ""}${on}`;
   };
   const helper = reportedByWords(doneBy, who);
   return {
     ...(by ? { by } : {}),
+    said: said(),
     words: `${said()}.${helper ? ` ${helper}` : ""}`,
     ...(note ? { note } : {}),
     at,
@@ -1105,9 +1137,12 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
 const backWhy = (p: Project, item: Item, now: Date) =>
   ownerTriage(p, item, { outcome: "back" }, workspace(p).items, now)?.why;
 export const canGoBack = (p: Project, item: Item, now: Date) => !backWhy(p, item, now);
-/** What the button says that takes an answer back: some were ideas and not in triage (B65). */
+/**
+ * What the button says that takes an answer back. Some were ideas and not in triage (B65), and what
+ * is in the plan isn't gone, so nothing restores it.
+ */
 export const backWords = (p: Project, item: Item) =>
-  backAsIdea(p, item) ? "Put back as an idea" : "Put back";
+  backAsIdea(p, item) ? "Restore as idea" : takenIn(item) ? "Move to New" : "Restore";
 
 /** What an agent decided in triage, for the owner to look over. */
 export type DecidedRow = {
@@ -1119,7 +1154,7 @@ export type DecidedRow = {
   /** Who reported it. */
   from: string;
   who?: string;
-  said: DecidedWords;
+  said: Omit<DecidedWords, "said">;
   at: string;
   /** How the owner takes it back: into triage, or into the plan when it was put away since. */
   undo?: "back" | "restore";
@@ -1255,7 +1290,7 @@ export function sortedByAgents(
 }
 /**
  * Puts work back in the plan that was accepted once and put away since. `answer` says when it was
- * put away: what somebody did with it after that stands.
+ * put away: what someone did with it after that stands.
  */
 export async function restoreEntry(
   sends: Sends,
@@ -1274,7 +1309,7 @@ export async function restoreEntry(
   );
   const { project } = sent;
   if (moved || newer(project)) {
-    const text = `${nameOf(project, id)} was put away again since, so it stays as it is.`;
+    const text = `${nameOf(project, id)} has been dropped again, so Hub didn't restore it.`;
     return { ok: false, project, text, changed: true };
   }
   if (!sent.ok) return { ok: false, project, text: sent.text };
@@ -1298,14 +1333,14 @@ export function manyCalls(
   });
 }
 export const manyWords = {
-  advised: { button: "Do what's suggested", did: (what) => `answered ${what} as agents suggested` },
+  advised: { button: "Apply suggestions", did: (what) => `applied the suggestions for ${what}` },
   park: { button: "Keep for later", did: (what) => `kept ${what} for later` },
   drop: { button: wontDo, did: (what) => `marked ${what} as won't do` },
 } as const satisfies Record<Many, { button: string; did: (what: string) => string }>;
 /** What came of that: "You kept both for later." */
 function manyDid(p: Project | undefined, saved: readonly Saved[], of: number, what: Many) {
   const [one] = saved;
-  if (!one) return of === 1 ? "It wasn't saved." : "None of them was saved.";
+  if (!one) return of === 1 ? "It wasn't saved." : "None of them were saved.";
   const name = of === 1 ? nameOf(p ?? one.row.project, one.row.item.id) : ofAll(saved.length, of);
   return `You ${manyWords[what].did(of === 1 ? name : name.toLowerCase())}.`;
 }
@@ -1356,7 +1391,7 @@ export async function answerMany(
       left.push(
         sent.changed
           ? `${name} has changed since you looked, so it's still waiting for you.`
-          : `${name} wasn't: ${sent.text}`,
+          : `${name} wasn't saved: ${sent.text}`,
       );
     }
     step(row, sent);
@@ -1364,7 +1399,7 @@ export async function answerMany(
   const text = [
     manyDid([...latest.values()][0], saved, picks.length, what),
     ...ownByMany(away, away.length === 1 ? "It also covers" : "They also cover"),
-    ...some(left, "weren't."),
+    ...some(left, "weren't saved."),
     ...some(after, "left something waiting."),
   ];
   return { text: text.join(" "), saved };
@@ -1375,11 +1410,11 @@ const did = {
   merge: "Merged",
   park: "Kept for later",
   drop: wontDo,
-  back: "Put back with the new ones",
+  back: "Moved back to New",
 } as const;
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {
-  if (suggestion === "open") return "Not sorted yet";
+  if (suggestion === "open") return "New";
   if (suggestion === "parked") return "Kept for later";
   if (suggestion !== "dismissed") return undefined;
   if (into) return into.type === "item" ? "Merged" : "Now a requirement";

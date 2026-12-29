@@ -8,15 +8,17 @@ const row = (pane: InboxRow["opens"]["pane"], stops: boolean, who: string | null
 describe("what the end of the answer bar says (B126, W22)", () => {
   it("names who stands still, and never says so of an agent that goes on", () => {
     expect(stopWords(row("decide", true))).toEqual({
-      text: "Builder can't go on until you answer.",
+      text: "Builder can't continue until you answer.",
       wait: true,
     });
     expect(stopWords(row("approve", true, null)).text).toBe(
-      "An agent can't go on until you answer.",
+      "An agent can't continue until you answer.",
     );
     // What approving a plan does says it already (B139).
     expect(stopWords(row("plan", true)).text).toBe("");
-    expect(stopWords(row("session", true)).text).toBe("This session can't go on until you answer.");
+    expect(stopWords(row("session", true)).text).toBe(
+      "This session can't continue until you answer.",
+    );
     for (const pane of ["verify", "review", "entry", "handoff"] as const)
       expect(stopWords(row(pane, true)).text).toBe("Other work is waiting for this.");
     // What an agent answers says it too, but not as something for the owner.

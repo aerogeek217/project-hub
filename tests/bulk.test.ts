@@ -67,7 +67,7 @@ test("bulk saves each project separately and reports each result (B33)", async (
     fixture("Delta"),
   ];
   const { store, newest, write } = kept(projects);
-  // Somebody else gave Charlie another priority after the owner selected it.
+  // Someone else gave Charlie another priority after the owner selected it.
   const charlie = projects[2] as Project;
   store.set(charlie.id, { ...charlie, priority: "Low", revision: 2 });
   const calls: Change[] = [];
@@ -87,7 +87,7 @@ test("bulk saves each project separately and reports each result (B33)", async (
   expect(new Set(calls.map((c) => c.requestId)).size).toBe(3);
   expect(store.get(charlie.id)?.priority).toBe("Low");
   expect(summarize(outcomes)).toBe(
-    "Saved 1 of 4. 1 had this already. Somebody changed 1 in the meantime. Hub couldn't save 1.",
+    "Saved 1 of 4. 1 had this already. Someone changed 1 in the meantime. Hub couldn't save 1.",
   );
 });
 

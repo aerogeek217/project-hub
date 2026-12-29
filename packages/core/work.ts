@@ -1,4 +1,5 @@
-import { type Project, project } from "../contracts";
+import { extended, type Project } from "../contracts";
+import type { WaitEnds } from "../contracts/news";
 import {
   type CriterionReport,
   drawsNothing,
@@ -28,18 +29,21 @@ import {
   assignmentWords,
   gateWords,
   lastHolder,
+  leaseMs,
   nextAssignment,
   startAssignment,
   type TimeGate,
   takenFrom,
+  timeEnds,
   timeGate,
   unstarted,
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
+import { freed, givenAway, losesMark, markWrong } from "./computerOnly";
 import { asksFor, helperWords, helperWrong, lateWords, passesOn, standsIn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
-import { author, by, Conflict, clip, details, holderSession } from "./index";
+import { author, by, Conflict, clip, details, holderSession, keyIn } from "./index";
 import { itemKeys } from "./keys";
 import { begunUnderLater, heldByEpicWords } from "./later";
 import {
@@ -67,6 +71,7 @@ import {
 import { hubNames } from "./names";
 import { askWrong, namedItself, namingWrong } from "./naming";
 import { isPlan, planChoice, planOver, planWords } from "./plans";
+import { closedSays } from "./reach";
 import {
   agentMayClose,
   answerOwed,
@@ -156,6 +161,16 @@ import {
   within,
 } from "./triage";
 import { dayBefore, undoable, undoEntries, undoWords } from "./undo";
+import {
+  claimWait,
+  cutWait,
+  isOwnerName,
+  nameIn,
+  settled,
+  waitCut,
+  waitEnded,
+  wakeWait,
+} from "./wakeUps";
 import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
@@ -206,10 +221,10 @@ export const workspace = perObject((p: Project) => {
     readonly documents: ReadonlyMap<string, DocumentEntry>;
   };
 });
-export { blockedBy };
+export { blockedBy, leaseMs };
 /** Item IDs of the newest Next up order event, or none. */
 export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
-/** Every order somebody set, the newest first. */
+/** Every order someone set, the newest first. */
 function* ordersOf(p: Pick<Project, "history">) {
   for (let i = p.history.length - 1; i >= 0; i--) {
     const work = p.history[i]?.work;
@@ -532,7 +547,6 @@ function validate(
   const holds = (i?: Item) => (i ? reserved(i).map(folded).sort().join("\n") : "");
   if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items, share);
 }
-export const leaseMs = 30 * 60 * 1000;
 const held = new Set(["claim", "progress", "review", "release", "handoff"]);
 /** A review sent back and not yet taken up: when, by whom and for whom. */
 export type Returned = {
@@ -582,7 +596,7 @@ const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
   fileDone:
     "An agent can't file the owner's work already in review or done. File it to do, then claim it and send it to review.",
-  fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
+  fileMarked: "Only the owner marks work to review themselves. File it without ownerCheck.",
   filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
   fileFirst:
     "Only the owner puts a bug first in the backlog. Send it to triage with issue, and say there how urgent it is.",
@@ -591,10 +605,11 @@ const why = {
   fileOrigin:
     "origin goes with suggest. It says whether what waits in triage is a report or an idea.",
   becomesTask:
-    "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
+    "This move would make the owner's work an agent's task, which closes without the owner's review. Add your own step with task instead.",
   finishedTask:
-    "This move would make an agent's task the owner's work already in review or done, which skips the owner's check. Move it only before that.",
-  dismissMarked: "The owner wants to check this item themselves, so only the owner can dismiss it.",
+    "This move would make an agent's task the owner's work already in review or done, which skips the owner's review. Move it only before that.",
+  dismissMarked:
+    "The owner wants to review this item themselves, so only the owner can dismiss it.",
   reviewAsker: "Another agent than the one that did the work must ask for a review of it.",
   reviewWorker: "Another agent than the one that did the work must review it.",
   reviewSelf: "Name another agent than yourself to review it.",
@@ -602,20 +617,20 @@ const why = {
     "There are too many open requests here to add a review. Wait until one is settled or ends first.",
   reviewMoved: "This work is no longer in review, so its review can't be approved.",
   imagesNowhere:
-    "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
+    "This closes the work at once, without a review, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
   requirementWrite:
     "Only the owner writes, accepts, defers or drops a requirement. Propose it instead.",
   requirementSettle: "Only the owner settles what is proposed for a requirement.",
   requirementPropose: "Agents propose requirements. Yours are written, not proposed.",
   otherProposal: "This proposal isn't the one you answered. Read it again.",
-  noProposal: "Nothing is proposed for this requirement.",
+  noProposal: "This requirement has no open proposal.",
   dropOrKeep:
     "A proposed requirement is accepted or dropped, and a proposed change is accepted or not.",
   capability: "A capability is a top-level epic in this project.",
-  requirementFrom: "What this requirement was made from isn't in this project.",
+  requirementFrom: "The document or issue this came from isn't in this project.",
   unlink: "Only the owner removes a link between work and a requirement.",
   linkOpen:
-    "An agent links only open work to a requirement. Only the owner links work that is done, parked or put away.",
+    "An agent links only open work to a requirement. Only the owner links work that is done, parked or dropped.",
   linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
   stepFirst:
     "The work above this step has a time limit that starts when that work is claimed. Claim it first, then this step.",
@@ -627,10 +642,10 @@ const why = {
   linkedTask:
     "This task is linked to a requirement, so only the owner can move it among their work.",
   requirementCheck: "Only the owner says whether a requirement is met.",
-  noCheck: "One of these isn't a check that waits for you.",
+  noCheck: "One of these isn't waiting for your review.",
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
-    "The owner took this work back from you or gave it to somebody else. Leave it, with your steps under it, unless they ask you to go on.",
+    "The owner took this work back from you or assigned it to someone else. Leave it, with your steps under it, unless they ask you to go on.",
   ranOut:
     "Your claim has run out. Inspect the item, and if nobody else has it, claim it again and send this once more.",
   unclaimed:
@@ -638,10 +653,34 @@ const why = {
   yours: "You have this already. progress renews your claim.",
   onlyAdds:
     "While you have a claim on this, you can only add to what it writes. Take something out once you have released it.",
-  handOver: "While you have a claim on this, give it to somebody else with handoff.",
+  handOver: "While you have a claim on this, give it to someone else with handoff.",
+  waitOwner: "Only an agent says what it waits for. Write a comment instead.",
+  waitStep:
+    "This is a step of an agent's work. Say what you wait for on the issue above it, which keeps that and its steps.",
+  waitStage:
+    "Only work in Doing waits for a wake-up. Release this without wait, and whoever has it next goes on.",
+  noWait: "This isn't waiting for a wake-up, so there's nothing to end.",
+  otherWait: "That wait is over, and this is now waiting for something else.",
+  noSuchWait:
+    "No wait here began at that time. The reply to release gives it as since, and so do queue and inspect.",
   claimBug:
-    "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
+    "Claim this bug first. It goes to the owner for review, which needs your claim on the bug itself, not on the work above it.",
 } as const;
+/** Why nobody ends the wait of an agent that keeps the work meanwhile, or that has it by now (B182). */
+const whyWaits = ({ worker, wait }: Item) =>
+  wait?.kind === "claim"
+    ? `${worker?.name ?? "Someone"} still has this and will continue once the wait is over. Only whoever has it can end the wait sooner, with progress.`
+    : `${worker?.name ?? "Someone"} is working on this, so there's no wait to end.`;
+/** Whether some work ever waited from that moment on, also while an agent kept it (B186). */
+const waitedFrom = (p: Pick<Project, "history">, id: string, at: string) =>
+  p.history.some(({ work: now, undone }) => {
+    const work = undone?.work ?? now;
+    if (!work || !("item" in work) || work.item.id !== id) return false;
+    return work.item.wait?.at === at;
+  });
+/** That there is no wait to end, or not the one that was meant. A program goes by `cause` (B186). */
+const nothingEnds = (cause: WaitEnds, why: string) =>
+  Object.assign(refused("invalid", why), { cause });
 /** That the owner took some work, or what is above it, from whoever held it (B151). */
 export const takenBack = (
   p: Project,
@@ -658,7 +697,11 @@ export function claimGone(
   item: Item,
   items: ReadonlyMap<string, Item>,
   client: string,
+  now: Date,
 ) {
+  // Nobody is told to claim what they can't have (B191).
+  const closed = closedSays(p, client, item, items, now.getTime());
+  if (closed) return refused("forbidden", closed);
   const had = [item, ...workAbove(item, items)].some((i) => lastHolder(p, i) === client);
   const says = takenBack(p, item, items, client) ?? (had ? why.ranOut : why.unclaimed);
   return refused("expired", says);
@@ -677,7 +720,7 @@ function concernKept(p: Project, lost: NonNullable<ReturnType<typeof concernLost
     return `${from} reported ${said}, and the owner sees that on ${key}. Leave it there. Or once it's settled, claim ${key} and send ${again} again without it.`;
   }
   const who = step ? `A step under ${key}` : `The last review of ${key}`;
-  return `${who} reported ${said}, so only the owner puts it away. Send it to review, or ask them with decide.`;
+  return `${who} reported ${said}, so only the owner drops it. Send it to review, or ask them with decide.`;
 }
 /** A refusal that says why. */
 export const refused = (
@@ -695,7 +738,7 @@ function decideTexts(d: NonNullable<Raise["decide"]>) {
 }
 /** A new item's fields, with the contract's defaults and no declared resources (B60). */
 function newFields(fields: Extract<WorkInput, { type: "create" }>["fields"]) {
-  const { resources: _unknown, ...rest } = workFields.parse(fields);
+  const { resources: _unknown, computerOnly: _no, ...rest } = workFields.parse(fields);
   return rest;
 }
 /**
@@ -721,7 +764,10 @@ function linked(
     if (!view) throw refused("invalid", why.noRequirement);
     const { state } = view.record;
     if (state === "deferred" || state === "dropped")
-      throw refused("invalid", `${requirementKey(p, view)} is ${state}, so it takes no new links.`);
+      throw refused(
+        "invalid",
+        `${requirementKey(p, view)} is ${state}, so nothing new can be linked to it.`,
+      );
   }
   // An agent leaves room for the owner's.
   const { cites, citesByAgents } = requirementLimits;
@@ -729,7 +775,7 @@ function linked(
     throw refused(
       "limited",
       owner
-        ? `An item can be linked to at most ${cites} requirements.`
+        ? `An issue can have up to ${cites} requirements.`
         : `An agent can bring an item to at most ${citesByAgents} requirements.`,
     );
   return [...keeps, ...add];
@@ -834,7 +880,7 @@ function requirementWrite(
     if (criteria.length > requirementLimits.criteria)
       throw refused(
         "limited",
-        `A requirement has at most ${requirementLimits.criteria} criteria, and this would make ${criteria.length}.`,
+        `A requirement can have at most ${requirementLimits.criteria} criteria, and this would make ${criteria.length}.`,
       );
     const statement = f.statement === undefined ? base?.statement : f.statement;
     const ref = own === undefined ? base?.ref : own;
@@ -878,7 +924,7 @@ function requirementWrite(
     if ([...records.values()].filter(theirs).length >= perProject)
       throw refused(
         "limited",
-        `This project already holds ${perProject} requirements. Drop some first.`,
+        `This project is at its limit of ${perProject} requirements. Drop some first.`,
       );
   };
   if (a.type === "propose") {
@@ -952,7 +998,7 @@ function requirementWrite(
       // says they accepted a change would tell of one nobody made.
       if (!isNew && factsOf(taken) === factsOf(record))
         throw invalid(
-          `Approving this changes nothing about ${key} any more. Keep the old text instead.`,
+          `Approving this would no longer change ${key}. Keep the current text instead.`,
         );
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew
@@ -971,13 +1017,13 @@ function requirementWrite(
   }
   const { record } = view;
   if (record.state === "proposed")
-    throw invalid(`${key} is still a proposal. Accept it, with your changes, or drop it.`);
+    throw invalid(`${key} is still a proposal. Approve it, with your changes, or drop it.`);
   const state = a.state ?? record.state;
   if (!a.fields && state === record.state) throw invalid(`${key} is already ${state}.`);
   if (record.state === "dropped" && state !== "dropped") room();
   const { pending, ...next } = changed(record, a.fields ?? {});
   if (state === record.state && factsOf(next) === factsOf(record))
-    throw invalid(`That changes nothing about ${key}.`);
+    throw invalid(`That doesn't change anything in ${key}.`);
   // A dropped requirement takes the change proposed to it along.
   return written(
     "write",
@@ -1165,9 +1211,9 @@ function checkWhole(
     const { state, criteria } = view.record;
     const name = requirementKey(p, view);
     if (state !== "accepted")
-      throw invalid(`${name} is ${state}. Only an accepted one is checked.`);
+      throw invalid(`${name} is ${state}. You can only review accepted requirements.`);
     if (answer.wording !== view.wording)
-      throw invalid(`${name} has changed since you read it. Read it again before you check it.`);
+      throw invalid(`${name} has changed since you read it. Read it again before you review it.`);
     const unknown = answer.unmet?.find((n) => !criteria.some((one) => one.n === n));
     if (unknown !== undefined) throw invalid(`${name} has no criterion ${unknown}.`);
     if (!answer.met && criteria.length && !answer.unmet)
@@ -1180,9 +1226,9 @@ function checkWhole(
     // A spot check is on a piece that is done already. It holds up no whole, and counts for none.
     if (r?.kind !== "verify" || isSpot(r) || !work) throw invalid(why.noCheck);
     if (r.resolution || work.stage !== "Review")
-      throw invalid(`The check on ${key(work.id)} was already settled.`);
+      throw invalid(`The review of ${key(work.id)} was already settled.`);
     if (!answers.some(({ view }) => view.work.includes(work.id)))
-      throw invalid(`${key(work.id)} isn't work on what you checked.`);
+      throw invalid(`${key(work.id)} isn't part of what you reviewed.`);
     return { id, work, back: !!a.back?.includes(id) };
   });
   const accepted = pieces.filter((piece) => !piece.back);
@@ -1196,7 +1242,7 @@ function checkWhole(
         undefined,
         item.hold,
         undefined,
-        `${key(item.id)} is on hold, so it can't be ${done}. Lift the hold first.`,
+        `${key(item.id)} is on hold, so it can't be ${done}. Take it off hold first.`,
       );
   };
   // A bug is closed with the piece it is under, and only when that piece is accepted. One that
@@ -1208,13 +1254,13 @@ function checkWhole(
     const under = bug?.parent ? pieceOn.get(bug.parent) : undefined;
     if (!bug?.found || setAside(bug) || bug.stage === "Done" || !(own ?? under))
       throw invalid(
-        `${bug ? key(id) : "One of these"} isn't an open bug under work you checked here, so it can't be closed with it.`,
+        `${bug ? key(id) : "One of these"} isn't an open bug in the work you reviewed, so it can't be closed with it.`,
       );
-    if (own?.back) throw invalid(`${key(id)} goes back, so it can't be closed as well.`);
+    if (own?.back) throw invalid(`You're sending ${key(id)} back, so it can't be closed as well.`);
     if (own) return [];
     if (under?.back)
       throw invalid(
-        `${key(id)} is a bug of ${key(under.work.id)}, which goes back, so it can't be closed yet.`,
+        `${key(id)} is a bug in ${key(under.work.id)}, which you're sending back, so it can't be closed yet.`,
       );
     free(bug, "closed");
     return [bug];
@@ -1227,7 +1273,7 @@ function checkWhole(
     if (!met || !open.length) continue;
     if (!failed.length)
       throw invalid(
-        `${name} still has open work: ${listed(open.map(key))}. It can't be checked as met yet.`,
+        `${name} still has open work: ${listed(open.map(key))}. It can't be marked as met yet.`,
       );
     waits.add(id);
   }
@@ -1457,7 +1503,14 @@ function update(
       const { package: work } = a.action.type === "start" ? a.action : {};
       const wrong = work && packageWrong(p, work, items);
       if (wrong) throw refused("invalid", wrong);
-      return [event];
+      // Time that ends or stops with it counts at once, also for whoever only waits (B182).
+      const { session } = event;
+      const sessions = new Map(projectSessions(p)).set(session.id, session);
+      const cuts = [...items.values()].flatMap(
+        (item) => waitCut(p, item, items, now, sessions) ?? [],
+      );
+      const ends = cuts.map((item) => waitEnded(item, next++));
+      return [...ends, { ...event, session: { ...session, revision: next } }];
     } catch (e) {
       if (!(e instanceof SessionError)) throw e;
       const reason = e.reason === "owner" ? "forbidden" : e.reason;
@@ -1553,10 +1606,11 @@ function update(
         !namedByHub(p, requestId, a.images))
     )
       throw new WorkError("invalid");
-    const { resources: declared, ...fields } = a.fields;
+    const { resources: declared, computerOnly, ...fields } = a.fields;
     const item = {
       ...fields,
       ...(declared ? { resources: declared } : {}),
+      ...(computerOnly ? { computerOnly: true as const } : {}),
       id: requestId,
       revision,
       lease: null,
@@ -1608,8 +1662,11 @@ function update(
       task &&
       parent &&
       (item.stage === "Doing" || item.stage === "Review")
-    )
+    ) {
+      const closed = closedSays(p, client, parent, items, now.getTime());
+      if (closed) throw refused("forbidden", closed);
       refuseEarly(p, parent, items, now, true);
+    }
     validate(item, items, required, share());
     return [...composed, { type: a.type, item, ...(a.images ? { images: a.images } : {}) }];
   }
@@ -1627,6 +1684,17 @@ function update(
       throw new WorkError("invalid");
   }
   const active = live(current);
+  // It is out of reach for an agent in the cloud, unless it has a part of it already (B191). One
+  // whose claim has run out can still say what it did.
+  const shut = owner ? undefined : closedSays(p, client, current, items, now.getTime());
+  const lapsed = !active && lastHolder(p, current) === client;
+  if (shut) {
+    const to = a.type === "edit" ? a.fields.stage : undefined;
+    const closes = current.stage === "Review" && to === "Done";
+    const works = to !== undefined && to !== "To do" && to !== current.stage && !closes;
+    const reports = a.type === "progress" || a.type === "review";
+    if (a.type === "claim" || works || (reports && !lapsed)) throw refused("forbidden", shut);
+  }
   let item: Item = { ...current, revision, lease: active };
   const lease = { client, until: new Date(now.getTime() + leaseMs).toISOString() };
   // The owner's own work, as against an agent's task (B59).
@@ -1736,8 +1804,32 @@ function update(
       const { hold: _lifted, heldFor: _for, ...free } = item;
       return [{ type: a.type, item: free, note: a.note }];
     }
+    case "endWait": {
+      // Hub can't look at what it waits for, so whoever knows says it (B182).
+      const wait = wakeWait(current, now.getTime());
+      // A time that names no wait at all is a mistake, which whoever made it has to hear of (B186).
+      if (a.since && a.since !== wait?.at && !waitedFrom(p, current.id, a.since))
+        throw refused("invalid", why.noSuchWait);
+      if (!wait) throw nothingEnds("no-wait", active ? whyWaits(current) : why.noWait);
+      // Whoever is late would end the next one, which nobody has seen the end of (B186).
+      if (a.since && a.since !== wait.at) throw nothingEnds("other-wait", why.otherWait);
+      if (wait.over) {
+        const by = wait.over.by.kind === "Agent" ? wait.over.by.name : "The owner";
+        throw nothingEnds("over", `${by} already said that this wait is over.`);
+      }
+      plainText(a.note);
+      const by =
+        agent === undefined ? { kind: "Owner" as const } : { kind: "Agent" as const, name: agent };
+      const over = {
+        ...{ at: now.toISOString(), by },
+        ...(a.note ? { note: a.note } : {}),
+        ...(a.outcome ? { outcome: a.outcome } : {}),
+        ...(a.command ? { command: a.command } : {}),
+      };
+      return [{ type: a.type, item: { ...item, wait: { ...wait, over } }, note: a.note }];
+    }
     case "ownerCheck": {
-      // "I check this myself": only the owner marks the owner's work (B60).
+      // "Require my review": only the owner marks the owner's work (B60).
       if (!owner) throw new WorkError("forbidden");
       if (own || !!current.ownerCheck === a.on) throw new WorkError("invalid");
       const { ownerCheck: _cleared, ...rest } = item;
@@ -1791,7 +1883,7 @@ function update(
         if (a.blocks) {
           // Only work the caller holds blocks, as for `task`, checked inside the write.
           const claims = claimsAbove(current, items, now);
-          if (!claims.length) throw claimGone(p, current, items, client);
+          if (!claims.length) throw claimGone(p, current, items, client, now);
           if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
           // Work already on hold keeps that hold, and the question does not block.
           blocks = !on.hold;
@@ -2100,7 +2192,7 @@ function update(
         if (how)
           throw refused(
             "claimed",
-            `${current.worker?.name ?? "Somebody"} still has a claim on this. ${how}`,
+            `${current.worker?.name ?? "Someone"} still has a claim on this. ${how}`,
           );
         throw new WorkError("claimed");
       }
@@ -2141,7 +2233,7 @@ function update(
     case "edit": {
       // An edit replaces every field but the resources, which it keeps unless it
       // names them: `null` clears the list to unknown (B72).
-      const { resources: declared, ...fields } = a.fields;
+      const { resources: declared, computerOnly, ...fields } = a.fields;
       if (a.fields.kind !== current.kind) throw new WorkError("invalid");
       if (
         active &&
@@ -2152,7 +2244,7 @@ function update(
           ? refused("claimed", why.handOver)
           : new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
-      // What somebody reported stays in their words until it is planned (B64).
+      // What someone reported stays in their words until it is planned (B64).
       if (me && (item.title !== current.title || item.description !== current.description)) {
         const wrong = textWrong(p, current, me);
         if (wrong) throw refused("forbidden", wrong);
@@ -2183,6 +2275,8 @@ function update(
       if (own && moved === "owner" && handsOn(item)) throw refused("forbidden", levelWords.add);
       if (declared) item.resources = declared;
       else if (declared === null) delete item.resources;
+      if (computerOnly) item.computerOnly = true;
+      else if (computerOnly === false) delete item.computerOnly;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
       // A release by hand lasts until the work is closed, shelved or started again.
       if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
@@ -2307,7 +2401,8 @@ function update(
       // claim is renewed. A worker whose claim ran out can't claim again, so while
       // nobody else has the work it may still do the same without one (PH-4).
       const gate = gateOf(p, current, items, now);
-      const late = !!gate && !active && lastHolder(p, current) === client;
+      const over = !!gate || !!shut;
+      const late = over && lapsed;
       if (late && own && above && claimsAbove(above, items, now).some((c) => c.client !== client))
         throw new WorkError("claimed");
       // An agent's own task closes on review, from its own claim or, while nobody
@@ -2342,7 +2437,7 @@ function update(
       ) {
         const claim =
           active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
-        if (!claim) throw claimGone(p, current, items, client);
+        if (!claim) throw claimGone(p, current, items, client, now);
         if (claim.client !== client) throw new WorkError("claimed");
         // The claim in hand closes the task unless a hold sits below it (B70).
         const chain = [current, ...workAbove(current, items)];
@@ -2358,7 +2453,7 @@ function update(
             above.suggestion === "parked"
               ? "was parked"
               : above.suggestion === "dismissed"
-                ? "was put away"
+                ? "was taken out of the plan"
                 : above.stage === "Done"
                   ? "is already done"
                   : undefined;
@@ -2381,14 +2476,14 @@ function update(
           current.found &&
           above &&
           coveringClaim(above, items, now)?.client === client;
-        if (!covers) throw claimGone(p, current, items, client);
+        if (!covers) throw claimGone(p, current, items, client, now);
         // The claim it is told to make would be refused for its time first (PH-4).
         refuseTime(gate);
         // One an agent has changed needs a go-ahead before anyone can claim it (B63).
         const early = handsOn(current) && startBars(p, current, items, standard);
         throw early ? refused("forbidden", early) : refused("expired", why.claimBug);
       }
-      // Only whoever holds it reports on it. The owner can take it back, or give it to somebody
+      // Only whoever holds it reports on it. The owner can take it back, or give it to someone
       // else, at any time (B151).
       const lets = owner && (a.type === "release" || a.type === "handoff");
       if (active && active.client !== client && !lets) throw new WorkError("claimed");
@@ -2399,6 +2494,8 @@ function update(
         item.lease = null;
       }
       if (a.type === "release") item.lease = null;
+      // Any word from whoever has it ends what they said they wait for, unless they say so again.
+      delete item.wait;
       const from = current.worker;
       if (lets && active && from?.kind === "Agent") {
         // Nor does the agent's queue go on offering it, and its steps under it end as well.
@@ -2417,10 +2514,48 @@ function update(
             quiet.push({ type: "release", item: { ...step, worker: null, lease: null } });
       }
       // After the cutoff, or in a pause, progress is a note and moves nothing (PH-4).
-      if (a.type === "review" || (a.type === "progress" && !gate)) {
-        if (!gate) item.lease = lease;
+      if (a.type === "review" || (a.type === "progress" && !over)) {
+        if (!over) item.lease = lease;
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
+      }
+      const asks = a.type === "progress" || a.type === "release" ? a.wait : undefined;
+      if (asks) {
+        if (agent === undefined) throw refused("invalid", why.waitOwner);
+        if (own) throw refused("invalid", why.waitStep);
+        plainText(asks.for);
+      }
+      const at = now.toISOString();
+      const inMinutes = (minutes: number) => now.getTime() + minutes * 60_000;
+      if (a.type === "progress" && a.wait) {
+        // It keeps the work no longer than it may go on with it, and not at all under a hold (B182).
+        refuseTime(gate);
+        if (shut) throw refused("forbidden", shut);
+        if (current.hold) throw new WorkError("held", undefined, current.hold);
+        const ends = timeEnds(p, current) ?? Number.POSITIVE_INFINITY;
+        const access = a.wait.ends ? Date.parse(a.wait.ends) : Number.POSITIVE_INFINITY;
+        const until = Math.min(inMinutes(a.wait.minutes), ends, access);
+        const wait = { kind: "claim" as const, for: a.wait.for, at };
+        item.wait = { ...wait, until: new Date(until).toISOString() };
+        const keeps = Math.max(until, Date.parse(lease.until));
+        item.lease = { client, until: new Date(keeps).toISOString() };
+      }
+      if (a.type === "release" && a.wait && agent !== undefined) {
+        if (item.stage !== "Doing") throw refused("invalid", why.waitStage);
+        const { wake, minutes } = a.wait;
+        const session = holderSession(client);
+        const by =
+          wake === undefined
+            ? undefined
+            : isOwnerName(wake)
+              ? { kind: "Owner" as const }
+              : { kind: "Agent" as const, name: nameIn(judged?.there, wake) };
+        item.wait = {
+          ...{ kind: "wake", for: a.wait.for, at },
+          from: { name: agent, ...(session ? { session } : {}) },
+          ...(by ? { by } : {}),
+          ...(minutes === undefined ? {} : { look: new Date(inMinutes(minutes)).toISOString() }),
+        };
       }
       // Review and release in one write, so no second revision is needed (B73).
       if (a.type === "review" && a.release) item.lease = null;
@@ -2625,6 +2760,51 @@ function update(
   ];
 }
 /**
+ * Refuses a write that marks what can't be, or that gives marked work to the cloud (B191). A bug
+ * from a review goes to whoever did the work, and to nobody when that is an agent in the cloud,
+ * which had begun before the mark came. So does marked work that such an agent lets go of, or that
+ * comes back from review. What becomes an epic loses its mark.
+ */
+function keepMarks(
+  p: Project,
+  { action }: WorkCommand,
+  wrote: readonly WorkEvent[],
+  who: Parameters<typeof markWrong>[3],
+): readonly WorkEvent[] {
+  const before = workspace(p).items;
+  const itemsWith = (works: readonly WorkEvent[]) =>
+    new Map([
+      ...before,
+      ...works.flatMap((work) => ("item" in work ? [[work.item.id, work.item] as const] : [])),
+    ]);
+  const kept = wrote.map((work) => {
+    if (!("item" in work) || !losesMark(work.item, before.get(work.item.id))) return work;
+    const { computerOnly: _, ...item } = work.item;
+    return { ...work, item };
+  });
+  const first = itemsWith(kept);
+  const made = kept.map((work) => {
+    if (!("item" in work)) return work;
+    if (work.type === "create" && work.item.found && givenAway(work.item, first, who.there))
+      return { ...work, item: { ...work.item, assignee: null } };
+    return { ...work, item: freed(p, work, before.get(work.item.id), first) };
+  });
+  const after = itemsWith(made);
+  const all = made.flatMap((work) => ("item" in work ? [work.item] : []));
+  const byHand = action.type === "edit" || action.type === "create";
+  const assigns = action.type === "assign";
+  for (const is of all) {
+    const wrong = markWrong(
+      p,
+      { was: before.get(is.id), is, byHand, assigns },
+      { before, after },
+      who,
+    );
+    if (wrong) throw refused(wrong.reason, wrong.why);
+  }
+  return made;
+}
+/**
  * `agent` names the agent that made the change; without it the owner did (B47).
  * Every entry of the write takes the next revision and the same author (B60).
  * Whoever names an agent also says what the default review level is, or that
@@ -2652,12 +2832,23 @@ export function applyWork(
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
   if (agent !== undefined && cmd.part) throw refused("forbidden", undoWords.part);
-  const works = update(p, cmd, client, now, agent, judged);
+  // What some work waits for never outlasts what it was about, whatever this write does to it, and a
+  // hold or time that is over ends it at once (B182).
+  const wrote = update(p, cmd, client, now, agent, judged);
+  const there = judged?.there ? { there: judged.there } : {};
+  const who = { agent, client, ...there, now: now.getTime() };
+  const made = keepMarks(p, cmd, wrote, who);
+  const works = made.map((work) => {
+    if (!("item" in work) || !work.item.wait) return work;
+    const { items } = workspace(p);
+    const item = waitCut(p, work.item, items, now) ?? work.item;
+    return { ...work, item: settled(item, now.getTime()) };
+  });
   let after = details(p);
   // An agent's entry records its session, so notes tell sessions apart (B55).
   // The owner's names the answer it is part of, which goes back whole (B166).
   const author = {
-    ...by(agent, agent ? holderSession(client) : undefined),
+    ...(agent ? by(agent, holderSession(client), keyIn(client)) : by()),
     ...(agent === undefined ? { part: cmd.part ?? cmd.requestId } : {}),
   };
   const entries = works.map((work, i) => {
@@ -2667,12 +2858,8 @@ export function applyWork(
     if (day !== undefined) after = { ...before, revisitDate: day };
     return { ...author, at: now.toISOString(), before, after, work, revision: p.revision + 1 + i };
   });
-  const next = project.parse({
-    ...p,
-    ...after,
-    revision: p.revision + entries.length,
-    history: [...p.history, ...entries],
-  });
+  const changed = { ...p, ...after, revision: p.revision + entries.length };
+  const next = extended(p.history, changed, entries);
   // Whatever an agent wrote, it may not leave a user requirement with all its work done when it
   // wasn't. The writes that would are refused above, each with its own reason. This looks only
   // at the outcome, so one nobody thought of is refused as well (B62).
@@ -2713,6 +2900,31 @@ export function applyWork(
     if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic, judged.names));
   }
   return next;
+}
+
+/**
+ * A project in which agents keep no work any more for as long as they said they would wait, or
+ * undefined where nobody did. `whose` says which claims, by who holds them. It is for when agents are
+ * paused, or can't come back since their access ended, and Hub is the author of the entries (B182).
+ * A hold and time that is over end one as well, which an undo or a project that was out of Hub can
+ * bring back.
+ * What is left is what any other claim has since the last word of whoever has it.
+ */
+export function endClaimWaits(p: Project, now: Date, whose: (client: string) => boolean) {
+  let { revision } = p;
+  const { items } = workspace(p);
+  const ends = [...items.values()].flatMap((item) => {
+    if (!item.lease || !claimWait(item, now.getTime())) return [];
+    const cut = whose(item.lease.client) ? cutWait(item, now) : waitCut(p, item, items, now);
+    return cut ? [waitEnded(cut, ++revision)] : [];
+  });
+  if (!ends.length) return undefined;
+  const state = details(p);
+  const entries = ends.map((work) => ({
+    ...{ actor: "Migration" as const, at: now.toISOString() },
+    ...{ before: state, after: state, work, revision: work.item.revision },
+  }));
+  return extended(p.history, { ...p, revision }, entries);
 }
 
 export function localDay(date: Date, offset = 0) {

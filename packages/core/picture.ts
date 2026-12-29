@@ -600,8 +600,8 @@ export const withoutWords = (n: number) =>
 
 /** Why some of the agents' ideas aren't with the owner's. */
 const apart = {
-  sorting: "your coordinator hasn't sorted yet",
-  nobody: "nobody has sorted yet",
+  sorting: "your coordinator hasn't decided on yet",
+  nobody: "nobody has decided on yet",
   kept: "your coordinator kept for later",
 } as const;
 /** The line that shows the ideas of agents: how many, and why they aren't with the owner's. */

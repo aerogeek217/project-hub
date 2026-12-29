@@ -181,7 +181,7 @@ for (const old of [40, 41])
       db.exec(`PRAGMA user_version=${old}`);
       db.close();
       const upgraded = await bench(path);
-      expect(version(path)).toBe(42);
+      expect(version(path)).toBe(49);
       expect(upgraded.item(id)?.stage).toBe("Done");
       upgraded.write(p, { type: "undo", event });
       expect(upgraded.item(id)?.stage).toBe("Review");
@@ -225,7 +225,7 @@ test("a backup brings an answer back as it was when that was made", async () => 
   }
 });
 
-const says = "The owner took back that they approved DE-1, so it waits for their check again.";
+const says = "The owner took back that they approved DE-1, so it's waiting for their review again.";
 test("an agent that read the answer hears once that it was taken back, with what it asks next", async () => {
   const { store, p, ask, write, id, event, get } = await approved();
   expect(ask(p, "Builder/one", "inspect", { id })).toMatchObject({ stage: "Done" });
@@ -271,7 +271,7 @@ test("an agent that waits for an answer waits again, and works on once there is 
   const found = ask(p, "Builder/one", "requests", { id: asked });
   expect(found).toMatchObject({
     takenBack: [
-      "The owner took back that they answered the question about DE-2, so the question waits for their answer again.",
+      "The owner took back that they answered the question about DE-2, so the question is waiting for their answer again.",
     ],
   });
   expect(found.request.resolution ?? null).toBe(null);
@@ -310,10 +310,10 @@ test("a catalog that a newer Hub wrote is refused, and left as it is", async () 
   try {
     (await approved(path)).store.close();
     const db = new DatabaseSync(path);
-    db.exec("PRAGMA user_version=43");
+    db.exec("PRAGMA user_version=50");
     db.close();
     await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-    expect(version(path)).toBe(43);
+    expect(version(path)).toBe(50);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

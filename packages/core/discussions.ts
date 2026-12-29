@@ -425,11 +425,40 @@ function authorize(d: Discussion, by: Voice) {
   if (!asked && !same(d.by, by)) throw new DiscussionError("party");
 }
 /**
+ * Whether the rules let whoever wrote this entry settle a topic, open it again or move it, after the
+ * entries before it. A server that was taken over can say that an agent did (B106). What takes the
+ * project or the names of all agents to know isn't judged here.
+ */
+export function canBe(before: readonly DiscussionEntry[], entry: DiscussionEntry): boolean {
+  const { type, by } = entry;
+  if (type !== "resolve" && type !== "reopen" && type !== "move") return true;
+  let d: Discussion;
+  try {
+    d = readDiscussion(before);
+  } catch {
+    // Nobody settles or moves what isn't there, or what nobody can read.
+    return false;
+  }
+  if (type === "move")
+    return by.kind === "Owner" || !d.about || d.places.at(-1)?.by.kind !== "Owner";
+  const stands = d.resolution?.id;
+  if (type === "resolve" ? entry.replaces !== stands : entry.resolution !== stands) return false;
+  if (d.kind === "update") return false;
+  try {
+    authorize(d, by);
+    return true;
+  } catch (error) {
+    if (error instanceof DiscussionError) return false;
+    throw error;
+  }
+}
+/**
  * The entry an action writes, or why it is refused. `id` is the request's, `by`
  * comes from the connection, and `items` are those of the project it is written
  * from. `guest` is that project when the discussion is shared with it, `full` is an
  * agent's full access, and `others` says which projects it can be shared with. `waits` says whether
- * it waits for the owner, or would on other work, also when it names nobody (B150).
+ * it waits for the owner, or would on other work, also when it names nobody (B150). `asksOwner` says
+ * whether a text asks the owner, whom an agent may have left out of `to` (B184).
  */
 export function nextEntry(
   entries: readonly DiscussionEntry[],
@@ -443,6 +472,7 @@ export function nextEntry(
     full?: boolean;
     others?: (project: string) => boolean;
     waits?: (d: Discussion, about?: string | null) => boolean;
+    asksOwner?: ((text: string) => boolean) | undefined;
   },
 ): DiscussionEntry {
   const { id, guest = null } = write;
@@ -450,11 +480,23 @@ export function nextEntry(
   const entry = { id, revision: entries.length + 1, at: write.at.toISOString(), by };
   if (entries.some((e) => e.id === id)) throw new Conflict("replayed");
   if (a.type === "start") {
-    const { type, item, kind = "update", subject, body, to = null, audience = "project" } = a;
+    const { type, item, subject, body, to = null, audience = "project" } = a;
+    const asksOwner =
+      by.kind === "Agent" && a.kind !== "update" && !to && !!write.asksOwner?.(body);
+    // An agent that left out what kind it is and asks the owner means a question (B184).
+    const kind = a.kind ?? (asksOwner ? "question" : "update");
     if (entries.length || (item && !write.items.has(item))) throw new DiscussionError("invalid");
     if (item && kind === "decision") throw new DiscussionError("decide");
     const said = { ...(subject === undefined ? {} : { subject }), ...(item ? { item } : {}) };
-    return { ...entry, type, kind, body, to, audience, ...said };
+    return {
+      ...entry,
+      type,
+      kind,
+      body,
+      to: asksOwner ? { kind: "Owner" } : to,
+      audience,
+      ...said,
+    };
   }
   const whole = readDiscussion(entries);
   // A write can name only what its writer can read.
@@ -587,6 +629,8 @@ export function applyDiscussion(
     known?: (project: string) => boolean;
     /** Whether a question waits for the owner on its issue, or would on other work (B150). */
     waits: (d: Discussion, about?: string | null) => boolean;
+    /** Whether a text by an agent asks the owner, by the names that are known there (B184). */
+    asksOwner?: (text: string) => boolean;
     /** How a follow-up's item is judged, as for any write (B63). */
     judged: Judged;
   },
@@ -605,6 +649,7 @@ export function applyDiscussion(
     guest: write.guest ? p.id : null,
     ...(write.full ? { full: true } : {}),
     waits: write.waits,
+    asksOwner: write.asksOwner,
     others: (project) => project !== p.id && !!write.known?.(project),
   });
   if (!item) return { entry };

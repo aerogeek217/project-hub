@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
@@ -30,7 +30,7 @@ const button = (scope: Locator, name: string | RegExp) =>
 const form = (page: Page) =>
   page.getByRole("dialog", { name: /^(Report a bug in .|Add an idea$)/ });
 const box = (page: Page, name: string) => form(page).getByRole("textbox", { name, exact: true });
-const what = (page: Page) => box(page, "What goes wrong?");
+const what = (page: Page) => box(page, "What happened?");
 const priority = (page: Page) => form(page).getByRole("checkbox", { name: "This is a priority" });
 const added = (page: Page) =>
   form(page).getByRole("list", { name: "Pictures added" }).getByRole("listitem");
@@ -182,14 +182,25 @@ const heavy = (): Made => ({
   mimeType: "image/png",
   buffer: Buffer.alloc(32 * 1024 * 1024 + 1),
 });
-const tooLarge = "Hub takes pictures up to 32 MB, 67 megapixels and 32,768 pixels a side.";
+const tooLarge = "Pictures can be up to 32 MB, 67 megapixels and 32,768 pixels a side.";
 const drawing: Made = {
   name: "drawing.png",
   mimeType: "image/png",
   buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
 };
-const choose = (page: Page, ...files: Made[]) =>
+const choose = (page: Page, ...files: Made[] | string[]) =>
   page.getByLabel("Pictures of the bug").setInputFiles(files);
+/**
+ * The same files on the disk, for where one has many megabytes. The browser reads those there by
+ * itself. Given as bytes they go to it in a message, which took 7 seconds for 32 MB on a busy
+ * computer. What type each has is told by its name.
+ */
+const onDisk = (...files: Made[]) =>
+  files.map(({ name, buffer }) => {
+    const path = test.info().outputPath(name);
+    writeFileSync(path, buffer);
+    return path;
+  });
 /** What a picture is once it is decoded, the colour near its lower edge, and a digest of every pixel. */
 const decoded = (page: Page, bytes: Uint8Array) =>
   page.evaluate(async (encoded) => {
@@ -358,7 +369,7 @@ async function open(page: Page, d: FormDesk) {
         planning: async () => [],
         preferences: (input?: unknown) => hub.hubSettings(input),
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: await hub.hubGrants(), events: [], changes }),
         images: async (input: { type: string; image: number; pictures: Uint8Array[] }) =>
@@ -402,27 +413,27 @@ test("the owner reports a bug for the open project, and can take it back (B64)",
   await expect(what(page)).toBeFocused();
   await expect(what(page)).toHaveAccessibleDescription("The first line becomes the title.");
   const goes = (said: string) => expect(priority(page)).toHaveAccessibleDescription(said);
-  await goes("You decide where it goes.");
+  await goes("You decide what happens next.");
   await expect(form(page)).toContainText(
-    "Agents working on this project can open your pictures. They aren't in backups unless you keep them.",
+    "Agents working on this project can open your pictures. Backups only include the ones you keep.",
   );
   await shots(page, "empty");
 
   // Nothing is sent without words, and the form says what is missing.
   await save(page);
-  await expect(form(page).getByRole("alert")).toHaveText("Say what goes wrong first.");
+  await expect(form(page).getByRole("alert")).toHaveText("Describe what happened.");
   await expect(what(page)).toBeFocused();
   await expect(what(page)).toHaveAttribute("aria-invalid", "true");
   await what(page).fill("The lamp hums\nOnly at night.");
   await expect(form(page).getByRole("alert")).toHaveCount(0);
-  await box(page, "What should happen instead? (optional)").fill("It is quiet.");
-  await box(page, "How can someone see it happen? (optional)").fill("1. Switch it on\n2. Wait");
+  await box(page, "Expected behavior (optional)").fill("It is quiet.");
+  await box(page, "Steps to reproduce (optional)").fill("1. Switch it on\n2. Wait");
 
   // The line under the box is true for who is connected, also when that changes meanwhile.
   await meanwhile(page, () => d.connect());
-  await goes("Your coordinator decides where it goes.");
+  await goes("Your coordinator decides what happens next.");
   await priority(page).check();
-  await goes("It goes to the top of the backlog right away.");
+  await goes("This bug goes to the top of the backlog right away.");
   await priority(page).uncheck();
   await save(page);
 
@@ -435,7 +446,7 @@ test("the owner reports a bug for the open project, and can take it back (B64)",
       fields: {
         title: "The lamp hums",
         description:
-          "What goes wrong\nOnly at night.\n\nWhat should happen\nIt is quiet.\n\nHow to see it happen\n1. Switch it on\n2. Wait",
+          "What happened\nOnly at night.\n\nExpected behavior\nIt is quiet.\n\nSteps to reproduce\n1. Switch it on\n2. Wait",
       },
       suggest: true,
       origin: "report",
@@ -506,20 +517,20 @@ test("each picture is saved anew before it is sent, with nothing else that was i
   await expect(added(page).nth(1).getByRole("img")).toHaveAccessibleName("480 × 960 pixels");
   const left = form(page).getByRole("alert");
   await expect(left).toContainText(
-    "“drawing.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
+    "“drawing.png” wasn't added. Pictures have to be PNG, JPEG or WebP, and can't be animated.",
   );
   await expect(left).toContainText(`“huge.png” wasn't added. ${tooLarge}`);
-  await choose(page, web, heavy());
+  await choose(page, ...onDisk(web, heavy()));
   await expect(added(page).nth(2).getByRole("img")).toBeVisible();
   await expect(left).toHaveText(`“heavy.png” wasn't added. ${tooLarge}`);
   // One that would be too large as a PNG goes as a JPEG, and a fifth has no room.
   const noise = await drawn(page, "noise.png", "png", true);
   expect(noise.buffer.length).toBeGreaterThan(4 * 1024 * 1024);
-  await choose(page, noise, shotOf);
+  await choose(page, ...onDisk(noise, shotOf));
   await expect(added(page)).toHaveCount(4);
   await expect(added(page).nth(3).getByRole("img")).toHaveAccessibleName("1600 × 1000 pixels");
   await expect(left).toHaveText("“shot.png” wasn't added. A bug can have up to 4 pictures.");
-  await expect(form(page)).toContainText("That's all 4. Remove one to add another.");
+  await expect(form(page)).toContainText("You can add up to 4. Remove one to add another.");
   await shots(page, "filled");
 
   await save(page);
@@ -569,7 +580,7 @@ test("a phone's photo goes in as it comes, made smaller, and one odd file keeps 
   await choose(page, drawing, longer, shotOf, shotOf);
   await expect(added(page).getByRole("img")).toHaveCount(4);
   await expect(form(page).getByRole("alert")).toHaveText(
-    "“drawing.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
+    "“drawing.png” wasn't added. Pictures have to be PNG, JPEG or WebP, and can't be animated.",
   );
   await shots(page, "smaller");
   await save(page);
@@ -587,6 +598,33 @@ test("a phone's photo goes in as it comes, made smaller, and one odd file keeps 
   expect(width).toBeGreaterThan(2856);
   expect(width / height).toBeCloseTo(4 / 3, 2);
   expect(await decoded(page, second)).toEqual(await decoded(page, shotOf.buffer));
+});
+
+test("the focus isn't lost when a picture goes just as the form is drawn for something else (B64)", async ({
+  page,
+}) => {
+  await open(page, await desk());
+  await openProject(page);
+  await start(page);
+  await give(form(page), "drop", [await drawn(page, "one.png", "png")]);
+  await expect(added(page)).toHaveCount(1);
+  // A file that is held over the form colors it. The button is pressed right as that is drawn,
+  // before what React does after it.
+  await form(page).evaluate((dialog) => {
+    const box = dialog.querySelector(".report-pictures") as HTMLElement;
+    const remove = box.querySelector("li button") as HTMLButtonElement;
+    const press = new MutationObserver(() => {
+      press.disconnect();
+      remove.focus();
+      remove.click();
+    });
+    press.observe(box, { attributeFilter: ["data-over"] });
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["x"], "x.png", { type: "image/png" }));
+    box.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await expect(added(page)).toHaveCount(0);
+  await expect(button(form(page), "Choose a picture")).toBeFocused();
 });
 
 test("pictures are pasted and dropped, text stays text, and no file opens in the window (B64)", async ({
@@ -643,12 +681,12 @@ test("what was typed and the pictures are still there when the form was closed (
   await open(page, d);
   await openProject(page);
   await start(page);
-  await expect(form(page)).not.toContainText("This is what you had here before.");
+  await expect(form(page)).not.toContainText("This is your earlier draft.");
   await what(page).fill("The lamp hums");
   // More than Hub can keep is said and never cut, and isn't sent.
-  const steps = box(page, "How can someone see it happen? (optional)");
+  const steps = box(page, "Steps to reproduce (optional)");
   await steps.fill("x".repeat(8001));
-  const long = form(page).getByText("That's 22 characters more than Hub can keep.");
+  const long = form(page).getByText("That's 20 characters too long.");
   await expect(long).toBeVisible();
   await save(page);
   await expect(long).toBeVisible();
@@ -672,7 +710,7 @@ test("what was typed and the pictures are still there when the form was closed (
   await save(page, "Cancel");
   await openProject(page);
   await start(page);
-  await expect(form(page)).toContainText("This is what you had here before. Cancel clears it.");
+  await expect(form(page)).toContainText("This is your earlier draft. Cancel clears it.");
   await expect(what(page)).toHaveValue("The lamp hums");
   await expect(priority(page)).toBeChecked();
   await expect(added(page).getByRole("img")).toBeVisible();
@@ -747,7 +785,7 @@ test("a taken name gets another one, and without a picture folder the bug goes w
   );
   await expect(added(page)).toHaveCount(1);
   await shots(page, "refused");
-  await button(form(page), "Report it without the pictures").click();
+  await button(form(page), "Save without pictures").click();
   await expect(bar(page)).toContainText("Reported as SY-2.");
   expect(d.sent).toMatchObject([{ fields: { title: "The dial sticks" }, origin: "report" }]);
   expect(created(d)).toEqual(["The lamp hums", "The dial sticks"]);
@@ -766,7 +804,7 @@ test("a picture that is still being read is waited for, and never left out unsai
   await choose(page, one);
   await expect(added(page)).toHaveText(/Reading…/);
   await save(page);
-  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  await expect(button(form(page), "Adding picture…")).toBeVisible();
   expect(d.reports).toHaveLength(0);
   await hub(page, "go");
   await expect(bar(page)).toContainText("Reported as SY-1.");
@@ -778,10 +816,10 @@ test("a picture that is still being read is waited for, and never left out unsai
   await hub(page, "hold");
   await choose(page, one);
   await save(page);
-  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  await expect(button(form(page), "Adding picture…")).toBeVisible();
   await hub(page, "go", true);
   await expect(form(page).getByRole("alert")).toHaveText([
-    "“one.png” wasn't added. It can't be opened. The file may be damaged.",
+    "“one.png” wasn't added. Hub couldn't open the file. It may be damaged.",
     "Nothing is saved yet, because a picture couldn't be added. Press Report bug again to go on without it.",
   ]);
   expect([d.reports.length, d.sent.length]).toEqual([1, 0]);
@@ -802,9 +840,9 @@ test("a bug the owner goes on with while a picture is read waits for another pre
   await choose(page, one);
   await expect(added(page)).toHaveText(/Reading…/);
   await save(page);
-  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  await expect(button(form(page), "Adding picture…")).toBeVisible();
   const words =
-    "You changed something, so nothing is sent yet. Press Report bug when you're ready.";
+    "You changed something, so nothing has been sent yet. Press Report bug when you're ready.";
   await expect(form(page)).not.toContainText(words);
   await what(page).fill("The lamp hums, and th");
   await expect(form(page)).toContainText(words);
@@ -832,12 +870,12 @@ test("a picture that never finishes reading doesn't trap the owner (B64)", async
   // The one after it is read all the same.
   await expect(added(page)).toHaveText([/Reading…/, /^Picture 2/]);
   await expect(added(page).nth(1).getByRole("img")).toBeVisible();
-  const waiting = button(form(page), "Waiting for a picture…");
+  const waiting = button(form(page), "Adding picture…");
   for (const how of ["Escape", "Close"]) {
     await save(page);
     await expect(waiting).toBeVisible();
     await expect(form(page)).toContainText(
-      "Nothing is sent until every picture is read. Remove one to go on without it.",
+      "Nothing is sent until every picture is ready. Remove one to go on without it.",
     );
     if (how === "Escape") await shots(page, "waiting");
     if (how === "Escape") await page.keyboard.press("Escape");
@@ -896,7 +934,9 @@ test("when words were added to a bug that was saved after all, another Enter ope
   await what(page).fill("The lamp hums at night");
   await button(form(page), "Report bug").focus();
   await page.keyboard.press("Enter");
-  await expect(form(page).getByRole("alert")).toContainText("Hub saved this before, as SY-1.");
+  await expect(form(page).getByRole("alert")).toContainText(
+    "This was already saved as SY-1, without your latest changes.",
+  );
   await expect(button(form(page), "Open SY-1")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(form(page)).toHaveCount(0);
@@ -923,7 +963,7 @@ test("a bug that was saved after all is named when the form opens again (B64)", 
     d.unread = false;
   });
   await start(page);
-  await expect(form(page)).toContainText("Hub saved what was here before, as SY-1.");
+  await expect(form(page)).toContainText("What you wrote here last time was saved as SY-1.");
   await expect(what(page)).toHaveValue("");
   await expect(what(page)).toBeFocused();
   await shots(page, "saved-before");
@@ -948,7 +988,7 @@ test("Undo of a bug gives way to the next one, and never drops what others went 
   // Nobody answers, so nobody can say. Undo is still there.
   d.down = 9;
   await button(bar(page), "Undo").click();
-  await expect(lines).toContainText(["Hub couldn't confirm that your Undo was saved."]);
+  await expect(lines).toContainText(["Hub couldn't confirm that this was undone."]);
   await shots(page, "undo-unsure");
   d.down = 0;
   // This one takes its time, and the owner reports the next bug meanwhile.
@@ -957,7 +997,7 @@ test("Undo of a bug gives way to the next one, and never drops what others went 
     answer = done;
   });
   await button(bar(page), "Try again").click();
-  await expect(lines).toContainText(["Taking it back…"]);
+  await expect(lines).toContainText(["Undoing…"]);
   await start(page);
   await what(page).fill("The dial sticks");
   await choose(page, await drawn(page, "one.png", "png"));
@@ -982,7 +1022,7 @@ test("Undo of a bug gives way to the next one, and never drops what others went 
   });
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText(
-    "SY-2 stays, because Coordinator added it to the plan meanwhile.",
+    "Hub kept SY-2, because Coordinator already added it to the plan.",
   );
   await expect(button(bar(page), "Undo")).toHaveCount(0);
   await expect(button(bar(page), "Open SY-2")).toBeVisible();
@@ -1010,13 +1050,13 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
   await start(page);
   const line = form(page).locator(".suggest [role=status]");
   await expect(suggest).toHaveAccessibleDescription(
-    "Write something first, and Claude can suggest a title for it.",
+    "Write something first, then Claude can suggest a title.",
   );
   await expect(suggest).toHaveAttribute("aria-disabled", "true");
   await suggest.click({ force: true });
   await what(page).fill("It hums.\nOnly at night.");
   await expect(line).toHaveText("Sends this text to Claude.");
-  await box(page, "What should happen instead? (optional)").fill("Quiet.");
+  await box(page, "Expected behavior (optional)").fill("Quiet.");
   await shots(page, "suggest");
   expect(ai.asked).toEqual([]);
   await suggest.click();
@@ -1043,13 +1083,13 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
   await suggest.click();
   await expect.poll(() => ai.asked.length).toBe(3);
   ai.answer();
-  await expect(line).toHaveText(/^Hub has reached your limit for today\./);
+  await expect(line).toHaveText(/^This could take you past today's limit\./);
   await suggest.click();
   await expect.poll(() => ai.asked.length).toBe(4);
   await box(page, "Title").fill("Hum at night");
   ai.answer();
   await expect(line).toHaveText(
-    "You typed a title meanwhile, so it stays. Claude's was “Night hum”.",
+    "You typed your own title, so Hub kept it. Claude suggested “Night hum”.",
   );
   await expect(box(page, "Title")).toHaveValue("Hum at night");
   await save(page);
@@ -1058,7 +1098,7 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
     {
       fields: {
         title: "Hum at night",
-        description: "What goes wrong\nIt hums.\nOnly at night.\n\nWhat should happen\nQuiet.",
+        description: "What happened\nIt hums.\nOnly at night.\n\nExpected behavior\nQuiet.",
       },
     },
   ]);
@@ -1074,12 +1114,12 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await expect(form(page)).toHaveAccessibleName("Add an idea");
   await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
   await expect(form(page)).toContainText(
-    "It's kept under Ideas. No agent works on it until you plan it.",
+    "You'll find it under Ideas. Agents won't work on it until you plan it.",
   );
   await expect(priority(page)).toHaveCount(0);
   await shots(page, "idea");
   await box(page, "What's the idea?").fill("A second voice");
-  await box(page, "More about it (optional)").fill("An octave up.");
+  await box(page, "More details (optional)").fill("An octave up.");
   await save(page, "Add idea");
   await expect(bar(page)).toContainText("Added SY-1 to Ideas.");
   await expect(newIssue(page)).toBeFocused();

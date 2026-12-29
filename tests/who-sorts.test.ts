@@ -228,7 +228,7 @@ test("without another session the author's advice doesn't take an entry from who
   expect((await h.row(id, "two"))?.triage).toMatchObject({
     says: `${triageSays.reportYours} ${triageSays.pass}`,
   });
-  // Once somebody has said what it would do, later words of the author bring it back to nobody.
+  // Once someone has said what it would do, later words of the author bring it back to nobody.
   await h.write("triage", { id, outcome: "park", note: "Can wait" }, "two");
   await h.write("triage", { id, outcome: "accept", note: "It can't" }, "one");
   for (const session of ["one", "two", "three"]) expect(await h.row(id, session)).toBeUndefined();
@@ -467,7 +467,7 @@ test("the quiet line says how many have waited for more than a day", () => {
   expect(says(another, 2)).toBe("2 bugs have been waiting for your coordinator for over a day");
   h.file("Second voice", "idea", { client: "x/one", agent: "Another" });
   expect(says(another, 2, first)).toBe(
-    "2 bugs are waiting for your coordinator, 1 of them for over a day, and 1 idea isn't sorted yet",
+    "2 bugs are waiting for your coordinator, 1 of them for over a day, and 1 idea is new",
   );
   expect(unsortedWords([])).toBeUndefined();
 });

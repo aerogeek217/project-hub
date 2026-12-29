@@ -1,5 +1,4 @@
 import type { Project } from "../contracts";
-import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { RuleSuggested, RulesState } from "../contracts/rules";
@@ -45,6 +44,7 @@ import {
   waitsForOwner,
 } from "./triagePage";
 import type { WaitsOn } from "./waits";
+import { type WakeRow, wakeRows } from "./wakePage";
 import { blockedBy, reservedBy, sharing } from "./work";
 
 /**
@@ -64,7 +64,8 @@ export type Opens =
   | { pane: "proposal"; row: ProposalRow }
   /** The reports and ideas of one project that has more than three, all in `row.entries` (B64). */
   | { pane: "group"; row: GroupRow }
-  | { pane: "note"; note: DroppedNote }
+  /** Work for which the owner has to wake an agent (B182). */
+  | { pane: "wake"; row: WakeRow }
   /** What an agent suggests for the owner's rules, or without `one` rules they have to confirm (B156). */
   | { pane: "rules"; state: RulesState; one?: RuleSuggested }
   /**
@@ -79,35 +80,36 @@ export type Opens =
 export type InboxKind = Opens["pane"];
 
 export const inboxWords = [
-  "Decide",
-  "Check",
+  "Decision",
+  "Review",
   "New",
-  "Allow",
+  "Permission",
   "Session",
   "Message",
   "Handoff",
+  "Wake-up",
 ] as const;
 /** The one word a row goes by, which the owner can filter by. */
 export type InboxWord = (typeof inboxWords)[number];
 const wordOf = {
-  approve: "Allow",
+  approve: "Permission",
   session: "Session",
-  plan: "Check",
-  decide: "Decide",
+  plan: "Review",
+  decide: "Decision",
   discuss: "Message",
-  verify: "Check",
-  review: "Check",
+  verify: "Review",
+  review: "Review",
   entry: "New",
   group: "New",
-  note: "New",
-  rules: "Decide",
+  rules: "Decision",
   // The owner says yes or no to a new wording, and what becomes of a project whose date has come.
-  proposal: "Decide",
-  revisit: "Decide",
-  ideas: "Decide",
+  proposal: "Decision",
+  revisit: "Decision",
+  ideas: "Decision",
   handoff: "Handoff",
-  agents: "Check",
-  spot: "Check",
+  wake: "Wake-up",
+  agents: "Review",
+  spot: "Review",
 } as const satisfies Record<InboxKind, InboxWord>;
 
 export type InboxRow = {
@@ -125,9 +127,9 @@ export type InboxRow = {
   who: string | null;
   /** When it started waiting, in milliseconds, where that is known. */
   since: number | null;
-  /** Work or an agent can't go on until somebody answers, as far as Hub can tell. */
+  /** Work or an agent can't go on until someone answers, as far as Hub can tell. */
   stops: boolean;
-  /** The IDs of the issues that can't start before somebody has answered, where those are what stops. */
+  /** The IDs of the issues that can't start before someone has answered, where those are what stops. */
   holds?: string[];
   /** When an approval runs out by itself. */
   expires?: number;
@@ -153,9 +155,7 @@ export type InboxInput = NeedsInput & {
   open?: string | undefined;
 };
 type Read = {
-  [K in "pending" | "drops" | "sessions" | "discussions" | "left" | "owners"]-?: NonNullable<
-    InboxInput[K]
-  >;
+  [K in "pending" | "sessions" | "discussions" | "left" | "owners"]-?: NonNullable<InboxInput[K]>;
 } & {
   /** Finished epics that other work comes before. */
   later: OwnersNow[];
@@ -398,29 +398,24 @@ const waits = {
     of(read, "handoff").map((r) =>
       ownerRow("handoff", r, read.holdsUp(r.project, r.item ? [r.item.id] : [])),
     ),
-  // An agent was to check it, and it is the owner's by now.
-  owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
-  // A file somebody left. Hub doesn't know who, nor whether they wait.
-  // Its project can be out of Hub before Hub is asked for the notes again (B145).
-  note: ({ drops, byId }) =>
-    drops.flatMap((note) => {
-      const project = byId.get(note.projectId)?.title;
-      if (project === undefined) return [];
+  // Hub wakes nobody, so it stands still until they do. Until it's time to look that is no hurry.
+  wake: ({ projects, standard, there, holdsUp }) =>
+    wakeRows(projects, { standard, there }).map((r) => {
+      const { project: p, item, wait } = r;
+      const stops = holdsUp(p, [item.id]);
       return row(
-        { pane: "note", note },
+        { pane: "wake", row: r },
         {
-          id: `drop:${note.id}`,
-          title: `Note: ${note.file}`,
-          projectId: note.projectId,
-          project,
-          ...(note.itemId ? { itemId: note.itemId } : {}),
-          ...(note.key ? { key: note.key } : {}),
-          who: "unknown sender",
-          since: note.receivedAt,
-          stops: false,
+          ...{ id: r.id, title: item.title, projectId: p.id, project: p.title, itemId: item.id },
+          ...(r.key ? { key: r.key } : {}),
+          who: wait.over?.by.kind === "Agent" ? wait.over.by.name : wait.from.name,
+          since: time(r.since),
+          ...(r.due ? { ...stops, stops: true } : stops),
         },
       );
     }),
+  // An agent was to check it, and it is the owner's by now.
+  owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
   // Agents go on by what counts now. With rules to confirm they ask before every change, but not
   // where only the choice of the owner's messages is to be confirmed.
   rules: ({ rules, byId }) =>
@@ -441,7 +436,7 @@ const waits = {
   revisit: (read) =>
     of(read, "revisit").map((r) =>
       ownerRow("revisit", r, false, {
-        title: `Look at ${r.title} again`,
+        title: `Revisit ${r.title}`,
         // A day begins where the owner is.
         since: time(r.since && `${r.since}T00:00:00`),
       }),
@@ -475,7 +470,7 @@ export function inThese(one: InboxRow, chosen: ReadonlySet<string>): InboxRow[] 
   return ideas.length ? [{ ...one, ...ideasRow(ideas) }] : [];
 }
 
-/** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
+/** What nothing counts today: it waits for someone else or for nobody, and the owner can answer it. */
 const looks = {
   // Those nobody has come for say so.
   agents: (read) => {
@@ -538,7 +533,6 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     there: input.there,
     triage: input.triage ?? triageRows(projects, { standard, there: undefined }),
     pending: input.pending ?? [],
-    drops: input.drops ?? [],
     sessions: input.sessions ?? [],
     discussions: input.discussions ?? [],
     rules: input.rules,
@@ -576,7 +570,7 @@ export type InboxGroup = {
   says?: string;
 };
 export const groupWords = {
-  stops: "Holding up work",
+  stops: "Blocking work",
   waits: "Can wait",
   /** Everything that waits, when the newest come first. */
   all: "Waiting for you",

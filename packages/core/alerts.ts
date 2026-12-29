@@ -6,6 +6,7 @@ import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
 import { type Dealt, type Stop, stopMs, stoppedAt, stopsOf, toldOf } from "./stops";
 import { agentTasks, perProject, takenIn } from "./tiers";
+import { lookDue, sameName, wakerOf, wakeWait } from "./wakeUps";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
@@ -29,7 +30,7 @@ type About = {
   id: string;
   /**
    * The time it is about: when the report was due, when the time ends, when the work was freed, or
-   * when somebody last worked on it.
+   * when someone last worked on it.
    */
   at: string;
   /** Who it waits on: the worker, the agent it is for, or nobody in particular. */
@@ -43,18 +44,24 @@ export type Alert = About &
         /** Whether the time is up, or only nearly. */
         passed: boolean;
         cutoffBy: "assignment" | "session";
-        /** Whether somebody still holds the item, or their claim ran out without a word. */
+        /** Whether someone still holds the item, or their claim ran out without a word. */
         work: "working" | "lapsed";
         last: Stint["last"];
       }
     | { kind: "deadline" }
     | { kind: "reassess" }
+    /** It is time to look whether what released work waits for is over (B182). Only for `to`. */
+    | { kind: "look"; for: string }
     | { kind: "ready"; because: { event: number; type: WorkEvent["type"]; id: string } }
     /** Only for the agent in `to`: see `isFor`. */
     | { kind: "stopped"; open: Stop["open"] }
   );
-/** Whether an agent finds it in its feed: that work has stopped only the one that coordinates it. */
-export const isFor = (a: Alert, agent: string) => a.kind !== "stopped" || a.to === agent;
+/**
+ * Whether an agent finds it in its feed: that work has stopped only the one that coordinates it, and
+ * that it is time to look only the one that has to wake an agent for it.
+ */
+export const isFor = (a: Alert, agent: string) =>
+  (a.kind !== "stopped" && a.kind !== "look") || sameName(a.to ?? undefined, agent);
 /**
  * Those for an agent, by what it has dealt with. Whoever hears that work has stopped isn't told of a
  * late report in there, nor of the same issues with their work session: not then, and not later while
@@ -154,7 +161,7 @@ type Bars = {
   freed: ReadonlyMap<string, Freed>;
   /** What one of those holds back now. */
   barred: ReadonlySet<string>;
-  /** The entry with which an item was new, or somebody last had it, or it was last delivered or closed. */
+  /** The entry with which an item was new, or someone last had it, or it was last delivered or closed. */
   begun: ReadonlyMap<string, number>;
   /** The entry that last put an item where it is. */
   placed: ReadonlyMap<string, number>;
@@ -293,9 +300,19 @@ export function alertsOf(
     if (item.stage !== "To do" && item.stage !== "Doing") continue;
     const { id } = item;
     const gate = timeGate(p, item, now);
-    // What the owner gave somebody by name was told to them as that.
+    const wake = wakeWait(item, at);
+    if (wake?.look && !item.hold && lookDue(wake, at)) {
+      const to = wakerOf(p, item, items, { review: standard, now: at });
+      const { look, for: what } = wake;
+      // The owner has it in the Inbox, whatever the time.
+      if (to) out.push({ event: `look@${look}`, kind: "look", id, at: look, to, for: what });
+    }
+    // What the owner gave someone by name was told to them as that.
     const waits =
-      gate || heldByEpic(p, item, items, { now: at }) || restsWith(p, item, items, { inactive });
+      gate ||
+      (wake && !wake.over) ||
+      heldByEpic(p, item, items, { now: at }) ||
+      restsWith(p, item, items, { inactive });
     const since = waits ? undefined : freeSince(p, item, items, { review: standard, now: at });
     // An entry that waits on the same item in the feed tells it already.
     if (since && !(since.id === id && bars(p).told.has(since.event))) {
@@ -331,7 +348,7 @@ export function alertsOf(
       const next = Date.parse(checkpoint.next);
       const given = Date.parse(item.assignment?.assigned ?? last.last.at);
       const who = item.assignee?.name ?? null;
-      // Once nobody has it any more, work that is given to another agent, or again when its report
+      // Once nobody has it now, work that is given to another agent, or again when its report
       // was late already, owes one from then on.
       const anew =
         !!last.ended && given >= Date.parse(last.ended.at) && (who !== to || given >= next);

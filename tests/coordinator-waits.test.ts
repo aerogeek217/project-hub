@@ -37,7 +37,7 @@ import {
 import { type As, asBuilder, bench, builder, issue } from "./fixtures/requirements";
 
 /*
- * Finished work is always somebody's, and counted once when it is the owner's (B89, B138, W25): work
+ * Finished work is always someone's, and counted once when it is the owner's (B89, B138, W25): work
  * whose check an agent was asked for or that was moved to Review by hand, and epics that other work
  * comes before. Synthetic projects in memory only.
  */
@@ -146,7 +146,7 @@ test("a finished epic that waits for other work is nobody's until that is done",
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Waiting for PS-1" },
+        ...{ pane: "agents", look: true, note: "Blocked by PS-1" },
         says: "Everything in this epic is done. It can't be finished before PS-1 is.",
       },
     ],
@@ -164,7 +164,7 @@ test("a finished epic that waits for other work is nobody's until that is done",
   expect(inspected(b, left, planner)).toBe(told);
   expect(says(b, did, planner)).toBeUndefined();
   expect(() => close(b, left, planner)).toThrow();
-  // Nor is it the owner's once somebody has moved it to Review, or while Planner is away.
+  // Nor is it the owner's once someone has moved it to Review, or while Planner is away.
   b.move(first, { stage: "Done" });
   b.move(did, { stage: "Review" });
   expect(inbox(b, did)).toMatchObject({ count: 1, rows: [{ pane: "review" }] });
@@ -176,20 +176,20 @@ test("a finished epic that waits for other work is nobody's until that is done",
   b.move(left, { dependencies: [first, second] });
   expect(inbox(b, left).rows).toMatchObject([
     {
-      note: "Waiting for PS-1 and PS-6",
+      note: "Blocked by PS-1 and PS-6",
       says: "Everything in this epic is done. It can't be finished before PS-1 and PS-6 are.",
     },
   ]);
   const more = ["Unpack", "Sort"].map((title) => b.act(issue(title)));
   b.move(left, { dependencies: [first, second, ...more] });
-  expect(inbox(b, left).rows).toMatchObject([{ note: "Waiting for 4 other issues" }]);
+  expect(inbox(b, left).rows).toMatchObject([{ note: "Blocked by 4 other issues" }]);
   b.move(left, { dependencies: [first] });
 
   b.state.there = here("Planner");
   b.move(first, { stage: "Done" });
   expect(inbox(b, did)).toMatchObject({ count: 1, rows: [{ note: "Planner did this itself" }] });
   expect(inbox(b, left).rows).toEqual([]);
-  expect(says(b, left, planner)).toMatch(/^Everything under PS-3 is done\. Check it as a whole/);
+  expect(says(b, left, planner)).toMatch(/^Everything under PS-3 is done\. Review it as a whole/);
   close(b, left, planner);
   expect(b.item(left).stage).toBe("Done");
 });
@@ -218,7 +218,7 @@ test("work moved to Review by hand is the coordinator's while it is there", () =
     rows: [
       {
         ...{ pane: "agents", look: true, note: "Waiting for Planner" },
-        says: "Finished work from Builder. Planner will check it.",
+        says: "Finished work from Builder. Planner will review it.",
       },
     ],
   });
@@ -246,8 +246,8 @@ test("work moved to Review by hand is the coordinator's while it is there", () =
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Flight is checking this" },
-        says: "Finished work from Builder. Flight will check it, and then it comes to you.",
+        ...{ pane: "agents", look: true, note: "Flight is reviewing this" },
+        says: "Finished work from Builder. Flight will review it, and then it comes to you.",
       },
     ],
   });
@@ -266,7 +266,7 @@ test("work moved to Review by hand for an agent that isn't there is the owner's,
     rows: [
       {
         ...{ pane: "review", look: undefined, note: "Flight isn't connected" },
-        says: "Finished work from Builder to check. It comes to you because Flight isn't connected.",
+        says: "Finished work from Builder to review. It comes to you because Flight isn't connected.",
       },
     ],
   };
@@ -291,7 +291,7 @@ test("work moved to Review by hand for an agent that isn't there is the owner's,
     rows: [
       {
         ...{ pane: "review", look: undefined, note: "Planner did this itself" },
-        says: "Finished work from Planner to check. It comes to you because Planner did it itself.",
+        says: "Finished work from Planner to review. It comes to you because Planner did it itself.",
       },
     ],
   });
@@ -301,7 +301,7 @@ test("work moved to Review by hand for an agent that isn't there is the owner's,
   expect(inbox(b, filed).rows).toMatchObject([
     {
       note: "Planner filed this itself",
-      says: "Finished work to check. It comes to you because Planner filed it itself and no other agent has worked on it.",
+      says: "Finished work to review. It comes to you because Planner filed it itself and no other agent has worked on it.",
     },
   ]);
 });
@@ -317,7 +317,7 @@ test("without a chosen coordinator, another agent that may finish it has it, or 
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Flight is checking this" },
+        ...{ pane: "agents", look: true, note: "Flight is reviewing this" },
         says: "Finished work from Builder. You can look, but you don't have to.",
       },
     ],
@@ -364,7 +364,7 @@ test("what a session left with the owner stays theirs, also when it was moved by
     rows: [
       {
         ...{ pane: "review", look: undefined, note: "The work session ended" },
-        says: "Finished work from Builder to check. It comes to you because the work session with Planner has ended.",
+        says: "Finished work from Builder to review. It comes to you because the work session with Planner has ended.",
       },
     ],
   });
@@ -404,7 +404,7 @@ test("a review by an agent that isn't there goes to another that may finish the 
   send(b, id);
   const request = checksOn(b, id).get("Flight") ?? "";
   const third2 = () => close(b, id, third, { request });
-  const checking = { count: 0, rows: [{ look: true, note: "Flight is checking this" }] };
+  const checking = { count: 0, rows: [{ look: true, note: "Flight is reviewing this" }] };
   const flights = () => {
     expect(inbox(b, id)).toMatchObject(checking);
     expect(row(b, id, flight)?.review).toMatchObject({ request });
@@ -429,7 +429,7 @@ test("a review by an agent that isn't there goes to another that may finish the 
     const told = `${saysTo("close", request)} ${leadSays.instead(["Flight"], there)}`;
     expect(says(b, id, third)).toBe(told);
     expect(inspected(b, id, third)).toBe(told);
-    expect(told).toContain(`Flight was asked to check this, but ${why}.`);
+    expect(told).toContain(`Flight was asked to review this, but ${why}.`);
   }
   expect(waitsFeed(b, id)).toEqual([null]);
   expect(inbox(b, id)).toMatchObject({
@@ -468,7 +468,7 @@ test("a review by an agent that isn't there goes to another that may finish the 
   close(b, id, flight, { request });
   expect(b.item(id).stage).toBe("Done");
   expect(why(() => close(b, id, third, { request }))).toBe(
-    "Flight has already closed this, so there is nothing left to check.",
+    "Flight has already closed this, so there is nothing left to review.",
   );
 });
 
@@ -478,7 +478,7 @@ test("a review by an agent that isn't there is the owner's when no other may fin
     rows: [
       {
         ...{ pane: "agents", look: undefined, note: "Flight isn't connected" },
-        says: "Finished work from Builder to check. It comes to you because Flight isn't connected.",
+        says: "Finished work from Builder to review. It comes to you because Flight isn't connected.",
       },
     ],
   };
@@ -591,11 +591,13 @@ test("whoever is there, finished work has one place, and only who has it can fin
             const { count, rows } = inbox(b, id);
             // One row, or one for each agent that was asked and looks at it.
             expect(rows.length, at).toBe(first.length ? asked.length : 1);
-            // It is somebody's: an agent's that is there, or the owner's, and never both.
+            // It is someone's: an agent's that is there, or the owner's, and never both.
             expect(count, at).toBe(has.length ? 0 : 1);
             if (first.length) expect(has, at).toEqual(first);
             seen[!has.length ? "owner" : first.length ? "named" : "others"]++;
-            if (!has.length) expect(rows[0]?.note, at).toBe("Flight isn't connected");
+            // What the owner checks themselves is theirs whoever is there, and says so (B181).
+            const why = marked ? "Yours to review" : "Flight isn't connected";
+            if (!has.length) expect(rows[0]?.note, at).toBe(why);
             // It is the same whether the others have no access, or have it and aren't there.
             const all = () => [
               ...[inbox(b, id).count, inbox(b, id).rows.map(({ pane, look }) => [pane, look])],

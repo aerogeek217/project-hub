@@ -1,4 +1,4 @@
-import { change, type Project, project } from "../contracts";
+import { change, extended, type Project } from "../contracts";
 import {
   type Remote,
   remote,
@@ -72,21 +72,16 @@ export function recordRemote(
 ) {
   if (!current || current.revision !== revision) throw new Conflict();
   const data = details(current);
-  return project.parse({
-    ...current,
-    revision: revision + 1,
-    history: [
-      ...current.history,
-      {
-        actor: "Owner",
-        before: data,
-        after: data,
-        revision: revision + 1,
-        at,
-        github: remote.nullable().parse(value),
-      },
-    ],
-  });
+  return extended(current.history, { ...current, revision: revision + 1 }, [
+    {
+      actor: "Owner",
+      before: data,
+      after: data,
+      revision: revision + 1,
+      at,
+      github: remote.nullable().parse(value),
+    },
+  ]);
 }
 export function cached(project: Project) {
   return project.history

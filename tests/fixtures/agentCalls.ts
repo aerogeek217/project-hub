@@ -44,7 +44,6 @@ export function windowOf(h: RemovedHub, dir: string) {
     plan: (caller, input) => planReply(caller, store, input),
     work: (caller, input) => workReply(store, caller, input),
     discover: (caller, input) => discover(input, prompts(caller)),
-    destinations: () => ({ kind: "places", places: [] }),
     manageLocation: (caller, input) => manageLocation(store, input, prompts(caller)),
     checkLocations: (_caller, id) => {
       if (!store.get(id)) throw Error("Project unavailable");
@@ -52,6 +51,10 @@ export function windowOf(h: RemovedHub, dir: string) {
     },
     shortcut: (caller, input) => shortcuts(input, prompts(caller) as never),
     backup: () => true,
+    publish: (_caller, { projectId }: { projectId: string }) => {
+      if (!store.get(projectId)) throw Error("Project unavailable");
+      return {};
+    },
   };
   const pictures = pictureDesk({ root: join(dir, "_hub"), catalog: store });
   const workflow = workflowStore({ profile: dir });
@@ -100,6 +103,7 @@ export function calls(p: string, h: RemovedHub, key?: string) {
     idea: { ...at, expectedRevision: 5, title: "x" },
     triage: { ...on, outcome: "park", note: "x" },
     ...{ claim: on, progress: { ...on, note: "x" }, release: on },
+    endWait: { ...on, note: "x" },
     review: { ...on, ...review },
     handoff: { ...on, note: "x", recipient: "Tester", kind: "Agent" },
     groom: { ...on, place: "top", note: "x" },
@@ -128,9 +132,9 @@ export function calls(p: string, h: RemovedHub, key?: string) {
       { action: "status", ...target, locationId: uuid() },
       { action: "sync", ...target, repo: "demo/sample" },
     ],
-    destinations: [],
     manageLocation: [{ action: "attach", kind: "folder", projectId: p, expectedRevision: 5 }],
     checkLocations: [p],
+    publish: [{ projectId: p, check: true }],
     shortcut: [{ type: "open", id: uuid(), projectId: p, revision: 5 }],
   };
   return [

@@ -122,7 +122,7 @@ test("a v23 catalog opens at the current schema with nothing converted, notes ma
     }
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(42);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(49);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -146,7 +146,7 @@ test("a backup with requirements restores and inspects clean (B62)", async () =>
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 42 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 49 });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));
@@ -668,7 +668,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       settle: "Only the owner settles what is proposed for a requirement.",
       unlink: "Only the owner removes a link between work and a requirement.",
       verify: "Only the owner says whether a requirement is met.",
-      level: "Only the owner sets how much they check.",
+      level: "Only the owner sets the review level.",
     };
     const refused: [object, string | undefined][] = [
       [{ type: "requirement", fields: { title: "Mine" } }, why.write],
@@ -786,7 +786,7 @@ test("an agent adds a link but can't remove one (B62)", () => {
   const [id, other] = [b.need("Stay in tune"), b.need("Quiet when idle")];
   const work = b.act(issue("Trim the oscillator"));
   b.act({ type: "claim", id: work, worker: builder }, asBuilder);
-  // Somebody else's claim doesn't stop a link, as it would an edit.
+  // Someone else's claim doesn't stop a link, as it would an edit.
   b.cite(work, [id], asCoordinator);
   expect(b.item(work)).toMatchObject({ cites: [id], stage: "Doing", lease: { client: "g/build" } });
   expect(b.state.p.history.at(-1)).toMatchObject({ actor: "Agent", agent: "Coordinator" });
@@ -836,8 +836,8 @@ test("links go only on the owner's issues and subtasks, to requirements still in
   invalid(() => b.cite(work, [crypto.randomUUID()]), unknown);
   invalid(() => b.cite(work, [work]), unknown);
   for (const [state, words] of [
-    ["deferred", "PS-R1 is deferred, so it takes no new links."],
-    ["dropped", "PS-R1 is dropped, so it takes no new links."],
+    ["deferred", "PS-R1 is deferred, so nothing new can be linked to it."],
+    ["dropped", "PS-R1 is dropped, so nothing new can be linked to it."],
   ] as const) {
     b.set(id, state);
     invalid(() => b.cite(work, [id]), words);
@@ -1447,7 +1447,7 @@ test("an accept that would change nothing is refused, and the text can be kept (
   const before = b.state.p;
   const nothing = {
     reason: "invalid",
-    why: "Approving this changes nothing about PS-R1 any more. Keep the old text instead.",
+    why: "Approving this would no longer change PS-R1. Keep the current text instead.",
   };
   expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
   expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(
@@ -1474,7 +1474,7 @@ test("an accepted change that would be too long is refused in words (B62)", () =
   b.change(id, { criteria: [...numbers(), ...many(3)] });
   expect(refusal(() => b.settle(id, "accept"))).toEqual({
     reason: "limited",
-    why: "A requirement has at most 20 criteria, and this would make 23.",
+    why: "A requirement can have at most 20 criteria, and this would make 23.",
   });
   b.settle(id, "accept", { fields: { criteria: [...numbers(), ...many(2)] } });
   expect(b.record(id).criteria).toHaveLength(20);
@@ -1537,7 +1537,7 @@ test("the owner accepts a proposed requirement, edited or not, or drops it (B62)
     for (const outcome of ["drop", "keep"] as const)
       expect(() => b.settle(dropped, outcome, more)).toThrow();
   // It is a proposal until it is settled: nothing else changes it.
-  const first = "PS-R3 is still a proposal. Accept it, with your changes, or drop it.";
+  const first = "PS-R3 is still a proposal. Approve it, with your changes, or drop it.";
   expect(refusal(() => b.change(dropped, { title: "Mine" }))).toEqual({
     reason: "invalid",
     why: first,
@@ -1658,7 +1658,7 @@ test("criterion numbers are never used twice (B62)", () => {
   for (const more of [{}, { title: "Stay in tune", criteria: [{ n: 1 }, { n: 6 }, { n: 7 }] }])
     expect(refusal(() => b.change(id, more))).toEqual({
       reason: "invalid",
-      why: "That changes nothing about PS-R1.",
+      why: "That doesn't change anything in PS-R1.",
     });
   expect(() => b.act({ type: "requirement", id })).toThrow();
   // The same number twice, and a criterion that says nothing.
@@ -1816,7 +1816,7 @@ test("a project, an agent, a requirement and an item each have their limits (B62
   b.cite(work, ids);
   expect(refusal(() => b.cite(work, [id]))).toEqual({
     reason: "limited",
-    why: "An item can be linked to at most 16 requirements.",
+    why: "An issue can have up to 16 requirements.",
   });
   b.act({ type: "cite", id: work, add: [id], remove: ids.slice(0, 1) });
   expect(b.item(work).cites).toHaveLength(16);
@@ -1844,7 +1844,7 @@ test("a project holds 500 requirements, not counting dropped ones (B62)", () => 
   b.state.p = project.parse({ ...b.state.p, revision: history.length, history });
   const full = {
     reason: "limited",
-    why: "This project already holds 500 requirements. Drop some first.",
+    why: "This project is at its limit of 500 requirements. Drop some first.",
   };
   // Agents' proposals count apart, and take their place only when the owner accepts one.
   b.set(ids[0] as string, "dropped");
@@ -2038,7 +2038,7 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   b.set(id, "deferred");
   const idea = b.propose({ title: "Quiet when idle" });
   // An agent sees from these lines whether what it is building has changed.
-  expect(historySince(b.state.p, since).history).toMatchObject([
+  expect(historySince(b.state.p, since, b.notes).history).toMatchObject([
     { type: "cite", key: "PS-1", by: "Coordinator (agent, lead)" },
     {
       type: "requirement",
@@ -2054,8 +2054,8 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   ]);
   const { items } = workspace(b.state.p);
   expect(b.state.p.history.slice(-6).map((one) => workSaid(one, items))).toEqual([
-    "Builder gave “Trim the oscillator” to Alex",
-    "Coordinator changed which requirements “Trim the oscillator” is for",
+    "Builder assigned “Trim the oscillator” to Alex",
+    "Coordinator changed the requirements linked to “Trim the oscillator”",
     "Builder suggested a change to the requirement “Stay in tune”",
     "You decided on the requirement “Stay in tune”",
     "You wrote the requirement “Stay in tune”. It's kept for later",

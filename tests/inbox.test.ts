@@ -19,7 +19,7 @@ const hold = (gate: Gate, client = "c1", confirm = async () => true) =>
     {
       client,
       agent: "Builder",
-      action: "destinations · move",
+      action: "manageLocation · relink",
       message: "Move folder?",
       detail: "D:\\Work",
     },
@@ -124,18 +124,18 @@ test("an agent's gated call waits for the owner and gets a reason; nothing pendi
   const sessions = new Sessions(
     db,
     async (ctx, method) => {
-      if (method !== "destinations") throw Error("unexpected");
-      // Like the real move: confirm, then act only when confirmed.
+      if (method !== "manageLocation") throw Error("unexpected");
+      // Like the real one: confirm, then act only when confirmed.
       const ok = await ask(
         sessions.gate,
         ctx,
-        "Move this folder?",
+        "Link this folder?",
         "D:\\SECRET-PENDING-PATH",
         async () => native,
       );
       if (!ok) return { kind: "error", reason: "cancelled" };
       moved++;
-      return { kind: "places", places: [] };
+      return { ok: true };
     },
     () => now,
   );
@@ -146,7 +146,15 @@ test("an agent's gated call waits for the owner and gets a reason; nothing pendi
         schemaVersion: 1,
         requestId: crypto.randomUUID(),
         operation: "desktop",
-        payload: { method: "destinations", input: { action: "list" } },
+        payload: {
+          method: "manageLocation",
+          input: {
+            action: "relink",
+            projectId: crypto.randomUUID(),
+            expectedRevision: 1,
+            locationId: crypto.randomUUID(),
+          },
+        },
         // A current connector, so replies carry no outdated warning (B71).
         client: { version: release, tools: toolsLevel },
       });
@@ -161,8 +169,8 @@ test("an agent's gated call waits for the owner and gets a reason; nothing pendi
     const first = await pending();
     expect(first).toMatchObject({
       agent: "Builder",
-      action: "destinations · list",
-      message: "Move this folder?",
+      action: "manageLocation · relink",
+      message: "Link this folder?",
     });
     // While it waits, nothing pending reaches the catalog files.
     for (const file of readdirSync(dir))

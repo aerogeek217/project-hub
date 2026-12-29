@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { withKey } from "./index";
 import { itemKeys } from "./keys";
 import { levelOf, type Standard } from "./levels";
 import { requirementKey, requirements } from "./requirements";
@@ -48,14 +49,14 @@ export type TriageReader = {
  */
 export const triageSays = {
   report:
-    "Somebody reported this. Check that it's real without claiming it. Then use triage: accept it, merge it into work that covers it, park it or drop it, and say why in note.",
+    "Someone reported this. Check that it's real without claiming it. Then use triage: accept it, merge it into work that covers it, park it or drop it, and say why in note.",
   idea: "An agent suggests this. Use triage to merge, park or drop it, and say why in note. If it's worth building, the owner decides, so pass accept and leave: true.",
   bug: "The owner reported this bug. Find the work it belongs to, then use triage: accept it with under, merge it if that work covers it, or accept it alone if nothing fits. Say why in note.",
   /** The first two where the owner accepts what agents report themselves. */
   reportHere:
-    "Somebody reported this. Check that it's real without claiming it. If it should be done, use triage with accept and leave: true. Else merge it, park it or drop it. Say why in note.",
+    "Someone reported this. Check that it's real without claiming it. If it should be done, use triage with accept and leave: true. Else merge it, park it or drop it. Say why in note.",
   /** In Hands-on, where a coordinator settles none. `pass` goes after what it is. */
-  reportYours: "Somebody reported this. Check that it's real without claiming it.",
+  reportYours: "Someone reported this. Check that it's real without claiming it.",
   ideaYours: "An agent suggests this.",
   pass: "The owner decides here and doesn't see it yet. If they should, use triage with leave: true and say why in note. Else say with an outcome what you'd do.",
   own: "This was reported from your session. If a helper of yours reported it, check it, then use triage with doneBy. If you reported it yourself and no other agent will look, pass leave: true.",
@@ -63,7 +64,7 @@ export const triageSays = {
     "This was suggested from your session. If a helper of yours suggested it, use triage with doneBy: merge, park or drop it, or pass leave: true if the owner should see it. Another agent sorts your own.",
   /** Its own while nobody else could sort it, so that the owner has it. */
   ownAlone:
-    "This was reported from your session and waits for the owner. If a helper of yours reported it, check it, then use triage with doneBy. If it isn't needed any more, take it back with drop.",
+    "This was reported from your session and waits for the owner. If a helper of yours reported it, check it, then use triage with doneBy. If it is no longer needed, take it back with drop.",
   /** The first two in Hands-on, where nobody but the owner settles one. */
   ownYours:
     "This was reported from your session, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note. If a helper reported it, add doneBy.",
@@ -86,18 +87,18 @@ export const triageSays = {
     "This is in triage and waits for an agent with full access. If you know what should happen with it, use triage with an outcome and a note. Hub keeps that as advice.",
   /** For whoever reported it, where that agent can take it back. */
   withdraw:
-    "You reported this, and it waits for the owner, so don't start on it. If it isn't needed any more, take it back with triage and drop, and say why in note.",
+    "You reported this, and it waits for the owner, so don't start on it. If it is no longer needed, take it back with triage and drop, and say why in note.",
   withdrawAgents:
-    "You reported this, and it waits for another agent with full access, so don't start on it. If it isn't needed any more, take it back with triage and drop, and say why in note.",
+    "You reported this, and it waits for another agent with full access, so don't start on it. If it is no longer needed, take it back with triage and drop, and say why in note.",
   parked: "This is parked as an idea, so nobody works on it.",
   dropped: "This was dropped from triage, so nobody works on it.",
   /** After the words for an entry under something nobody works on, where this agent decides. */
   first: (key: string) =>
     `${key} above this is in triage too. Accept that first, or accept this under other work.`,
   elsewhere: (key: string) =>
-    `${key} above this was put away, so accept this only under other work.`,
+    `${key} above this isn't planned, so accept this only under other work.`,
   /** After either, by whether this agent can put it back. */
-  back: "If something has changed, put it back with triage and back, and say in note what.",
+  back: "If something has changed, restore it with triage and back, and say in note what.",
   again: "If something has changed, report it again with issue and say what.",
   merged: (key: string) =>
     `This was merged into ${key}, so nobody works on it here. Read ${key} with inspect.`,
@@ -139,6 +140,21 @@ export function standingOf(
 export const mergedKeys = (p: Project, item: Item, items: Items) =>
   mergedInto(item.id, items).map((one) => keyOf(p, one.id));
 
+/**
+ * What an agent with a key for the cloud reads of its own instead: a helper's work counts as the
+ * agent's there, so it can't sort that (B105).
+ */
+const keySays: Partial<Record<keyof typeof triageSays, string>> = {
+  own: "This was reported by you or with your key. Another agent sorts it. If the owner should know of it now, use triage with leave: true. If it is no longer needed, take it back with drop.",
+  ownIdea:
+    "This was suggested by you or with your key, so another agent sorts it. If it is no longer needed, take it back with triage and drop.",
+  ownAlone:
+    "This was reported by you or with your key and waits for the owner. If it is no longer needed, take it back with drop.",
+  ownYours:
+    "This was reported by you or with your key, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note.",
+  ownIdeaYours: "This was suggested by you or with your key, so another agent sorts it.",
+};
+
 /** The same with what it is and who reported it, for an agent that can write. */
 export type Entry = Standing & {
   origin: "report" | "idea";
@@ -179,6 +195,9 @@ export function entryOf(
     const [key = "", ...more] = work.items.map((id) => keyOf(p, id));
     return outside ? triageSays[more.length ? "joinsOne" : "joins"](key) : undefined;
   };
+  /** What it reads of its own. */
+  const mine = (what: "own" | "ownIdea" | "ownAlone" | "ownYours" | "ownIdeaYours") =>
+    (withKey(client) && keySays[what]) || triageSays[what];
   const says = () => {
     if (stands.state === "merged") return triageSays.merged(stands.into ?? "");
     if (stands.state === "requirement") return triageSays.requirement(stands.into ?? "");
@@ -191,8 +210,8 @@ export function entryOf(
     if (agents && full) {
       const bug = ownersBug(p, item);
       const idea = originOf(item) === "idea";
-      if (own && level === "hands-on") return triageSays[idea ? "ownIdeaYours" : "ownYours"];
-      if (own && idea) return triageSays.ownIdea;
+      if (own && level === "hands-on") return mine(idea ? "ownIdeaYours" : "ownYours");
+      if (own && idea) return mine("ownIdea");
       if (!own && !bug && level === "hands-on")
         return `${triageSays[idea ? "ideaYours" : "reportYours"]} ${triageSays.pass}`;
       if (!own && !bug && idea) return triageSays.idea;
@@ -204,11 +223,11 @@ export function entryOf(
       const parent = item.parent ? items.get(item.parent) : undefined;
       const at = parent && waitsAbove(p, parent, items);
       const place = at && triageSays[waitsInTriage(at) ? "first" : "elsewhere"](keyOf(p, at.id));
-      return [own ? triageSays.own : what, place].filter(Boolean).join(" ");
+      return [own ? mine("own") : what, place].filter(Boolean).join(" ");
     }
     // Its own it can take back, but not in Hands-on, nor once it is with the owner.
     if (strictly && level !== "hands-on" && !withOwner(p, item)) {
-      if (full) return triageSays.ownAlone;
+      if (full) return mine("ownAlone");
       return agents ? triageSays.withdrawAgents : triageSays.withdraw;
     }
     return agents ? triageSays.adviseAgents : triageSays.advise;

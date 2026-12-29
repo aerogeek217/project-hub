@@ -43,16 +43,16 @@ export const chosenChecker = (p: Project, { id }: Item) => setters(p).get(id)?.t
 
 export const namingWords = {
   person: (name: string) =>
-    `This names ${name} to check it, so only the owner changes that. Leave the reviewer as it is.`,
+    `This names ${name} to review it, so only the owner changes that. Leave the reviewer as it is.`,
   owners: (name: string) =>
-    `The owner chose ${name} to check this, so only they change that. Leave the reviewer as it is.`,
+    `The owner chose ${name} to review this, so only they change that. Leave the reviewer as it is.`,
   /** Where the owner chose who coordinates, for every other agent. */
   lead: (closer: string) =>
-    `Only ${closer} or the owner says who checks work here. Leave the reviewer as it is, and out of what you file.`,
+    `Only ${closer} or the owner says who reviews work here. Leave the reviewer as it is, and out of what you file.`,
   worker:
-    "Whoever does the work can't choose who checks it. Leave the reviewer as it is. An agent that coordinates, or the owner, can change it.",
+    "Whoever does the work can't choose who reviews it. Leave the reviewer as it is. An agent that coordinates, or the owner, can change it.",
   works: (name: string) =>
-    `${name} works on this itself, so it can't check it. Name an agent with another name, or nobody.`,
+    `${name} works on this itself, so it can't review it. Name an agent with another name, or nobody.`,
 };
 
 /**

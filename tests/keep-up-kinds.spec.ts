@@ -10,6 +10,7 @@ import {
   issue,
   issueRow,
   menu,
+  details as moreOf,
   openPart,
   openProject,
   projectLink,
@@ -31,9 +32,7 @@ type Hub = Awaited<ReturnType<typeof openHub>>;
 /** The desktop's own side: what is there apart from the catalog. */
 type Beside = {
   pending: object[];
-  notes: object[];
   sessions: object[];
-  watched: object[];
   pulls: object[];
   folders: Record<string, string>;
   prefs: Preferences;
@@ -143,12 +142,12 @@ const kinds: Kind[] = [
   },
   {
     ...{ what: "progress", where: "the issue", open: panel, happens: works },
-    shows: (page) => status(page).locator("option:checked", { hasText: "Doing" }),
+    shows: (page) => status(page).filter({ hasText: "In progress" }),
   },
   { what: "a check", where: "Inbox", open: inbox, happens: sends, shows: inList("Filter sweep") },
   {
     ...{ what: "a check", where: "the issue", open: panel, happens: sends },
-    shows: (page) => status(page).locator("option:checked", { hasText: "Review" }),
+    shows: (page) => status(page).filter({ hasText: "Review" }),
   },
   {
     ...{ what: "a question", where: "Inbox", open: inbox, happens: asks },
@@ -156,7 +155,7 @@ const kinds: Kind[] = [
   },
   {
     ...{ what: "a question", where: "the issue", open: panel, happens: asks },
-    shows: inPanel("A question from Scout"),
+    shows: inPanel("Scout asked you a question"),
   },
   {
     ...{ what: "a permission", where: "Inbox", asks: 1, open: inbox },
@@ -168,15 +167,6 @@ const kinds: Kind[] = [
         confirming: false,
       }),
     shows: inList("install the test tools"),
-  },
-  {
-    ...{ what: "a dropped note", where: "Inbox", asks: 4, open: inbox },
-    happens: (_hub, { radio }, beside) =>
-      beside.notes.push({
-        ...{ id: "a".repeat(32), projectId: radio, project: "Radio", file: "scout.md" },
-        ...{ text: "The knob is loose", size: 17, receivedAt: time },
-      }),
-    shows: inList("scout.md"),
   },
   {
     ...{ what: "a Claude Code session", where: "Agents", asks: 5, open: agents },
@@ -253,15 +243,6 @@ const kinds: Kind[] = [
       hub.report("Elsewhere");
     },
     shows: (page) => issue(page).locator("option", { hasText: "Normal!" }).first(),
-  },
-  {
-    ...{ what: "a watched folder", where: "Projects", asks: 30, open: allProjects },
-    happens: (_hub, _at, beside) =>
-      beside.watched.push({
-        ...{ location: folder("/work/music", linked), enabled: true, minutes: 60, exclusions: [] },
-        last: { at: new Date().toISOString(), available: true, count: 3, limited: false },
-      }),
-    shows: (page) => page.getByText("3 new folders"),
   },
   {
     ...{ what: "whether a folder is there", where: "Details", asks: 30 },
@@ -357,7 +338,7 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
   test(`${what} shows in ${where}${how}`, async ({ page }) => {
     const at: At = { id: "", radio: "", topic: "" };
     const beside: Beside = {
-      ...{ pending: [], notes: [], sessions: [], watched: [], folders: {}, pulls: [] },
+      ...{ pending: [], sessions: [], folders: {}, pulls: [] },
       prefs: defaults(),
     };
     if (every > 5) await page.clock.install();
@@ -374,20 +355,13 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
       also: {
         inbox: () => ({ state: { pending: beside.pending } }),
         preferences: () => beside.prefs,
-        context: () => ({
-          state: {
-            ...{ enabled: true, folder: "/hub", excluded: [], edited: [], skipped: [] },
-            drops: beside.notes,
-          },
-        }),
         harness: () => ({
           ...{ enabled: true, port: 4100, platform: "linux", state: "ok", sources: [], links: {} },
           ...{ sessions: beside.sessions, version: "0.2.32", checkedAt: time, generatedAt: time },
-          local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
+          ...{ apps: [], asked: false },
         }),
         checkLocations: () => beside.folders,
         pulls: () => ({ access: "on", repo: "demo/radio", rows: beside.pulls, more: 0, at: time }),
-        discover: () => ({ kind: "watches", roots: beside.watched }),
       },
     });
     await ready(page);
@@ -398,7 +372,10 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
     await expect(there).toHaveCount(goes ? 1 : 0, { timeout: 6000 });
     await happens(hub, at, beside);
     if (every > 5) await page.clock.runFor(every * 1000);
-    if (asks === "as you open it") await issueRow(page, "Filter sweep").click();
+    if (asks === "as you open it") {
+      await issueRow(page, "Filter sweep").click();
+      await moreOf(issue(page));
+    }
     // About a second, with room for a busy machine, and what is asked for has to come round first.
     const timeout = 1500 + (every <= 5 ? every * 1000 : 0);
     if (goes) await expect(there).toHaveCount(0, { timeout });

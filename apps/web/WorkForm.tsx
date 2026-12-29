@@ -96,7 +96,7 @@ function Needs({
   });
   return (
     <fieldset className="checks">
-      <legend>Requirements this is for</legend>
+      <legend>Requirements</legend>
       {needs.length > needsListed && (
         <input
           type="search"
@@ -125,7 +125,7 @@ function Needs({
           {name}
         </label>
       ))}
-      {!rows.some(({ found }) => found) && <small>No requirement matches.</small>}
+      {!rows.some(({ found }) => found) && <small>No matching requirements.</small>}
     </fieldset>
   );
 }
@@ -150,7 +150,7 @@ type Draft = {
 /** What the owner has to choose between: these fields say something else by now. */
 export type Clash = { names: IssueField[]; now: IssueFields };
 /**
- * The question in the form. `list` is there when it is about "Waits for": what the owner's list
+ * The question in the form. `list` is there when it is about "Blocked by": what the owner's list
  * says otherwise than the one there now. They pressed none of it, so it goes with the question.
  */
 type Asked = Clash & { list?: Draft["fields"] };
@@ -280,11 +280,11 @@ export function WorkForm({
   const typedKind = draft?.fields.kind;
   const [own, setKind] = useState(typedKind === undefined ? undefined : String(typedKind));
   const kind = own ?? item?.kindId ?? item?.kind ?? "Issue";
-  /** One the owner began before somebody else changed the issue. What comes from now on is said elsewhere. */
+  /** One the owner began before someone else changed the issue. What comes from now on is said elsewhere. */
   const [resumed] = useState(!!draft && !!item && item.revision > draft.from);
   const [clash, setClash] = useState<Asked>();
   const waits = item && partOfIssue(fieldsOf(item), "dependencies");
-  /** The draft, and while Hub asks about "Waits for" all that the form says of it. */
+  /** The draft, and while Hub asks about "Blocked by" all that the form says of it. */
   const shown =
     draft && waits && clash?.list
       ? {
@@ -353,7 +353,7 @@ export function WorkForm({
       (about === "resources" && had.resources === undefined);
     if (again || !was[about]) was[about] = partOfIssue(fieldsOf(item), about);
     if (id.startsWith(version)) versions[id.slice(version.length)] ??= String(saidIn(item, field));
-    // What says the same as the issue isn't a change any more, and keeps up again.
+    // What says the same as the issue is no longer a change, and keeps up again.
     const together = about === "resources" ? ["resources", noFiles] : [id];
     const same = [...(form.current?.elements ?? [])].every((one) => {
       const other = one as Field;
@@ -459,19 +459,19 @@ export function WorkForm({
     setSet(
       [
         stage !== prefs.defaultStage && `status ${display(prefs.stages, stage)}`,
-        whole && !partFirst && `part of ${nameOf(project, whole)}`,
+        whole && !partFirst && `parent ${nameOf(project, whole)}`,
         has("milestone") && "milestone",
-        lane && lane !== prefs.lanes[0]?.id && `comes ${display(prefs.lanes, String(lane))}`,
+        lane && lane !== prefs.lanes[0]?.id && `roadmap ${display(prefs.lanes, String(lane))}`,
         has("start") && "start date",
         has("due") && "due date",
         cited > 0 && `for ${cited} ${cited === 1 ? "requirement" : "requirements"}`,
-        needed > 0 && `waits for ${needed} ${needed === 1 ? "issue" : "issues"}`,
+        needed > 0 && `blocked by ${needed} ${needed === 1 ? "issue" : "issues"}`,
         data.get("readOnly")
           ? "changes no files"
-          : writes > 0 && `changes ${writes} ${writes === 1 ? "file" : "files"}`,
-        has("Assignee") && "given to somebody",
-        has("Worker") && "somebody works on it",
-        has("Reviewer") && "somebody checks it",
+          : writes > 0 && `${writes} affected ${writes === 1 ? "file" : "files"}`,
+        has("Assignee") && "assigned",
+        has("Worker") && "someone works on it",
+        has("Reviewer") && "someone reviews it",
       ]
         .filter(Boolean)
         .join(", "),
@@ -495,14 +495,14 @@ export function WorkForm({
   const called = !type ? "issue" : ownName(type) ? type.name : type.name.toLowerCase();
   const partOf = (
     <label>
-      Part of
+      Parent
       <select
         name="parent"
         required={isPart}
         value={whole}
         onChange={(e) => setParent(e.target.value)}
       >
-        <option value="">{isPart ? "Choose an issue" : "Nothing else"}</option>
+        <option value="">{isPart ? "Choose an issue" : "None"}</option>
         {wholes.map((one) => (
           <option key={one.id} value={one.id}>
             {one.title}
@@ -551,6 +551,8 @@ export function WorkForm({
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),
           ...stageFields(prefs, item ? (item.stageId ?? item.stage) : String(data.get("stage"))),
+          // The page changes it with a checkbox, so here it stays as it is (B191).
+          computerOnly: item?.computerOnly,
           // Only an epic has one that counts (B153). What an issue had before stays as it was.
           lane: data.get("lane") ?? item?.lane,
           start: data.get("start") || null,
@@ -562,7 +564,7 @@ export function WorkForm({
           const first = wrong.includes("resources") ? "resources" : (wrong[0] ?? "title");
           setError(
             first === "resources"
-              ? "Something in “Files it changes” isn't right. Write one path on each line, each only once, without *, ? or .. in it."
+              ? "Check “Affected files”. Enter one path per line, with no duplicates and no *, ? or .. in them."
               : "Something isn't filled in right. Check the title, the dates and the names.",
           );
           return goTo(
@@ -576,7 +578,7 @@ export function WorkForm({
         }
         const cites = data.getAll("cites").map(String);
         if (cites.length > requirementLimits.cites) {
-          setError(`An issue can be for up to ${requirementLimits.cites} requirements.`);
+          setError(`An issue can have up to ${requirementLimits.cites} requirements.`);
           return goTo("cites");
         }
         setError("");
@@ -607,8 +609,8 @@ export function WorkForm({
       </h2>
       {resumed && (
         <p role="status">
-          Somebody changed this issue after you started. What you typed is still here, and
-          everything else is up to date.
+          Someone changed this issue after you started. What you typed is still here, and everything
+          else is up to date.
         </p>
       )}
       <label>
@@ -656,10 +658,10 @@ export function WorkForm({
           )}
           <div className="owner-check panel-card">
             <label>
-              <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />I check
-              this myself
+              <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />
+              Require my review
             </label>
-            <small id="new-owner-check">Then no agent can close it.</small>
+            <small id="new-owner-check">Agents won't be able to close it without you.</small>
           </div>
         </>
       )}
@@ -696,7 +698,7 @@ export function WorkForm({
             )}
             {semantic === "Epic" && (
               <label>
-                When
+                Roadmap
                 <select name="lane" defaultValue={item?.lane}>
                   <Options rows={prefs.lanes} />
                 </select>
@@ -722,7 +724,7 @@ export function WorkForm({
           )}
           {!!others.length && (
             <fieldset className="checks">
-              <legend>Waits for</legend>
+              <legend>Blocked by</legend>
               {others.map((i) => (
                 <label key={i.id}>
                   <input
@@ -738,7 +740,7 @@ export function WorkForm({
           )}
           {tested.map((id) => (
             <label key={id}>
-              Version to check of {items.find((i) => i.id === id)?.title}
+              Version to review of {items.find((i) => i.id === id)?.title}
               <input
                 name={`${version}${id}`}
                 maxLength={200}
@@ -747,12 +749,12 @@ export function WorkForm({
             </label>
           ))}
           <label>
-            Files it changes
+            Affected files
             <textarea
               name="resources"
               rows={3}
               defaultValue={item?.resources?.join("\n")}
-              placeholder="One per line, such as src/core. Leave this empty if you don't know."
+              placeholder="One per line, such as src/core. Leave blank if you're not sure."
             />
           </label>
           <fieldset className="checks">
@@ -765,9 +767,9 @@ export function WorkForm({
               Changes no files
             </label>
           </fieldset>
-          <Role name="Assignee" says="Given to" value={item?.assignee} />
-          <Role name="Worker" says="Worked on by" value={item?.worker} />
-          <Role name="Reviewer" says="Checked by" value={item?.reviewer} />
+          <Role name="Assignee" says="Assignee" value={item?.assignee} />
+          <Role name="Worker" says="Working on it" value={item?.worker} />
+          <Role name="Reviewer" says="Reviewer" value={item?.reviewer} />
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
@@ -788,7 +790,7 @@ export function WorkForm({
             ))}
           </dl>
           <button type="button" className="soft" onClick={takeTheirs}>
-            Take what's there now
+            Use latest version
           </button>
         </div>
       )}
@@ -797,7 +799,7 @@ export function WorkForm({
           Cancel
         </button>
         <button type="submit" className="primary">
-          {clash ? "Save mine" : "Save"}
+          {clash ? "Keep my version" : "Save"}
         </button>
       </footer>
     </form>

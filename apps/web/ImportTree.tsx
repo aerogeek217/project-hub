@@ -71,7 +71,6 @@ interface Props {
   pick: (next: Set<string>) => void;
   preview: (id: string) => void;
   adjust: (cmd: Discovery) => Promise<boolean>;
-  watched: boolean;
   undo: number;
 }
 interface Menu {
@@ -83,7 +82,7 @@ const stateWords: Record<NonNullable<Directory["state"]>, string> = {
   Container: "Folder",
   Project: "Project",
   Contents: "Part of a project",
-  Ignored: "Left out",
+  Ignored: "Excluded",
   Linked: "In Hub already",
   Limited: "Too many to show",
 };
@@ -99,7 +98,7 @@ const actions: [Correction, string, string][] = [
   ["Container", "This is only a folder", "These are only folders"],
   ["Children", "Each folder in it is a project", "Each folder in them is a project"],
   ["Contents", "What's in it belongs to the project", "What's in them belongs to the project"],
-  ["Exclude", "Leave this out", "Leave these out"],
+  ["Exclude", "Exclude", "Exclude"],
 ];
 export const ImportTree = memo(function ImportTree({
   rows,
@@ -107,7 +106,6 @@ export const ImportTree = memo(function ImportTree({
   pick,
   preview,
   adjust,
-  watched,
   undo,
 }: Props) {
   const [showLinked, reveal] = useState(false);
@@ -187,7 +185,7 @@ export const ImportTree = memo(function ImportTree({
     const open = opened.get(id) ?? (depth < 0 ? folder : level < depth);
     const Icon = project ? Box : open && children.length ? FolderOpen : Folder;
     const detail = ignored
-      ? "Left out"
+      ? "Excluded"
       : project
         ? "Project"
         : folder
@@ -255,11 +253,7 @@ export const ImportTree = memo(function ImportTree({
               {query && <small>{row.location.path}</small>}
             </span>
           </button>
-          <small>
-            {detail}
-            {row.pruned ? ", not looked into" : ""}
-            {row.remembered ? ", remembered" : ""}
-          </small>
+          <small>{detail}</small>
           <button
             type="button"
             className="scan-more"
@@ -297,7 +291,7 @@ export const ImportTree = memo(function ImportTree({
           />
         </div>
         <select
-          aria-label="How much to unfold"
+          aria-label="Expand to"
           value={depth}
           onChange={(e) => {
             expand(Number(e.target.value));
@@ -305,8 +299,8 @@ export const ImportTree = memo(function ImportTree({
             search("");
           }}
         >
-          <option value={-1}>Down to the projects</option>
-          <option value={0}>Fold all</option>
+          <option value={-1}>Projects</option>
+          <option value={0}>Collapse all</option>
           {Array.from({ length: 10 }, (_, i) => (
             <option value={i + 1} key={i + 1}>
               {i + 1} {i ? "levels" : "level"}
@@ -372,7 +366,7 @@ export const ImportTree = memo(function ImportTree({
               }
             }}
           />
-          Show what's left out ({excluded})
+          Show excluded ({excluded})
         </label>
         {linked > 0 && (
           <label className="gate">
@@ -396,19 +390,8 @@ export const ImportTree = memo(function ImportTree({
                 }
               }}
             />{" "}
-            Show what's in Hub already ({linked})
+            Show already imported ({linked})
           </label>
-        )}
-        {watched && rows[0] && (
-          <button
-            className="text-link"
-            type="button"
-            onClick={() => {
-              if (rows[0]) void adjust({ action: "resetBoundaries", id: rows[0].location.id });
-            }}
-          >
-            Forget what Hub remembers here
-          </button>
         )}
       </div>
       <div
@@ -425,7 +408,7 @@ export const ImportTree = memo(function ImportTree({
             <strong>{single?.title ?? `${menu.nodes.length} folders`}</strong>
             {single?.state === "Ignored" ? (
               <button type="button" onClick={() => change("Restore", menu.nodes)}>
-                Put it back
+                Include
               </button>
             ) : (
               actions.map(([op, label, multi]) => {
@@ -442,35 +425,6 @@ export const ImportTree = memo(function ImportTree({
                   </button>
                 );
               })
-            )}
-            {watched && single && (
-              <>
-                {single.role && single.role !== "Auto" && !single.remembered && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      openMenu(undefined);
-                      void adjust({
-                        action: "boundary",
-                        id: first.id,
-                        role: single.role ?? "Auto",
-                        remember: true,
-                      });
-                    }}
-                  >
-                    Remember this
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    openMenu(undefined);
-                    void adjust({ action: "boundary", id: first.id, role: "Auto", remember: true });
-                  }}
-                >
-                  Forget what Hub remembers about it
-                </button>
-              </>
             )}
           </>
         )}

@@ -3,7 +3,9 @@ import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, sideways } from "./fixtures/idea-page";
 import { pane } from "./fixtures/inbox";
 import {
+  details,
   goTo,
+  issue,
   issuesView,
   newTask,
   openPart,
@@ -35,7 +37,7 @@ const spot = async (one: Locator) => {
   const box = await one.boundingBox();
   return [Math.round(box?.x ?? -1), Math.round(box?.y ?? -1)];
 };
-/** Somebody writes a field of the project, as another window of the owner's would. */
+/** Someone writes a field of the project, as another window of the owner's would. */
 function changes(d: IdeaDesk, fields: object) {
   const { id, revision, history: _h, locations: _l, ...had } = d.p;
   const command = { version: 2, requestId: crypto.randomUUID(), id, expectedRevision: revision };
@@ -149,11 +151,11 @@ test("a requirement that an agent suggests isn't none, and leads to the Inbox (B
   await expect(wanted.locator("summary").first()).toHaveText(
     "Requirements (1 suggested, waiting in your Inbox)",
   );
-  await button(wanted, "Go to your Inbox").click();
+  await button(wanted, "Open Inbox").click();
   await expect(view(page).getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
   await expect(pane(page)).toContainText("Shelves open from chat");
   await button(view(page), "Back").click();
-  await expect(button(wanted, "Go to your Inbox")).toBeFocused();
+  await expect(button(wanted, "Open Inbox")).toBeFocused();
 });
 
 test("the status is set right in Details, and Undo puts it back (B134)", async ({ page }) => {
@@ -168,7 +170,7 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
   reports(d, id, "Measured it");
   await status.selectOption("Paused");
   const bar = page.getByRole("complementary", { name: "Your answers" });
-  await expect(bar).toContainText("“Synth” is Paused now.");
+  await expect(bar).toContainText("“Synth” is now Paused.");
   await expect(status).toHaveValue("Paused");
   expect(d.p.status).toBe("Paused");
   expect(d.p.history.some(({ work }) => work?.type === "progress")).toBe(true);
@@ -179,11 +181,11 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
 
   // Undo leaves alone what was set to something else since.
   await status.selectOption("Completed");
-  await expect(bar).toContainText("“Synth” is Completed now.");
+  await expect(bar).toContainText("“Synth” is now Completed.");
   changes(d, { status: "Paused" });
   await button(bar, "Undo").click();
   await expect(bar).toContainText(
-    "Somebody else has set “Synth” to Paused by now, so Hub left that.",
+    "Someone else already set “Synth” to Paused, so your change wasn't saved.",
   );
   await expect(status).toHaveValue("Paused");
 });
@@ -199,7 +201,7 @@ test("Edit project saves what the owner changed, whatever else was written meanw
   await button(view(page), "Edit project").click();
   const form = page.getByRole("dialog", { name: "Edit project" });
   await form.getByLabel("Status").selectOption("Paused");
-  await form.getByLabel("What it's for").fill("A synth that fits in a coat pocket");
+  await form.getByLabel("Description").fill("A synth that fits in a coat pocket");
   // An agent reports, and another field is changed in another window.
   reports(d, id, "Measured it");
   changes(d, { nextAction: "Order the knobs" });
@@ -223,7 +225,7 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   const form = page.getByRole("dialog", { name: "Edit project" });
   const next = form.getByLabel("Next action");
   await next.fill("Order the caps");
-  await form.getByLabel("When to continue").fill("When they are here");
+  await form.getByLabel("Resume when").fill("When they are here");
   changes(d, { nextAction: "Sand the case" });
   await button(form, "Save changes").click();
   const asks = form.getByRole("alert");
@@ -231,13 +233,13 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   await expect(asks).toContainText("Now: Sand the case");
   await expect(asks).toContainText("Yours: Order the caps");
   await expect(asks).toBeInViewport({ ratio: 1 });
-  await expect(button(form, "Save mine")).toBeInViewport({ ratio: 1 });
+  await expect(button(form, "Keep my version")).toBeInViewport({ ratio: 1 });
   // Nothing was written, and nothing typed is lost.
   expect(d.p.nextAction).toBe("Sand the case");
   await expect(next).toHaveValue("Order the caps");
-  await button(asks, "Take what's there now").click();
+  await button(asks, "Use latest version").click();
   await expect(next).toHaveValue("Sand the case");
-  await expect(form.getByLabel("When to continue")).toHaveValue("When they are here");
+  await expect(form.getByLabel("Resume when")).toHaveValue("When they are here");
   await expect(asks).toHaveCount(0);
   await expect(button(form, "Save changes")).toBeFocused();
   // Theirs can replace it as well, and then it is asked no more.
@@ -245,7 +247,7 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   changes(d, { nextAction: "Sand it twice" });
   await button(form, "Save changes").click();
   await expect(asks).toContainText("Now: Sand it twice");
-  await button(form, "Save mine").click();
+  await button(form, "Keep my version").click();
   await expect(form).toHaveCount(0);
   expect(d.p).toMatchObject({
     ...{ nextAction: "Order the caps", resumeConditions: "When they are here" },
@@ -264,10 +266,10 @@ test("closing a form with something typed asks once, and an untouched one just c
   await page.keyboard.press("Escape");
   await expect(form).toHaveCount(0);
   await button(view(page), "Edit project").click();
-  const what = form.getByLabel("What it's for");
+  const what = form.getByLabel("Description");
   await what.fill("Two hours of thought.");
   await page.keyboard.press("Escape");
-  await expect(sure).toContainText("Close this without saving what you changed?");
+  await expect(sure).toContainText("Discard unsaved changes?");
   // Escape says no, however often it is pressed.
   for (let i = 0; i < 2; i++) {
     await page.keyboard.press("Escape");
@@ -276,7 +278,7 @@ test("closing a form with something typed asks once, and an untouched one just c
     await page.keyboard.press("Escape");
     await expect(sure).toBeVisible();
   }
-  await button(sure, "Close without saving").click();
+  await button(sure, "Discard changes").click();
   await expect(form).toHaveCount(0);
   expect(d.p.brief).not.toContain("Two hours");
 
@@ -284,10 +286,10 @@ test("closing a form with something typed asks once, and an untouched one just c
   await goTo(page, "Projects");
   await button(projects(page), "New project").click();
   const made = page.getByRole("dialog", { name: "New project" });
-  await made.getByLabel("What it's for").fill("A kite with a camera");
+  await made.getByLabel("Description").fill("A kite with a camera");
   await button(made, "Cancel").click();
   await button(sure, "Keep editing").click();
-  await expect(made.getByLabel("What it's for")).toHaveValue("A kite with a camera");
+  await expect(made.getByLabel("Description")).toHaveValue("A kite with a camera");
 });
 
 test("Escape asks again although the browser tells of the last answer late (B134)", async ({
@@ -310,7 +312,7 @@ test("Escape asks again although the browser tells of the last answer late (B134
   const form = page.getByRole("dialog", { name: "Edit project" });
   const sure = page.getByRole("alertdialog");
   await button(view(page), "Edit project").click();
-  const what = form.getByLabel("What it's for");
+  const what = form.getByLabel("Description");
   await what.fill("Two hours of thought.");
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press("Escape");
@@ -346,7 +348,9 @@ test("details an AI model suggests stand beside the form until the owner uses th
   ]);
   await button(view(page), "Edit project").click();
   const line = form.locator(".suggest [role=status]");
-  await expect(press).toHaveAccessibleDescription("Hub shows you what it sends to Claude first.");
+  await expect(press).toHaveAccessibleDescription(
+    "You'll see what goes to Claude before Hub sends it.",
+  );
   await press.click();
   await expect.poll(() => ai.asked.length).toBe(1);
   ai.answer();
@@ -358,12 +362,12 @@ test("details an AI model suggests stand beside the form until the owner uses th
     ...{ brief: "A synth.", nextAction: "" },
   });
   // The form goes on meanwhile, and what comes back changes nothing in it.
-  await form.getByLabel("When to continue").fill("When the parts are here");
+  await form.getByLabel("Resume when").fill("When the parts are here");
   ai.answer();
   const box = form.getByRole("region", { name: "Suggested by Claude" });
   await expect(box).toContainText("A synth that fits in a coat pocket");
   const field = (name: string) => form.getByRole("textbox", { name, exact: true });
-  const [brief, next] = [field("What it's for"), field("Next action")];
+  const [brief, next] = [field("Description"), field("Next action")];
   await expect(brief).toHaveValue("A synth.");
   await expect(next).toHaveValue("");
   await form.locator(".suggest-details").scrollIntoViewIfNeeded();
@@ -375,15 +379,15 @@ test("details an AI model suggests stand beside the form until the owner uses th
 
   await button(box, "Use this: Next action").click();
   await expect(next).toHaveValue("Order the board");
-  await button(box, "Replace mine: What it's for").click();
+  await button(box, "Replace mine: Description").click();
   await expect(brief).toHaveValue(details.brief);
   // Undo gives back what was there. What they changed since stays.
-  await button(box, "Undo: What it's for").click();
+  await button(box, "Undo: Description").click();
   await expect(brief).toHaveValue("A synth.");
   await next.fill("Order two boards");
   await button(box, "Undo: Next action").click();
   await expect(next).toHaveValue("Order two boards");
-  await expect(line).toHaveText("You changed “Next action” since then, so it stays as it is.");
+  await expect(line).toHaveText("You changed “Next action” since then, so Hub didn't undo it.");
   await button(box, "Use the rest").click();
   await expect(brief).toHaveValue(details.brief);
   await expect(button(box, "Undo: Tags")).toBeVisible();
@@ -397,7 +401,7 @@ test("details an AI model suggests stand beside the form until the owner uses th
   await press.click();
   await expect.poll(() => ai.asked.length).toBe(3);
   ai.answer();
-  await expect(line).toHaveText(/^Claude couldn't tell anything from that\./);
+  await expect(line).toHaveText(/^Claude needs more to go on\./);
   // Nothing was saved until now.
   expect(d.p.brief).toBe("A synth.");
   await button(form, "Save changes").click();
@@ -437,14 +441,15 @@ test("Details are one press away from the page of a project, from an issue and f
   await button(projects(page), "Synth").click();
   const loose = view(page).getByRole("region", { name: /^Issues/ });
   await expect(loose).toContainText("Tune the filter");
-  await expect(loose).toContainText("An epic groups the issues that work towards one goal.");
+  await expect(loose).toContainText("An epic groups issues that share one goal.");
   await button(view(page), "Details of Synth").click();
   await expect(about).toBeVisible();
   // Beside its name on an issue.
   await goTo(page, "Issues");
   await issuesView(page, "Epics");
   await button(view(page).getByRole("region", { name: /^Issues/ }), /Tune the filter$/).click();
-  await button(page.locator(".issue-panel"), "Details of Synth").click();
+  await details(issue(page));
+  await button(issue(page), "Details of Synth").click();
   await expect(about).toBeVisible();
   // And by name.
   await goTo(page, "Issues");

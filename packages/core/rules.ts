@@ -239,7 +239,7 @@ export function applyRules(
     const { about } = view.suggestions.get(given.suggestion)?.entry ?? {};
     const record = about && view.texts.get(aboutKey(about));
     const made = record?.versions.find(({ n, from }) => n === given.n && from === given.suggestion);
-    /** A document that is new with it goes, which it can't as the owner's message for somebody. */
+    /** A document that is new with it goes, which it can't as the owner's message for someone. */
     const marked =
       about?.kind === "document" && record?.versions.length === 1 && roleOf(view, about.document);
     // What it made goes only while that is what counts, and nobody has gone on from it.

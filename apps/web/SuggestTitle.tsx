@@ -52,12 +52,14 @@ export function SuggestTitle({
         latest.current.take(result.title);
         say({ now: result.title, was });
       } else
-        say({ text: `You typed a title meanwhile, so it stays. ${from}'s was “${result.title}”.` });
+        say({
+          text: `You typed your own title, so Hub kept it. ${from} suggested “${result.title}”.`,
+        });
       return;
     }
     const reason = result.kind === "error" ? result.reason : "invalid";
     say({
-      text: failed(from, reason, "no title that Hub can use. Try again, or write one yourself"),
+      text: failed(from, reason, "a usable title. Try again, or write one yourself"),
     });
     look(reason);
   }
@@ -83,7 +85,7 @@ export function SuggestTitle({
               ? said.text
               : words
                 ? `Sends this text${about ? ` and the ${about.of}'s title` : ""} to ${from}.`
-                : `Write something first, and ${from} can suggest a title for it.`}
+                : `Write something first, then ${from} can suggest a title.`}
       </span>
       {taken && (
         <button type="button" className="text-link" onClick={() => take(taken.was)}>

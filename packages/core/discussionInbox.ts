@@ -21,7 +21,7 @@ import { isNews, overWith, putTo, type Spot } from "./issueTalk";
  * The owner, or an agent by its name and the grant it reads with. `project` is
  * where it reads from when the discussion is shared with that project (PH-14).
  * With a `session` only what that one wrote is its own, and another one of its name
- * is somebody else (B180).
+ * is someone else (B180).
  */
 export type Reader =
   | { kind: "Owner" }
@@ -285,10 +285,11 @@ function noticesIn(
       if (!isMe(last.by) && !knew(last.id))
         add("outcome", last.id, { resolution: last, by: last.by, at: last.at, state });
     } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision) {
-      // Whoever has read what was written after it has read this. An answer to it says enough.
-      const later = d.messages.filter((m) => m.revision > ended.revision);
+      // An answer to it that they pressed away says enough. On an issue an answer doesn't wait for
+      // that, and whatever else came says nothing of whether they read this.
+      const answers = spot ? [] : d.messages.filter((m) => m.answer && m.revision > ended.revision);
       const state = toRead(
-        [ended, ...later].some((one) => given.has(one.id)) ||
+        [ended, ...answers].some((one) => given.has(one.id)) ||
           out.some((n) => n.state === "waiting"),
       );
       add("reopened", last.id, { resolution: last, by: ended.by, at: ended.at, state });
@@ -313,7 +314,14 @@ const dealtBy = (k: Dealt) => readerKey({ kind: "Agent", name: k.agent, project:
 /** What waits on the reader, then news, then what waits on others. Oldest first in each. */
 const rank = (n: Notice) => (!n.mine ? 2 : n.state === "waiting" ? 0 : 1);
 export const inOrder = (a: Notice, b: Notice) =>
-  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.event.localeCompare(b.event);
+  rank(a) - rank(b) ||
+  a.at.localeCompare(b.at) ||
+  a.kind.localeCompare(b.kind) ||
+  a.discussion.id.localeCompare(b.discussion.id) ||
+  turn(a) - turn(b) ||
+  a.event.localeCompare(b.event);
+/** Its place in the discussion, since two can be written at the same moment. */
+const turn = (n: Notice) => n.message?.revision ?? n.resolution?.revision ?? 0;
 
 /**
  * What is for a reader in all of a project's discussions: first what waits on
@@ -422,7 +430,7 @@ export function deliveries(
     if (to?.kind === "Agent") called(to.name);
   };
   if (m.id === d.id) put(putTo(d, spot));
-  // A question that names somebody else is theirs, and not whose issue it is.
+  // A question that names someone else is theirs, and not whose issue it is.
   if (spot && (m.id !== d.id || d.kind === "update"))
     for (const one of spot.hears) if (isNews(m, spot, one)) put(one.who);
   for (const name of mentions(m.body, known))

@@ -476,7 +476,7 @@ test("taken back at once, everything is as it was before the answer (B166)", () 
     // Nothing is deleted, and it can't be taken back twice.
     expect(b.state.p.history.slice(0, answer.event)).toHaveLength(answer.event);
     expect(undoable(b.state.p, answer.event), what).toEqual({
-      why: "You've taken that back already.",
+      why: "You've already undone that.",
     });
     for (const id of answer.items.keys())
       expect(lastAnswerOn(b.state.p, id)?.answer.event, what).not.toBe(answer.event);
@@ -484,7 +484,7 @@ test("taken back at once, everything is as it was before the answer (B166)", () 
     const { p } = b.state;
     const last = p.history.at(-1) as Project["history"][number];
     expect(undoSays(p, last), what).toMatch(/^The owner took back that they .+, so .+\.$/);
-    expect(workSaid(last, workspace(p).items, p), what).toMatch(/^You took back that you /);
+    expect(workSaid(last, workspace(p).items, p), what).toMatch(/^You undid this: you /);
     // The same answer can be given again, and counts once.
     const { action } = b.state.sent.at(-2) ?? {};
     if (!action || answer.made.size) continue;
@@ -564,10 +564,10 @@ test("what others did since either has no part in it, or ends it (B166)", () => 
   expect([...ends.keys()]).toEqual(
     expect.arrayContaining([
       "Builder has already started on PS-1.",
-      "Builder has already started on PS-1, which was waiting for PS-1.",
+      "Builder has already started on PS-1, which was blocked by PS-1.",
       "Builder has written about PS-1 since.",
       "You've changed PS-1 since.",
-      "You've changed PS-1 since, which had the same answer.",
+      "You've changed PS-1 since, which was part of the same answer.",
     ]),
   );
   expect({ undone: undone > 30, refused: refused > 30 }).toEqual({ undone: true, refused: true });

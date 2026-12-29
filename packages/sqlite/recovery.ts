@@ -1,19 +1,28 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
+import { computerColumns } from "./computer";
 import { rulesColumns } from "./rules";
+import { compareIn, stateColumns } from "./state";
+import { syncColumns } from "./synced";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
@@ -61,17 +70,136 @@ const manifest = z.strictObject({
     z.literal(40),
     z.literal(41),
     z.literal(42),
+    z.literal(43),
+    z.literal(44),
+    z.literal(45),
+    z.literal(46),
+    z.literal(47),
+    z.literal(48),
+    z.literal(49),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
 });
-function hash(bytes: Buffer) {
-  return createHash("sha256").update(bytes).digest("hex");
+/** How much of a file is in memory at a time. */
+const partBytes = 4 * 1024 * 1024;
+/** A file in parts, so that its size doesn't matter (B185). It has to be a file, and no link to one. */
+function* partsOf(file: string) {
+  if (!lstatSync(file).isFile()) throw Error("Invalid backup file");
+  const from = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const stat = fstatSync(from);
+    if (!stat.isFile()) throw Error("Invalid backup file");
+    // One byte more, so that a small picture is read in one go and its end is seen.
+    const bytes = Buffer.allocUnsafe(Math.min(partBytes, stat.size + 1));
+    for (let n = readSync(from, bytes); n > 0; n = readSync(from, bytes))
+      yield bytes.subarray(0, n);
+  } finally {
+    closeSync(from);
+  }
 }
-function read(file: string, limit = 512 * 1024 * 1024) {
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size > limit) throw Error("Invalid backup file");
-  return readFileSync(file);
+/**
+ * SQLite starts a copy anew when somebody writes to the catalog meanwhile. A large one that is
+ * written to often would never be done, so after some starts Hub copies more at a time, and in the
+ * end all of it at once, which nobody can interrupt. Whoever writes waits for a step. All of a
+ * gigabyte takes some seconds, and only then can a write be refused as busy.
+ */
+const all = 0x7fffffff;
+const steps = [2_000, 10_000, 50_000, all];
+const startsMost = 5;
+/** SQLITE_READONLY_ROLLBACK: a program was killed as it wrote, and that has to be undone first. */
+const halfWritten = (e: unknown) => (e as { errcode?: unknown } | null)?.errcode === 776;
+/** SQLite undoes it with the first read by whoever may write, as when Hub opens the catalog. */
+function undoHalf(path: string) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA busy_timeout=3000");
+    db.prepare("PRAGMA user_version").get();
+  } finally {
+    db.close();
+  }
+}
+async function copyCatalog(path: string, copy: string) {
+  try {
+    await copyWhole(path, copy);
+  } catch (e) {
+    if (!halfWritten(e)) throw e;
+    rmSync(copy, { force: true });
+    undoHalf(path);
+    await copyWhole(path, copy);
+  }
+}
+async function copyWhole(path: string, copy: string) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
+    // without this `backup` fails at once, with SQLite's "not an error".
+    db.exec("PRAGMA busy_timeout=3000");
+    for (const rate of steps) {
+      let left = Number.POSITIVE_INFINITY;
+      let starts = 0;
+      const progress = ({ remainingPages }: { remainingPages: number }) => {
+        if (remainingPages >= left) starts++;
+        left = remainingPages;
+        if (starts > startsMost && rate !== all) throw new StartsAnew();
+      };
+      try {
+        await backup(db, copy, { rate, progress });
+        return;
+      } catch (e) {
+        if (!(e instanceof StartsAnew)) throw e;
+        rmSync(copy, { force: true });
+      }
+    }
+  } finally {
+    db.close();
+  }
+}
+class StartsAnew extends Error {}
+const partial = ".partial-";
+/** The folders of backups that this process is making. */
+const making = new Set<string>();
+const runs = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // It is there, but someone else's.
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+/** Takes away what a backup left that was never done, because Hub closed or the computer stopped. */
+function clearPartial(root: string) {
+  const day = 24 * 60 * 60 * 1000;
+  for (const name of readdirSync(root)) {
+    if (!name.startsWith(partial) || making.has(join(root, name))) continue;
+    const pid = Number(/^\.partial-(\d+)-/.exec(name)?.[1] ?? 0);
+    try {
+      // Another program may be making one now. An old name doesn't say whose it is.
+      const other = pid !== 0 && pid !== process.pid && runs(pid);
+      // A computer can sleep for days in the middle of one, and an ID is given out again some day.
+      const long = other ? 7 * day : pid === 0 ? day : 0;
+      // One from this very millisecond can seem to be from later, so without a wait nothing asks.
+      if (long && Date.now() - lstatSync(join(root, name)).mtimeMs < long) continue;
+      rmSync(join(root, name), { recursive: true, force: true });
+    } catch {
+      // It takes space, but it isn't in the way of a new one.
+    }
+  }
+}
+/** Copies a file, and says what the digest of what it copied is. */
+function copyHashed(source: string, target: string) {
+  const hash = createHash("sha256");
+  const to = openSync(target, "wx");
+  try {
+    for (const bytes of partsOf(source)) {
+      hash.update(bytes);
+      writeFileSync(to, bytes);
+    }
+  } finally {
+    closeSync(to);
+  }
+  return hash.digest("hex");
 }
 function directory(path: string) {
   if (!lstatSync(path).isDirectory()) throw Error("Expected a local directory");
@@ -123,12 +251,22 @@ function inspect(file: string, keys: string[]) {
         version !== 39 &&
         version !== 40 &&
         version !== 41 &&
-        version !== 42) ||
+        version !== 42 &&
+        version !== 43 &&
+        version !== 44 &&
+        version !== 45 &&
+        version !== 46 &&
+        version !== 47 &&
+        version !== 48 &&
+        version !== 49) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version >= 49) for (const columns of syncColumns) db.prepare(columns).get();
+    if (version >= 45) db.prepare(computerColumns).get();
+    if (version >= 44) for (const columns of stateColumns) db.prepare(columns).get();
     if (version >= 40) db.prepare(rulesColumns).get();
     if (version >= 38) db.prepare("SELECT projectId,at FROM removed_project").get();
     if (version >= 32) {
@@ -159,9 +297,13 @@ function inspect(file: string, keys: string[]) {
     if (version >= 4) db.prepare("SELECT projectId,device,fileId FROM project_location").get();
     if (version >= 3) {
       const available = new Set(keys);
+      // The pictures of a project that syncs come after it, and one can be missing everywhere.
+      const its = (id: string) =>
+        version >= 49 ? ` WHERE ${id} NOT IN (SELECT projectId FROM synced_project)` : "";
       const refs = db
         .prepare(
-          "SELECT cover FROM project UNION SELECT json_extract(record,'$.after.cover') FROM history",
+          `SELECT cover FROM project${its("id")} UNION
+           SELECT json_extract(record,'$.after.cover') FROM history${its("projectId")}`,
         )
         .all();
       for (const { cover } of refs)
@@ -171,9 +313,9 @@ function inspect(file: string, keys: string[]) {
       // which nothing writes yet (B60).
       if (version >= 23)
         for (const { image } of db
-          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history
+          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history${its("projectId")}
             UNION SELECT json_extract(a.value,'$.key') FROM history h,
-              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a`)
+              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a${its("h.projectId")}`)
           .all())
           if (image !== null && !available.has(digest.parse(image)))
             throw Error("Missing image artifact");
@@ -183,40 +325,69 @@ function inspect(file: string, keys: string[]) {
     db.close();
   }
 }
+/**
+ * Gives a folder that is done its name. On Windows another program, such as a virus scanner, can have
+ * a new file in it open for a moment, and until it's closed the folder can't be renamed. So this tries
+ * again for up to `most` milliseconds (PH-167). Anywhere else, and with any other error, waiting
+ * wouldn't help.
+ */
+function settle(dir: string, destination: string, most = 3000) {
+  const until = Date.now() + most;
+  for (;;) {
+    try {
+      return renameSync(dir, destination);
+    } catch (e) {
+      const isHeld = ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
+      if (process.platform !== "win32" || !isHeld || Date.now() >= until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+/** Takes such a folder away again, if it's still there. Windows can need a moment for that too. */
+function clear(dir: string) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // It only takes space, and why the rest failed is what the owner has to hear.
+  }
+}
 export function stage(destination: string, fill: (dir: string) => void) {
   if (existsSync(destination)) throw Error("Choose a new restore directory");
   const dir = mkdtempSync(join(dirname(destination), ".restore-"));
   try {
     fill(dir);
-    renameSync(dir, destination);
+    settle(dir, destination);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    clear(dir);
   }
 }
 function copyBlob(source: string, target: string, key: string) {
   digest.parse(key);
   directory(source);
-  const bytes = read(join(source, key));
-  if (hash(bytes) !== key) throw Error("Artifact checksum mismatch");
-  writeFileSync(join(target, key), bytes, { flag: "wx" });
+  if (copyHashed(join(source, key), join(target, key)) !== key)
+    throw Error("Artifact checksum mismatch");
 }
-export async function saveBackup(path: string, kind: "manual" | "migration" | "daily" = "manual") {
+/**
+ * `differs` hears of each project whose saved state isn't what its history gives (B160), or whose
+ * folders and launches don't fit it (B104). The backup says so too and is made all the same, since
+ * the history is what counts, and a project that lost something needs its backups most.
+ */
+export async function saveBackup(
+  path: string,
+  kind: "manual" | "migration" | "daily" = "manual",
+  differs: (projectId: string) => unknown = () => {},
+) {
   if (!lstatSync(path).isFile()) throw Error("Missing local catalog");
   const root = `${path}.backups`;
   mkdirSync(root, { recursive: true });
   directory(root);
-  const dir = mkdtempSync(join(root, ".partial-"));
+  clearPartial(root);
+  const dir = mkdtempSync(join(root, `${partial}${process.pid}-`));
+  making.add(dir);
   try {
     const dbPath = join(dir, "catalog.sqlite");
-    const db = new DatabaseSync(path, { readOnly: true });
-    try {
-      // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
-      // without this `backup` fails at once, with SQLite's "not an error".
-      db.exec("PRAGMA busy_timeout=3000");
-      await backup(db, dbPath);
-    } finally {
-      db.close();
-    }
+    await copyCatalog(path, dbPath);
+    for (const { projectId } of await compareIn(dbPath)) await differs(projectId);
 
     const source = join(dirname(path), "artifacts");
     const dest = join(dir, "artifacts");
@@ -224,30 +395,37 @@ export async function saveBackup(path: string, kind: "manual" | "migration" | "d
     if (existsSync(source)) directory(source);
     const artifacts = existsSync(source) ? readdirSync(source).sort() : [];
     for (const key of artifacts) copyBlob(source, dest, key);
+    const hash = createHash("sha256");
+    for (const bytes of partsOf(dbPath)) {
+      hash.update(bytes);
+      // Hub's window goes on meanwhile.
+      await setImmediate();
+    }
     const record = manifest.parse({
       format: 1,
       schema: inspect(dbPath, artifacts),
-      database: hash(read(dbPath)),
+      database: hash.digest("hex"),
       artifacts,
     });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
     const final = join(root, `${new Date().toISOString().slice(0, 10)}-${kind}-${randomUUID()}`);
-    renameSync(dir, final);
+    settle(dir, final);
     return final;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    clear(dir);
+    making.delete(dir);
   }
 }
 export function restoreBackup(source: string, destination: string) {
   directory(source);
-  const record = manifest.parse(
-    JSON.parse(read(join(source, "manifest.json"), 1024 * 1024).toString()),
-  );
+  const list = join(source, "manifest.json");
+  const stat = lstatSync(list);
+  if (!stat.isFile() || stat.size > 1024 * 1024) throw Error("Invalid backup file");
+  const record = manifest.parse(JSON.parse(readFileSync(list, "utf8")));
   stage(destination, (dir) => {
-    const bytes = read(join(source, "catalog.sqlite"));
-    if (hash(bytes) !== record.database) throw Error("Database checksum mismatch");
     const file = join(dir, "catalog.sqlite");
-    writeFileSync(file, bytes);
+    if (copyHashed(join(source, "catalog.sqlite"), file) !== record.database)
+      throw Error("Database checksum mismatch");
     if (inspect(file, record.artifacts) !== record.schema) throw Error("Schema mismatch");
     const sourceArtifacts = join(source, "artifacts");
     directory(sourceArtifacts);
@@ -260,7 +438,7 @@ export function restoreBackup(source: string, destination: string) {
   });
 }
 
-export async function dailyBackup(path: string) {
+export async function dailyBackup(path: string, differs?: Parameters<typeof saveBackup>[2]) {
   const root = `${path}.backups`;
   const prefix = `${new Date().toISOString().slice(0, 10)}-daily-`;
   if (existsSync(root)) {
@@ -272,5 +450,5 @@ export async function dailyBackup(path: string) {
     )
       return;
   }
-  await saveBackup(path, "daily");
+  await saveBackup(path, "daily", differs);
 }

@@ -21,7 +21,7 @@ import { at, type Reply, setClock } from "./timed";
 
 /*
  * What a session hears goes by what it was told, and never by when its work began. The owner's words
- * are never lost behind somebody else's (B150, W28, ADR 0079).
+ * are never lost behind someone else's (B150, W28, ADR 0079).
  */
 setClock();
 const resolve = (text: string, seen: number, more: object = {}) => ({
@@ -193,13 +193,13 @@ test("no agent takes a topic off an issue that the owner put it on (B150)", asyn
   const old = mine(topic("Seals"));
   for (const to of ["DE-1", "DE-2", null])
     expect(say("Lead/l", move(to), old).ok, String(to)).toBe(true);
-  // The owner moves all of them, and what isn't on an issue any more is for agents too.
+  // The owner moves all of them, and what is no longer on an issue is for agents too.
   expect(command(move(null), started).ok).toBe(true);
   expect(say("Lead/l", move("DE-1"), started).ok).toBe(true);
   expect(read(b, started).places.map((one) => one.by.kind)).toEqual(["Owner", "Owner", "Agent"]);
 });
 
-test("whoever was told of a topic hears that it isn't about the issue any more (B150)", async () => {
+test("whoever was told of a topic hears that it is no longer about the issue (B150)", async () => {
   const b = await talk();
   const { p, say, mine, progress } = b;
   const id = b.issue("Rear cover");
@@ -220,13 +220,13 @@ test("whoever was told of a topic hears that it isn't about the issue any more (
   expect(said).toEqual([
     {
       ...{ discussion: told, kind: "moved", subject: "Paint it red.", on: null },
-      ...{ says: "This topic isn't about DE-1 any more.", by: { kind: "Owner", name: "Owner" } },
+      ...{ says: "This topic is no longer about DE-1.", by: { kind: "Owner", name: "Owner" } },
       at: expect.any(String),
     },
     {
       ...{ discussion: other, kind: "moved", subject: "Which screw?", on: { key: "DE-2" } },
       subjectBy: { kind: "Agent", name: "App" },
-      ...{ says: "This topic isn't about DE-1 any more.", by: { kind: "Agent", name: "Lead" } },
+      ...{ says: "This topic is no longer about DE-1.", by: { kind: "Agent", name: "Lead" } },
       at: expect.any(String),
     },
   ]);
@@ -392,7 +392,7 @@ test("of a long topic that is moved there, every word of the owner's comes (B150
   expect(got.filter((text) => text.startsWith("Mine")).length).toBeLessThan(12);
 });
 
-test("a title says whose words it is where somebody else wrote the row (B150)", async () => {
+test("a title says whose words it is where someone else wrote the row (B150)", async () => {
   const b = await talk();
   const { p, say, mine, progress, feed } = b;
   const id = b.issue("Rear cover");

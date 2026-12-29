@@ -1,9 +1,9 @@
 import {
   type CatalogNews,
+  type Differing,
   type Had,
   had as hadSchema,
   type Project,
-  project as projectSchema,
 } from "../contracts";
 import { standing } from "../contracts/takenBack";
 
@@ -18,39 +18,65 @@ export interface Since {
     bad: ReadonlyMap<string, number>,
     room?: number,
   ): {
-    projects: { id: string; title: string; revision: number; read: () => unknown }[];
+    projects: { id: string; title: string; revision: number; read: () => Project }[];
     unread: { id: string; title: string }[];
     order: string[];
     more?: boolean;
   };
+  /** Those whose saved state isn't what their history gives (B160), or that lost details (B104). */
+  differs(): Differing[];
 }
-/** The revisions that couldn't be read, so that a big project isn't worked through again for each write. */
-const known = new WeakMap<Since, Map<string, number>>();
+/**
+ * The revisions that couldn't be read, so that a big project isn't worked through again for each
+ * write. The disk can have failed only for a while, so one is tried again after 10 seconds, or later
+ * if it takes long, so that Hub is busy with it for a twentieth of the time at most.
+ */
+const known = new WeakMap<Since, Map<string, { revision: number; until: number }>>();
+const restMs = (took: number) => Math.max(10_000, took * 20);
 /**
  * What changed since the window read it. One project that can't be read, such as one that a newer
  * Hub wrote in, is named, and the others come all the same.
  */
 export function listSince(catalog: Since, input: unknown, room?: number): CatalogNews {
-  const bad = known.get(catalog) ?? new Map<string, number>();
-  known.set(catalog, bad);
+  const failed = known.get(catalog) ?? new Map<string, { revision: number; until: number }>();
+  known.set(catalog, failed);
+  const bad = new Map<string, number>();
+  for (const [id, { revision, until }] of failed)
+    if (until > performance.now()) bad.set(id, revision);
   const { projects, unread, order, more } = catalog.since(hadSchema.parse(input), bad, room);
   const all = [...unread];
   const rows = projects.flatMap(({ id, title, revision, read }) => {
+    const began = performance.now();
     try {
-      return [projectSchema.parse(read())];
+      return [read()];
     } catch {
-      bad.set(id, revision);
+      const now = performance.now();
+      failed.set(id, { revision, until: now + restMs(now - began) });
       all.push({ id, title });
       return [];
     }
   });
+  // One can be found as it is read. Those that can't be read at all have their own word above.
+  const differs = catalog.differs().filter(({ id }) => !all.some((one) => one.id === id));
   return {
     ...{ version: 2, projects: rows, order },
     ...(more ? { more } : {}),
     ...(all.length ? { unread: all } : {}),
+    ...(differs.length ? { differs } : {}),
   };
 }
 
+/**
+ * The answer to what a window wrote, with only the entries after the revision it wrote at, since it
+ * has the others (B160). `joined` puts the two together. A long project doesn't cross as a whole for
+ * each click.
+ */
+export function newOnly<T extends object>(reply: T, written: unknown): T {
+  const { project: p } = reply as { project?: Project };
+  const { expectedRevision: at } = (written ?? {}) as { expectedRevision?: unknown };
+  if (!p || typeof at !== "number" || at < 1 || p.revision <= at) return reply;
+  return { ...reply, project: { ...p, history: p.history.slice(at) } };
+}
 export const revisionsOf = (projects: readonly Project[]): Had =>
   Object.fromEntries(projects.map((p) => [p.id, p.revision]));
 

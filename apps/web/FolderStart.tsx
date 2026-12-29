@@ -77,7 +77,7 @@ export function FolderStart({
     return (
       <div className="folder-start" ref={box}>
         <button type="button" className="soft" disabled={busy} onClick={find}>
-          <Folder size={16} aria-hidden="true" /> Start from a folder on this computer
+          <Folder size={16} aria-hidden="true" /> Start from folder…
         </button>
         {wrong}
       </div>
@@ -91,7 +91,7 @@ export function FolderStart({
     return (
       <section className="folder-start" aria-label="The project's folder" ref={box}>
         {path}
-        <small>Hub links this folder to the project, and changes nothing in it.</small>
+        <small>Hub links this folder to the project but doesn't change anything in it.</small>
         <div className="actions">
           <button type="button" className="text-link" disabled={busy} onClick={drop}>
             Don't use it
@@ -120,14 +120,14 @@ export function FolderStart({
               onClick={() => (state === "held" ? open(id) : putBack(id, title))}
             >
               <span>
-                <Said text={state === "held" ? `Open ${name}` : `Put ${name} back`} />
+                <Said text={state === "held" ? `Open ${name}` : `Restore ${name}`} />
               </span>
             </button>
           );
         })}
         {state === "removed" && (
           <button type="button" className="soft" disabled={busy} onClick={startFresh}>
-            Start a new project with it
+            Create new project
           </button>
         )}
         {another}

@@ -94,7 +94,7 @@ test("the topics of all projects are listed, the last written first, and one is 
   await choose(page, "Radio");
   await expect(topics(page)).toHaveText([/Which bus\?/]);
   await expect(view(page).locator(".left-out")).toContainText(
-    "1 more in another project, which is waiting for you",
+    "1 more in another project, which is waiting for you.",
   );
   await view(page).getByRole("button", { name: "Show all projects" }).click();
   await expect(topics(page)).toHaveCount(2);
@@ -231,7 +231,7 @@ test("a topic with nothing new opens at its end, and a link to a message opens t
   await expect(said(page, 4)).toBeInViewport();
   await expect(said(page, 1)).not.toBeInViewport();
   await flow(page).evaluate((el) => el.scrollTo(0, 0));
-  await pickFor(page, 1, "Copy a link to this message");
+  await pickFor(page, 1, "Copy link");
   await expect(note(page)).toContainText("Link copied.");
   const first = await said(page, 1).getAttribute("data-entry");
   const second = await said(page, 2).getAttribute("data-entry");
@@ -376,7 +376,7 @@ test("on a phone a topic opens in the place of the list (W21)", async ({ page })
   await expect(reply(page).getByRole("button", { name: "Reply" })).toBeInViewport({ ratio: 1 });
   hub.agent("Systems", "discuss", says(discussion, "CAN"));
   await expect(below(page)).toHaveText("1 new below", soon);
-  for (const name of ["Close with an answer…", "Share with another project…"]) {
+  for (const name of ["Close with answer…", "Share topic…"]) {
     await pick(page, name);
     expect(await tooWide(page)).toBeLessThanOrEqual(0);
     await topic(page).getByRole("button", { name: "Cancel" }).click();
@@ -386,7 +386,7 @@ test("on a phone a topic opens in the place of the list (W21)", async ({ page })
   await view(page).getByRole("button", { name: "New topic" }).click();
   await expect(topics(page)).toHaveCount(0);
   expect(await tooWide(page)).toBeLessThanOrEqual(0);
-  await view(page).getByRole("button", { name: "Back to the list" }).click();
+  await view(page).getByRole("button", { name: "Back to list" }).click();
   await expect(topics(page)).toHaveCount(2);
   hub.close();
 });
@@ -410,8 +410,8 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
     useInnerText: true,
   });
 
-  await pick(page, "Mute this topic");
-  await expect(note(page)).toContainText("Muted. Hub still tells you when someone asks you");
+  await pick(page, "Mute");
+  await expect(note(page)).toContainText("Muted. You'll still be told when someone asks you");
   await topicRow(page, /Hi/).click();
   await unread(page, false);
   hub.agent("Systems", "discuss", says(discussion, "One more"));
@@ -419,7 +419,7 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
   await expect(topicRow(page, /Bus moved/)).not.toContainText("new between");
   await unread(page, false);
   await topicRow(page, /Bus moved/).click();
-  await pick(page, "Stop muting this topic");
+  await pick(page, "Unmute");
   await expect(note(page)).toContainText("No longer muted.");
   hub.close();
 });
@@ -437,9 +437,9 @@ test("what an agent answered the owner waits until they have seen it (PH-15)", a
   hub.agent("App", "discuss", says(id, "It is", { answer: true }));
   await expect(topicRow(page, /Which bus/)).toContainText("Answered you", soon);
   await topicRow(page, /Which bus/).click();
-  await reply(page).getByRole("button", { name: "Mark as seen" }).click();
+  await reply(page).getByRole("button", { name: "Mark as read" }).click();
   await expect(topicRow(page, /Which bus/)).not.toContainText("Answered you");
-  await expect(reply(page).getByRole("button", { name: "Mark as seen" })).toHaveCount(0);
+  await expect(reply(page).getByRole("button", { name: "Mark as read" })).toHaveCount(0);
   hub.close();
 });
 
@@ -449,7 +449,7 @@ test("a project leads to its topics, and an empty Hub says what comes here (W21)
   const hub = await openHub(page);
   await goTo(page, "Messages");
   await expect(view(page)).toContainText("No messages yet");
-  await expect(view(page)).toContainText("You can start a topic yourself, too.");
+  await expect(view(page)).toContainText("You can also start a topic yourself.");
   await expect(count(page)).toHaveText("0 topics");
   hub.add("Air data", "AD");
   hub.agent("App", "discuss", start("Which bus?", "Hm?"));
@@ -460,16 +460,14 @@ test("a project leads to its topics, and an empty Hub says what comes here (W21)
   await expect(view(page).getByRole("navigation", { name: "Breadcrumb" })).toContainText(
     "Air data",
   );
-  await expect(view(page)).toContainText("Nobody has written anything in this project yet.");
+  await expect(view(page)).toContainText("There are no messages in this project yet.");
   await expect(view(page).locator(".left-out")).toContainText("1 more in another project");
   // The menu has the topics of every project that is chosen, and none is there either.
   await goTo(page, "Inbox");
   await choose(page, "Air data");
   await goTo(page, "Messages");
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
-  await expect(view(page)).toContainText(
-    "Nobody has written anything in the projects you've chosen.",
-  );
+  await expect(view(page)).toContainText("There are no messages in the projects you've chosen.");
   hub.close();
 });
 

@@ -93,8 +93,11 @@ type Index = {
 function index(projects: Project[]): Index {
   const prefixes = new Map<string, Project>();
   const ids = new Map<string, { project: Project; itemId: string }[]>();
+  // A prefix in use comes before one that another project only had, as in keyText.ts.
+  const inUse = new Set(projects.flatMap(({ key }) => (key ? [key.toUpperCase()] : [])));
   for (const p of projects) {
-    for (const prefix of prefixesOf(p)) prefixes.set(prefix.toUpperCase(), p);
+    for (const prefix of prefixesOf(p).map((one) => one.toUpperCase()))
+      if (prefix === p.key?.toUpperCase() || !inUse.has(prefix)) prefixes.set(prefix, p);
     for (const itemId of workspace(p).items.keys()) {
       const head = itemId.slice(0, 8).toLowerCase();
       if (!/^[0-9a-f]{8}$/.test(head)) continue;
@@ -202,7 +205,7 @@ export function presence(
     s.status as "working"
   ];
   if (!source?.reportsWaits && (s.status === "working" || s.status === "idle") && last !== null)
-    return { text: `${label}, quiet for ${duration(now - last)}`, needsYou: false };
+    return { text: `${label}, no activity for ${duration(now - last)}`, needsYou: false };
   if (!label) return { text: "Status unknown", needsYou: false };
   const ago = since === null ? "" : duration(now - since);
   const over = s.status === "finished" || s.status === "failed";

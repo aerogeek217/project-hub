@@ -47,7 +47,9 @@ export function RemoveProject({
       <button type="button" className="soft" onClick={() => ask(true)}>
         Remove from Hub…
       </button>
-      <small>It goes out of sight and nothing is erased. Your files stay where they are.</small>
+      <small>
+        This hides the project but doesn't delete anything. Your files stay where they are.
+      </small>
       {asks && (
         <SureDialog
           text={words.ask}
@@ -106,8 +108,8 @@ export function RemovedProjects({
         </button>
       </div>
       <p>
-        Hub keeps everything these projects had, and left their files alone. Put one back and it's
-        here again as you left it. Agents need new access to it.
+        Hub still has everything from these projects and hasn't touched their files. Restore one to
+        get it back as you left it. Agents with access to that project only will need access again.
       </p>
       {error && (
         <p role="alert">
@@ -116,7 +118,7 @@ export function RemovedProjects({
       )}
       <p role="status">
         <Said text={back} />
-        {!rows.length && " There are no removed projects any more."}
+        {!rows.length && " There are no more removed projects."}
       </p>
       <ul>
         {rows.map((row, i) => (
@@ -137,7 +139,7 @@ export function RemovedProjects({
             <button
               type="button"
               className="soft"
-              aria-label={`Put back ${row.title}`}
+              aria-label={`Restore ${row.title}`}
               disabled={busy}
               onClick={async () => {
                 pressed.current = i;
@@ -149,7 +151,7 @@ export function RemovedProjects({
                 (ok ? setBack : setError)(text);
               }}
             >
-              Put back
+              Restore
             </button>
           </li>
         ))}

@@ -74,7 +74,7 @@ for (const width of [1280, 390])
     await expect(heading(page)).toHaveText("Play a tune");
     await expect(heading(page)).toBeFocused();
     await expect(view(page).locator(".epic-line p")).toHaveText(going);
-    await expect(view(page).getByRole("combobox", { name: "When", exact: true })).toHaveValue(
+    await expect(view(page).getByRole("combobox", { name: "Roadmap", exact: true })).toHaveValue(
       "Now",
     );
     await expect(view(page).locator(".epic-part>:is(h2,summary)")).toHaveText([
@@ -91,7 +91,7 @@ for (const width of [1280, 390])
       ...["Smooth the knob", "Wire the jack", "Read the pots"],
     ]);
     await expect(titles(page, "later")).toHaveText(["Paint the case in two colors"]);
-    await expect(issueRow(page, "Read the pots")).toContainText("Waiting for SY-6");
+    await expect(issueRow(page, "Read the pots")).toContainText("Blocked by SY-6");
     await expect(issueRow(page, "Paint the case")).toContainText("Kept for later");
     // What is done is folded away, latest first.
     await expect(titles(page, "done")).toHaveCount(0);
@@ -109,12 +109,12 @@ for (const width of [1280, 390])
     await expect(row).toHaveAttribute("data-current", "true");
     await page.screenshot({ path: `test-results/epic-page-beside-${width}.png` });
     expect(await sideways(page)).toBe(0);
-    if (width < 900) await button(issue(page), "Back to the epic").click();
+    if (width < 900) await button(issue(page), "Back to epic").click();
     else await page.keyboard.press("Escape");
     await expect(issue(page)).toHaveCount(0);
     await expect(button(row, "Trim the oscillator")).toBeFocused();
     // What waits has one button, which leads to where it is answered and answers nothing itself.
-    await button(row, `Check: SY-3 Trim the oscillator`).click();
+    await button(row, `Review: SY-3 Trim the oscillator`).click();
     await expect(view(page).getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
     expect(d.item(trim).stage).toBe("Review");
   });
@@ -209,7 +209,7 @@ test("a title and Enter add one issue after another to the epic (B152)", async (
 
   // Its number brings an issue that is there already, and so do words of its title.
   await field.fill("SY-13");
-  const found = view(page).getByRole("listbox", { name: "Issues that are there already" });
+  const found = view(page).getByRole("listbox", { name: "Existing issues" });
   await expect(found.getByRole("option")).toHaveText(["SY-13 Smooth the lidIn Print the case"]);
   await expect(button(view(page), "Move here")).toBeVisible();
   await page.screenshot({ path: "test-results/epic-add-1280.png" });
@@ -227,9 +227,9 @@ test("a title and Enter add one issue after another to the epic (B152)", async (
   await expect(titles(page, "next")).toContainText(["Buy screws"]);
   // One that can't come says why, and nothing is made in its place.
   await field.fill("SY-4");
-  await expect(found.getByRole("option")).toContainText("It's in this epic already.");
+  await expect(found.getByRole("option")).toContainText("It's already in this epic.");
   await page.keyboard.press("Enter");
-  await expect(view(page).locator(".epic-added")).toHaveText("SY-4 is in this epic already.");
+  await expect(view(page).locator(".epic-added")).toHaveText("SY-4 is already in this epic.");
   await expect(field).toHaveValue("SY-4");
   await page.keyboard.press("Escape");
   await expect(field).toHaveCount(0);
@@ -245,10 +245,10 @@ test("all that the panel said of an epic is on its page, folded away (B152)", as
   const about = part(page, "about");
   await about.locator("summary").first().click();
   await expect(about).toContainText("It plays one tune on its own.");
-  await expect(about.getByRole("region", { name: "What must be true" })).toContainText(
+  await expect(about.getByRole("region", { name: "Requirements" })).toContainText(
     "It plays in tune",
   );
-  await expect(about.locator("summary")).toContainText(["About this epic", "Activity", "Details"]);
+  await expect(about.locator("summary")).toContainText(["About this epic", "History", "Details"]);
   await page.setViewportSize({ width: 1280, height: 1300 });
   await page.screenshot({ path: "test-results/epic-about-1280.png" });
   // What it takes to be done is a page of its own, and Back finds this open as it was.
@@ -307,7 +307,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await openPicture(page);
   await button(card(page, "Print the case"), "Print the case").click();
   await expect(view(page)).toContainText(
-    "Agents leave these issues alone while the epic is under Later.",
+    "While the epic is under Later, agents won't work on these issues.",
   );
   await page.screenshot({ path: "test-results/epic-later-1280.png" });
   // What an agent has started goes on, so the line doesn't say that they leave everything alone.
@@ -317,9 +317,9 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await hears(page);
   await expect(view(page)).toContainText("Builder is working");
   await expect(view(page)).toContainText(
-    "Agents finish what has been started here, and start nothing else while the epic is under Later.",
+    "While the epic is under Later, agents only finish work that's already started.",
   );
-  await expect(view(page)).not.toContainText("Agents leave these issues alone");
+  await expect(view(page)).not.toContainText("agents won't work on these issues");
   await page.screenshot({ path: "test-results/epic-later-begun-1280.png" });
   // What nobody has planned goes to the epic, since the backlog doesn't have it.
   await button(view(page), "Add SY-14 to the epic").click();
@@ -331,14 +331,14 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   // One that won't be done says so, with the way to what became of it.
   d.act({ type: "dismiss", id: color }, 1);
   await hears(page);
-  await expect(view(page)).toContainText("This epic isn't planned any more.");
+  await expect(view(page)).toContainText("This epic is no longer planned.");
   await button(view(page), "Open it").click();
   await expect(issue(page).getByRole("heading", { name: "Pick a color" })).toBeVisible();
   await page.keyboard.press("Escape");
   await button(view(page), "Back").click();
   await expect(heading(page)).toHaveText("Print the case");
-  await view(page).getByRole("combobox", { name: "When", exact: true }).selectOption("Now");
-  await expect(view(page)).not.toContainText("Agents leave these issues alone");
+  await view(page).getByRole("combobox", { name: "Roadmap", exact: true }).selectOption("Now");
+  await expect(view(page)).not.toContainText("agents won't work on these issues");
 });
 
 test("j, k, Enter and Escape are enough on an epic's page (W6, B152)", async ({ page }) => {
@@ -381,11 +381,11 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
   await open(page, d);
   await openTune(page);
   // The row goes where it belongs, and the focus with it.
-  await pick(page, "Status of SY-5", "Doing");
+  await pick(page, "Status of SY-5", "Start it myself");
   await expect(titles(page, "doing")).toHaveText(["Smooth the knob", "Tune the filter"]);
   await expect(choice(page, "Status of SY-5")).toBeFocused();
-  await expect(bar(page)).toContainText("Moved SY-5 to Doing.");
-  expect(d.item(knob).stage).toBe("Doing");
+  await expect(bar(page)).toContainText(/You're working on SY-5 until \d+:\d+ [AP]M\./);
+  expect(d.item(knob)).toMatchObject({ stage: "Doing", worker: { name: "Owner" } });
   await button(bar(page), "Undo").last().click();
   await expect(titles(page, "next").first()).toHaveText("Smooth the knob");
 
@@ -393,24 +393,24 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
   await expect(issueRow(page, "Wire the jack").locator(".epic-priority")).toContainText("Low");
   await expect(bar(page)).toContainText("Set the priority of SY-6 to Low.");
   expect(d.item(jack).priority).toBe("Low");
-  const who = choice(page, "Who has SY-6");
+  const who = choice(page, "Assignee of SY-6");
   await expect(who.locator("option")).toHaveText([
-    ...["Nobody", "You", "Builder (agent)", "Someone else…"],
+    ...["Unassigned", "You", "Builder (agent)", "Someone else…"],
   ]);
-  await pick(page, "Who has SY-6", "You");
+  await pick(page, "Assignee of SY-6", "You");
   await expect(issueRow(page, "Wire the jack").locator(".epic-who")).toContainText("You");
   await expect(who).toBeFocused();
-  // Somebody Hub doesn't know yet has a form in the panel.
+  // Someone Hub doesn't know yet has a form in the panel.
   await who.selectOption("Someone else…");
   await issue(page).getByLabel("Name", { exact: true }).fill("Sam");
-  await button(issue(page), "Give it to them").click();
+  await button(issue(page), "Assign").click();
   await expect(issueRow(page, "Wire the jack").locator(".epic-who")).toContainText("Sam");
   await page.keyboard.press("Escape");
 
   // What an agent works on is theirs, and what waits has its one button in place of a status.
-  for (const name of ["Status of SY-4", "Priority of SY-4", "Who has SY-4", "Status of SY-3"])
+  for (const name of ["Status of SY-4", "Priority of SY-4", "Assignee of SY-4", "Status of SY-3"])
     await expect(choice(page, name)).toHaveCount(0);
-  await expect(button(view(page), "Check: SY-3 Trim the oscillator")).toBeVisible();
+  await expect(button(view(page), "Review: SY-3 Trim the oscillator")).toBeVisible();
   await choice(page, "Priority of SY-3").selectOption("Low");
   await expect(issueRow(page, "Trim the oscillator").locator(".epic-priority")).toContainText(
     "Low",
@@ -423,7 +423,7 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
 
   // What is done goes back to work here too.
   await part(page, "done").locator("summary").click();
-  await choice(page, "Status of SY-9").selectOption("To do");
+  await choice(page, "Status of SY-9").selectOption({ label: "Reopen" });
   await expect(titles(page, "next")).toContainText(["Draw the panel"]);
 });
 
@@ -437,15 +437,15 @@ test("the rest is under … in the row, or says there why it can't be done (B152
   const knobs = await menuOf(page, "SY-5 Smooth the knob");
   await expect(knobs.getByRole("button")).toHaveText([
     "Move down",
-    "Move to another epic…",
-    "Take out of this epic",
+    "Change epic…",
+    "Remove from epic",
     "Put on hold…",
     "Keep for later",
     "Won't do",
   ]);
   await page.screenshot({ path: "test-results/epic-row-menu-1280.png" });
-  await button(knobs, "Move to another epic…").click();
-  const ask = page.getByRole("dialog", { name: "Move SY-5 to which epic?" });
+  await button(knobs, "Change epic…").click();
+  const ask = page.getByRole("dialog", { name: "Move SY-5 to another epic" });
   await expect(ask.getByRole("listitem")).toHaveText(["Print the case Later"]);
   await page.screenshot({ path: "test-results/epic-move-1280.png" });
   await ask.getByRole("button", { name: /Print the case/ }).click();
@@ -460,7 +460,7 @@ test("the rest is under … in the row, or says there why it can't be done (B152
 
   // Why something is on hold is asked, since agents read it.
   await button(await menuOf(page, "SY-6 Wire the jack"), "Put on hold…").click();
-  const why = page.getByRole("dialog", { name: "Why put SY-6 on hold?" });
+  const why = page.getByRole("dialog", { name: "Why are you putting SY-6 on hold?" });
   await expect(why.getByRole("textbox", { name: "Reason" })).toBeFocused();
   await button(why, "Put on hold").press("Enter");
   await expect(why).toBeVisible();
@@ -552,8 +552,8 @@ test("dragging and Alt with the arrows change the one order of the backlog (B152
 
 /** The box of an issue, the bar for all that are ticked, and one of its menus. */
 const boxOf = (page: Page, name: string) =>
-  view(page).getByRole("checkbox", { name: `Tick ${name}`, exact: true });
-const ticked = (page: Page) => view(page).getByRole("region", { name: "What is ticked" });
+  view(page).getByRole("checkbox", { name: `Select ${name}`, exact: true });
+const ticked = (page: Page) => view(page).getByRole("region", { name: "Selected issues" });
 async function forAll(page: Page, name: string) {
   const menu = button(ticked(page), name);
   await menu.click();
@@ -573,7 +573,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await expect(ticked(page)).toHaveCount(0);
   await boxOf(page, "SY-5 Smooth the knob").check();
   await boxOf(page, "SY-6 Wire the jack").check();
-  await expect(ticked(page)).toContainText("2 ticked");
+  await expect(ticked(page)).toContainText("2 selected");
   await page.screenshot({ path: "test-results/epic-ticked-1280.png" });
   const low = await forAll(page, "Priority");
   await low.getByRole("button", { name: "Low", exact: true }).click();
@@ -585,7 +585,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await expect(issueRow(page, "Smooth the knob").locator(".epic-priority")).toContainText("High");
   expect(d.item(jack).priority).toBeFalsy();
   // They are ticked again, to do something else with them (B166).
-  await expect(ticked(page)).toContainText("2 ticked");
+  await expect(ticked(page)).toContainText("2 selected");
 
   // How many of them each choice fits is there before the owner makes it.
   for (const name of ["SY-3 Trim the oscillator", "SY-5 Smooth the knob", "SY-6 Wire the jack"])
@@ -598,8 +598,8 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await page.screenshot({ path: "test-results/epic-ticked-more-1280.png" });
   await more.getByRole("button", { name: /^Won't do/ }).click();
   await expect(titles(page, "next")).toHaveText(["Read the pots"]);
-  await expect(bar(page)).toContainText("SY-3 waits for your check.");
-  await expect(ticked(page)).toContainText("1 ticked");
+  await expect(bar(page)).toContainText("SY-3 is waiting for your review.");
+  await expect(ticked(page)).toContainText("1 selected");
   await expect(boxOf(page, "SY-3 Trim the oscillator")).toBeChecked();
   await page.screenshot({ path: "test-results/epic-ticked-left-1280.png" });
   for (const id of [knob, jack, paint]) expect(d.item(id).suggestion).toBe("dismissed");
@@ -612,16 +612,16 @@ test("several issues change at once, and what doesn't fit is named and stays tic
     expect(d.item(id).stage).toBe("To do");
     expect(d.item(id).suggestion).not.toBe("dismissed");
   }
-  await expect(ticked(page)).toContainText("4 ticked");
+  await expect(ticked(page)).toContainText("4 selected");
   for (const name of ["SY-5 Smooth the knob", "SY-6 Wire the jack"])
     await boxOf(page, name).uncheck();
   await boxOf(page, "SY-8 Paint the case in two colors").uncheck();
 
   // A check is never answered for several, and a choice that fits none of them says why.
   const status = await forAll(page, "Status");
-  await expect(button(status, "Done")).toHaveAttribute("aria-disabled", "true");
-  await expect(status).toContainText("SY-3 waits for your check.");
-  await button(status, "Done").press("Enter");
+  await expect(button(status, "Mark as done")).toHaveAttribute("aria-disabled", "true");
+  await expect(status).toContainText("SY-3 is waiting for your review.");
+  await button(status, "Mark as done").press("Enter");
   await expect(status).toBeVisible();
   expect(d.item(trim).stage).toBe("Review");
 });
@@ -640,9 +640,9 @@ test("X ticks, Shift takes all between, and Escape takes the ticks off first (W6
   await page.keyboard.press("j");
   await expect(titles(page, "next").nth(2)).toBeFocused();
   await page.keyboard.press("Shift+X");
-  await expect(ticked(page)).toContainText("3 ticked");
+  await expect(ticked(page)).toContainText("3 selected");
   await page.keyboard.press("x");
-  await expect(ticked(page)).toContainText("2 ticked");
+  await expect(ticked(page)).toContainText("2 selected");
   await page.keyboard.press("Escape");
   await expect(ticked(page)).toHaveCount(0);
   await expect(heading(page)).toHaveText("Play a tune");
@@ -651,25 +651,25 @@ test("X ticks, Shift takes all between, and Escape takes the ticks off first (W6
   // An issue beside the page closes first, and the ticks are there still after the way back.
   await boxOf(page, "SY-5 Smooth the knob").check();
   await boxOf(page, "SY-7 Read the pots").click({ modifiers: ["Shift"] });
-  await expect(ticked(page)).toContainText("3 ticked");
+  await expect(ticked(page)).toContainText("3 selected");
   await issueRow(page, "Wire the jack").click();
   await expect(issue(page)).toBeVisible();
-  await expect(ticked(page)).toContainText("3 ticked");
+  await expect(ticked(page)).toContainText("3 selected");
   await page.screenshot({ path: "test-results/epic-ticked-beside-1280.png" });
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
-  await expect(ticked(page)).toContainText("3 ticked");
+  await expect(ticked(page)).toContainText("3 selected");
   await goTo(page, "Inbox");
   await goTo(page, "Issues");
   await openTuneAgain(page);
-  await expect(ticked(page)).toContainText("3 ticked");
+  await expect(ticked(page)).toContainText("3 selected");
 
   // All of it goes by key. Why they are on hold is asked once.
   await button(ticked(page), "More").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  const why = page.getByRole("dialog", { name: "Why put 3 issues on hold?" });
+  const why = page.getByRole("dialog", { name: "Why are you putting 3 issues on hold?" });
   await why.getByRole("textbox", { name: "Reason" }).fill("Waiting for parts");
   await page.keyboard.press("Enter");
   for (const id of [knob, jack, pots])
@@ -677,7 +677,7 @@ test("X ticks, Shift takes all between, and Escape takes the ticks off first (W6
   await expect(ticked(page)).toHaveCount(0);
   await button(bar(page), "Undo").click();
   for (const id of [knob, jack, pots]) await expect.poll(() => d.item(id).hold).toBeFalsy();
-  await expect(ticked(page)).toContainText("3 ticked");
+  await expect(ticked(page)).toContainText("3 selected");
   await page.keyboard.press("Escape");
   await expect(ticked(page)).toHaveCount(0);
 
@@ -719,13 +719,13 @@ test("an agent that takes one of the ticked issues changes what fits, and no tic
   // The menu stays open, and says it of each choice.
   await expect(low).toContainText("1 of 2");
   expect(await placed(page)).toEqual(had);
-  await expect(ticked(page)).toContainText("2 ticked");
+  await expect(ticked(page)).toContainText("2 selected");
   await low.click();
   await expect(bar(page)).toContainText("SY-5 is with Builder.");
   expect(d.item(jack).priority).toBe("Low");
-  await expect(ticked(page)).toContainText("1 ticked");
+  await expect(ticked(page)).toContainText("1 selected");
   await expect(boxOf(page, "SY-5 Smooth the knob")).toBeChecked();
-  await button(ticked(page), "Take off all ticks").click();
+  await button(ticked(page), "Clear selection").click();
   await expect(ticked(page)).toHaveCount(0);
 });
 
@@ -745,7 +745,7 @@ test("on a phone the bar has Status and More, and covers nothing (B152)", async 
   await page.keyboard.press("Escape");
   const more = await forAll(page, "More");
   await expect(more.getByRole("button")).toHaveText([
-    ...["Priority…", "Give to…", "Move to epic…", "Put on hold…", "Keep for later", "Won't do"],
+    ...["Priority…", "Assignee…", "Move to epic…", "Put on hold…", "Keep for later", "Won't do"],
   ]);
   // By key as well, there and back.
   await button(more, "Priority…").press("Enter");
@@ -785,7 +785,7 @@ for (const width of [1280, 390])
     await button(view(page), "Close epic").click();
     await expect(ask).toContainText("These have to be settled first.");
     await expect(ask.getByRole("listitem")).toHaveText([
-      /SY-3 Trim the oscillator.*It waits for your check\./,
+      /SY-3 Trim the oscillator.*It's waiting for your review\./,
       /SY-4 Tune the filter.*It's with Builder\./,
     ]);
     await page.screenshot({ path: `test-results/epic-page-close-first-${width}.png` });
@@ -805,9 +805,9 @@ for (const width of [1280, 390])
     await page.screenshot({ path: `test-results/epic-page-close-${width}.png` });
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "You closed “Play a tune”. The 4 open issues are in “Print the case” now.",
+      "You closed “Play a tune”. The 4 open issues are now in “Print the case”.",
     );
-    const again = button(view(page), "Open again");
+    const again = button(view(page), "Reopen");
     await expect(again).toBeFocused();
     await expect(button(view(page), "Add an issue")).toHaveCount(0);
     await expect(titles(page, "next")).toHaveCount(0);
@@ -819,7 +819,7 @@ for (const width of [1280, 390])
 
     // Opened again it is where it was, and Undo brings back what went elsewhere.
     await again.click();
-    await expect(bar(page)).toContainText("You opened SY-1 again, under Now.");
+    await expect(bar(page)).toContainText("You reopened SY-1 under Now.");
     await expect(button(view(page), "Close epic")).toBeFocused();
     expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Now" });
     await button(bar(page), "Undo").last().click();
@@ -839,15 +839,15 @@ test("an epic with everything done closes with one click, and Undo opens it agai
   // A double click doesn't open it again.
   await button(view(page), "Close epic").dblclick();
   await expect(bar(page)).toContainText("You closed “Play a tune”.");
-  await expect(button(view(page), "Open again")).toBeVisible();
+  await expect(button(view(page), "Reopen")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(d.item(tune).stage).toBe("Done");
   await button(bar(page), "Undo").last().click();
   await expect(button(view(page), "Close epic")).toBeVisible();
   expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Now" });
   // Its choice of when closes it as well.
-  await choice(page, "When").selectOption("Done");
-  await expect(button(view(page), "Open again")).toBeVisible();
-  await choice(page, "When").selectOption("Next");
-  await expect(bar(page)).toContainText("You opened SY-1 again, under Next.");
+  await choice(page, "Roadmap").selectOption("Done");
+  await expect(button(view(page), "Reopen")).toBeVisible();
+  await choice(page, "Roadmap").selectOption("Next");
+  await expect(bar(page)).toContainText("You reopened SY-1 under Next.");
 });

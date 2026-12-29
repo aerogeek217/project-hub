@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane, rows } from "./fixtures/inbox";
 import { topic } from "./fixtures/messages";
-import { goTo, issue, view } from "./fixtures/nav";
+import { goTo, issue, says, strip, view } from "./fixtures/nav";
 
 /* What the Inbox says of messages that it has no row for (B150, W22): where a reply is that the
    owner began there, and whose messages Hub can't read. */
@@ -10,9 +10,9 @@ const soon = { timeout: 15_000 };
 type Hub = Awaited<ReturnType<typeof openHub>>;
 const grants = [{ name: "Builder" }, { name: "Nav" }];
 const start = (more: object) => ({ action: { type: "start", kind: "question", ...more } });
-const thread = (page: Page, says: string) =>
-  issue(page).locator('details[data-fold="Messages"] .here-list > li').filter({ hasText: says });
-const line = (page: Page) => view(page).getByText("doesn't wait for you any more");
+const thread = (page: Page, words: string) =>
+  issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
+const line = (page: Page) => view(page).getByText("” is no longer waiting for you");
 /** Whoever asked closes the topic themselves. */
 function closes(hub: Hub, id: string) {
   const { length: seen } = hub.store.discussions(hub.id).find(([one]) => one?.id === id) ?? [];
@@ -41,22 +41,24 @@ for (const [where, size] of [
       },
     });
     const list = async () => {
-      const back = view(page).getByRole("button", { name: "Back to the list" });
+      const back = view(page).getByRole("button", { name: "Back to list" });
       if (await back.isVisible()) await back.click();
     };
     await goTo(page, "Inbox");
     await openRow(page, "Blue or green?");
-    await pane(page).getByRole("textbox").fill("Green, because of the sea");
+    const said = pane(page).locator(".sheet-talk .here-list > li");
+    await said.getByRole("button", { name: /^Reply/ }).click();
+    const reply = said.getByRole("textbox");
+    await reply.fill("Green, because of the sea");
     closes(hub, on);
-    // What they read stays, and says where to go on.
-    await expect(pane(page)).toContainText("This isn't waiting for you any more.", soon);
-    await expect(pane(page).getByRole("textbox")).toHaveValue("Green, because of the sea");
-    await expect(pane(page).getByRole("button", { name: "Go to your reply" })).toBeVisible();
+    // What they read stays, with what they typed, and says how the issue stands now.
+    await expect(says(pane(page))).toContainText("Nobody has started on this yet", soon);
+    await expect(reply).toHaveValue("Green, because of the sea");
     await list();
     await openRow(page, "Paint");
     await pane(page).getByRole("textbox").fill("Matte, I think");
     closes(hub, whole);
-    await expect(pane(page)).toContainText("This isn't waiting for you any more.", soon);
+    await expect(pane(page)).toContainText("This is no longer waiting for you.", soon);
 
     // It is there after they were elsewhere too.
     await goTo(page, "Issues");
@@ -66,10 +68,10 @@ for (const [where, size] of [
     for (const one of await line(page).all()) await expect(one).toBeInViewport({ ratio: 1 });
     const first = line(page).filter({ hasText: "Blue or green?" });
     await expect(first).toHaveText(
-      "“Blue or green?” doesn't wait for you any more. What you haven't sent yet is still there, on RA-1 Rear cover.",
+      "“Blue or green?” is no longer waiting for you. Your unsent reply is still there, on RA-1 Rear cover.",
     );
     await expect(line(page).filter({ hasText: "Paint" })).toHaveText(
-      "“Paint” doesn't wait for you any more. What you haven't sent yet is still there, among the topics about the whole project.",
+      "“Paint” is no longer waiting for you. Your unsent reply is still there, among the topics about the whole project.",
     );
     await first.getByRole("button").click();
     await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
@@ -104,7 +106,8 @@ test("a reply to a question on an issue that nobody will do is still found from 
   await goTo(page, "Inbox");
   await openRow(page, "Which hinge?");
   await expect(line(page)).toHaveCount(0);
-  await pane(page).getByRole("textbox").fill("Brass, please");
+  await strip(pane(page)).getByRole("button", { name: "Answer" }).click();
+  await pane(page).locator(".here-list > li").getByRole("textbox").fill("Brass, please");
   const expectedRevision = hub.list().projects[0]?.revision;
   const command = { projectId: hub.id, requestId: crypto.randomUUID(), expectedRevision };
   expect(hub.work({ ...command, action: { type: "dismiss", id } }).ok).toBe(true);
@@ -140,9 +143,9 @@ test("the Inbox says whose messages Hub can't read, since questions there are mi
   });
   await goTo(page, "Inbox");
   await expect(rows(page)).toHaveCount(1, soon);
-  const says = view(page).getByText("Hub can't read the messages of");
+  const says = view(page).getByText("Hub can't read the messages in");
   await expect(says).toHaveText(
-    "Hub can't read the messages of “Synth”, so questions from there may be missing here. Try again",
+    "Hub can't read the messages in “Synth”, so some questions may be missing here. Try again",
     soon,
   );
   await expect(says).toBeInViewport({ ratio: 1 });

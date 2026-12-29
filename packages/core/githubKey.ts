@@ -32,19 +32,19 @@ export function keyAddress(account: string, now: Date) {
 }
 /** How to make a key, step by step, beside `keyAddress`. */
 export const keySteps = (account: string) => [
-  "Copy the address and open it in your browser. GitHub shows a form that is already filled in.",
+  "Copy the address and open it in your browser. GitHub shows a form that's already filled in.",
   `Check that the resource owner is ${account}.`,
   "Choose “Only select repositories” and pick the private ones you want to see in Hub.",
-  "Check the permissions: pull requests, Actions and commit statuses, all set to read. Add nothing else.",
+  "Check that pull requests, Actions and commit statuses are set to read, and don't add any other permissions.",
   "Click “Generate token” and copy the key.",
-  "Come back here and save it.",
+  "Come back here and press “Paste key”. Hub takes the key from the clipboard.",
 ];
 /** What to know before making one. */
 export const keyNotes = [
-  "A key can't cover a repository you were only invited to. It has to be yours, or belong to an organization you are in.",
+  "A key doesn't work for a repository you were only invited to. The repository has to be yours or belong to an organization you're in.",
   "For an organization, one of its owners may have to approve the key first.",
   "If GitHub says the name is taken, change it. Any name will do.",
-  "The key ends after 90 days. Hub says so a week before, if GitHub gives it the date.",
+  "The key expires after 90 days. Hub reminds you a week before, if GitHub gives it the date.",
 ];
 
 /** What a native prompt says, and its button beside Cancel. */
@@ -55,15 +55,15 @@ const projectNamed = (title: string) => `“${quotable(title, 60)}”`;
 
 export function allowPrompt(repo: string, title: string, keyed: boolean): Prompt {
   const learns =
-    "GitHub learns which pull requests and commits Hub asks about, your internet address, the time, and that the program is Project Hub.";
+    "GitHub can see which pull requests and commits Hub asks for, your internet address, the time, and that the program is Project Hub.";
   return {
     message: `Show pull requests from ${repo}?`,
     detail: paragraphs(
-      `When you open a check or an issue in ${projectNamed(title)}, or press Refresh, Hub will read this repository's pull requests and their checks from GitHub. It never changes anything there.`,
+      `When you open a review or an issue in ${projectNamed(title)}, or press Refresh, Hub will read this repository's pull requests and their checks from GitHub. It never changes anything there.`,
       keyed
         ? `This repository is private, so Hub sends your saved GitHub key for ${accountOf(repo)} each time. ${learns} Hub sends no files or project details.`
         : `${learns} Hub sends no key, file or project details.`,
-      "This is asked once for this project and repository. Turning it off, unlinking the repository or linking another ends it and deletes what was read.",
+      "You only have to allow this once for this project and repository. If you turn it off, unlink the repository or link another one, Hub stops and deletes what it read.",
     ),
     yes: "Allow",
   };
@@ -71,18 +71,18 @@ export function allowPrompt(repo: string, title: string, keyed: boolean): Prompt
 export const linkPrompt = (repo: string, title: string): Prompt => ({
   message: `Link the private repository ${repo}?`,
   detail: paragraphs(
-    `Hub asks GitHub for this repository once, with your saved key for ${accountOf(repo)}, and links it to ${projectNamed(title)}. Another repository linked to the project now is replaced, and Hub stops reading it.`,
-    "Its name, main branch and numbers of stars and open issues are kept in the project's history, so they are also in backups, exports and what agents with full access can read.",
+    `Hub asks GitHub for this repository once, with your saved key for ${accountOf(repo)}, and links it to ${projectNamed(title)}. If the project already has a linked repository, this one replaces it and Hub stops reading the old one.`,
+    "The project's history keeps its name, main branch and number of stars and open issues. That means they're also in backups and exports, and agents with full access can read them.",
   ),
   yes: "Link",
 });
 export const savePrompt = (account: string): Prompt => ({
   message: `Save your GitHub key for ${account}?`,
   detail: paragraphs(
-    `Hub reads pull requests and their checks from your private repositories under ${account} with it, and sends it only to GitHub.`,
-    "Hub takes the key you copied, locks it away for your user account on this computer and then clears the clipboard. It never shows it again. Clipboard history or sync may still keep a copy.",
-    "Hub can't tell whether a key can also change things on GitHub, so save only one that is set to read.",
-    "Nothing is sent now. A key saved for this account before is replaced.",
+    `Hub uses the key to read pull requests and their checks from your private repositories under ${account}, and sends it only to GitHub.`,
+    "Hub encrypts the key you copied for your user account on this computer, then clears the clipboard. You won't be able to see the key in Hub again. Clipboard history or sync may still have a copy.",
+    "Hub can't tell whether a key can also change things on GitHub, so only save one that's set to read.",
+    "Nothing is sent now. If you already saved a key for this account, this one replaces it.",
   ),
   yes: "Save key",
 });
@@ -90,7 +90,7 @@ export const removePrompt = (account: string): Prompt => ({
   message: `Remove your GitHub key for ${account}?`,
   detail: paragraphs(
     "Hub deletes the key, stops reading the private repositories it was for, and deletes the pull requests it read from them.",
-    "The key still works until you delete it on GitHub too.",
+    "The key itself still works until you delete it on GitHub.",
   ),
   yes: "Remove key",
 });
@@ -107,27 +107,27 @@ export function keyWords({ account, state, endsAt }: GithubKey) {
     case "saved":
       return `Read with your GitHub key for ${account}.`;
     case "soon":
-      return `Your GitHub key for ${account} ends ${day}. ${again}`;
+      return `Your GitHub key for ${account} expires ${day}. ${again}`;
     case "ended":
-      return `Your GitHub key for ${account} has ended. ${again}`;
+      return `Your GitHub key for ${account} has expired. ${again}`;
     case "refused":
-      return `GitHub refused your key for ${account}. It may have ended or been deleted. ${again}`;
+      return `GitHub refused your key for ${account}. It may have expired or been deleted. ${again}`;
   }
 }
 /** Said after removing a key whose file can't be deleted just now. */
 export const keyClearing =
-  "Hub no longer uses the key you removed. It couldn't delete its file yet, and keeps trying. If Hub closes before that works, the key is back next time. Remove it again then.";
+  "Hub no longer uses the key you removed, but it hasn't been able to delete the key's file yet. It will keep trying. If Hub closes before that works, the key will be back next time, so remove it again then.";
 /** Why nothing came of saving a key or linking a repository. */
 export const stopWords: Record<GithubStop, string> = {
   ...problemWords,
   cancelled: "Nothing was changed.",
-  changed: "The project or its key changed meanwhile. Try again.",
+  changed: "The project or its key has changed. Try again.",
   missing: "Save a GitHub key for this account first.",
-  nokey: "There is no GitHub key on the clipboard. Copy the key and try again.",
+  nokey: "There's no GitHub key on the clipboard. Copy the key and try again.",
   older:
-    "The key you copied is of an older kind that can change things on GitHub, so Hub didn't take it. It is still on the clipboard. Make a new one.",
-  unsealed: "This computer can't lock a key away safely, so Hub won't save one.",
-  unsaved: "Hub couldn't save the key, which is still on the clipboard. Try again.",
+    "The key you copied is an older type that can change things on GitHub, so Hub didn't save it. It's still on the clipboard. Make a new one.",
+  unsealed: "This computer can't store a key securely, so Hub won't save one.",
+  unsaved: "Hub couldn't save the key. It's still on the clipboard, so try again.",
   uncleared:
     "The key is saved, but Hub couldn't clear the clipboard. Copy something else, so the key isn't left there.",
 };
@@ -156,7 +156,7 @@ export function setupWords(stopped: GithubStop) {
   const said = stopWords[stopped];
   // GitHub answers the same for a name that doesn't exist and one the key can't see.
   if (stopped === "reach")
-    return "GitHub didn't find this repository with your key. Check the name first. Then check on GitHub that the key covers it, that it can read pull requests, Actions and commit statuses, and that it has been approved.";
+    return "GitHub didn't find this repository with your key. Check the name first. Then make sure on GitHub that the key covers this repository, can read pull requests, Actions and commit statuses, and has been approved.";
   if (stopped === "limited") return `${said} Try again in an hour.`;
   if (stopped === "blocked") return `${said} Try again in a few minutes.`;
   if (stopped === "denied") return `${keyedDenied} Check its name.`;

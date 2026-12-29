@@ -1,5 +1,4 @@
-/* How much the owner checks (B63, ADR 0044): the button on a project's page, its dialog and the page in Settings. */
-.checks-button{text-align:left;overflow-wrap:anywhere}
+/* How much the owner checks (B63, ADR 0044): the dialog and the page in Settings. The choice at the top of a project is in projectTop.css. */
 /* What is between the title and the buttons scrolls, so neither of them ever covers what has the focus. */
 dialog.levels-dialog{width:min(620px,94%);font-size:13.5px;line-height:1.5}
 dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
@@ -18,7 +17,6 @@ dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 .levels-choices label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:start;width:auto;padding:0;border:0;background:none;font-size:13.5px;font-weight:400;color:#22332f;cursor:pointer}
 .levels-choices input{width:auto;margin:4px 0 0;padding:0;border:0;accent-color:#1b6b55}
 .levels-choices b{display:block;font-weight:650;color:#17221f}
-.levels-choices b small{margin-left:4px;font-size:12px;font-weight:400;color:#52625d}
 .levels-lead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}
 .levels-lead label{width:auto;margin:0;padding:0;border:0;background:none;font-size:13.5px;font-weight:650;color:#17221f}
 .levels-lead select{width:100%;min-width:0;max-width:340px;box-sizing:border-box}

@@ -32,6 +32,8 @@ export function useHeadHeight() {
  */
 export function IssuesHead({
   crumbs,
+  top,
+  line,
   view,
   show,
   hint,
@@ -43,6 +45,10 @@ export function IssuesHead({
   actions,
 }: {
   crumbs: ReactNode;
+  /** What is set for the project, where the page is about one alone (B203). */
+  top?: ReactNode;
+  /** Under the views: what isn't as usual with that project. */
+  line?: ReactNode;
   view: IssuesView;
   show: (view: IssuesView) => void;
   hint?: ReactNode;
@@ -63,6 +69,7 @@ export function IssuesHead({
     <header className="issues-head" ref={head}>
       <div className="issues-top">
         {crumbs}
+        {top}
         <nav aria-label="Views of issues" ref={views}>
           {(Object.keys(issueViews) as IssuesView[]).map((one) => (
             <button key={one} type="button" aria-pressed={view === one} onClick={() => show(one)}>
@@ -87,6 +94,7 @@ export function IssuesHead({
         </span>
         {!filters && actions}
       </div>
+      {line}
       {(hint || filters || size) && (
         <div className="issues-hint">
           {filters}

@@ -93,8 +93,8 @@ export function RuleOpen({
     void write(
       { type: "shelve", requestId: crypto.randomUUID(), document: about.document, away },
       away
-        ? `Put away. Agents don't get it any more.${role ? ` What you tell ${roleNames[role]} is Hub's own text until you bring it back.` : ""}`
-        : "It's back in the list agents get.",
+        ? `Archived. Agents no longer get it.${role ? ` Until you restore it, your message for ${roleNames[role]} is Hub's default text.` : ""}`
+        : "Restored. Agents have it in their list again.",
     );
   const role = about.kind === "document" ? roleIn(state, about.document) : undefined;
   const mark = (to: RuleRole | null) =>
@@ -112,7 +112,7 @@ export function RuleOpen({
         <div className="actions">
           {shown?.away ? (
             <button type="button" className="soft" onClick={firstClick(() => shelve(false))}>
-              Bring it back
+              Restore
             </button>
           ) : (
             <>
@@ -123,7 +123,7 @@ export function RuleOpen({
               )}
               {document && (
                 <button type="button" className="soft" onClick={firstClick(() => shelve(true))}>
-                  Put away
+                  Archive
                 </button>
               )}
             </>
@@ -133,13 +133,13 @@ export function RuleOpen({
       {shown && (
         <p className="ip-dim rule-under">
           Version {shown.n}, {moment(shown.at)}
-          {shown.away && `. Put away on ${dayOf(shown.away)}, so agents don't get it.`}
+          {shown.away && `. Archived on ${dayOf(shown.away)}, so agents don't get it.`}
         </p>
       )}
       <p className="rule-tells">
         {about.kind === "document"
-          ? "Agents see this in their list and open it when they need it. Hub can't check whether they work as it says."
-          : "Agents read this when they connect. Hub can't make them keep to it, for example when they merge or delete files."}
+          ? "Agents see this in their list and open it when they need it. Hub can't check whether they follow it."
+          : "Agents read this when they connect. Hub can't make them follow it, for example when they merge or delete files."}
       </p>
       {document ? (
         <>
@@ -156,8 +156,8 @@ export function RuleOpen({
           )}
           {marks && role && shown?.away && (
             <p>
-              It's still marked as your message for {roleNames[role]}. Hub gives you its own text
-              there until you bring it back.
+              This is still set as your message for {roleNames[role]}, but you'll get Hub's default
+              text until you restore it.
             </p>
           )}
           <RuleShownText text={document} />
@@ -170,7 +170,7 @@ export function RuleOpen({
         <Nothing about={about} edit={edit} />
       )}
       {shown && shown.versions.length > 1 && (
-        <Fold title={`Earlier versions (${shown.versions.length - 1})`}>
+        <Fold title={`Version history (${shown.versions.length - 1})`}>
           <Earlier
             shown={shown}
             send={send}
@@ -180,7 +180,7 @@ export function RuleOpen({
                   ...{ type: "save", requestId: crypto.randomUUID() },
                   ...{ about, text, read: shown.n, again },
                 },
-                `Version ${again} counts again. It's saved as version ${shown.n + 1}.`,
+                `You restored version ${again}. It's now version ${shown.n + 1}.`,
               )
             }
           />
@@ -206,11 +206,11 @@ function Nothing({ about, edit }: { about: RuleAbout; edit: () => void }) {
     <div className="rule-none">
       <p>
         {about.kind === "project"
-          ? "This project has no rules of its own, and there are none for every project yet."
-          : "Write once what agents may do, what they ask you first and what they never do. Every agent gets it when it connects, in every project."}
+          ? "You haven't written any shared rules yet, or any for this project."
+          : "Write down what agents may do, what they have to ask you first and what they must never do. Every agent gets this when it connects, in every project."}
       </p>
       <button type="button" className="primary" onClick={firstClick(edit)}>
-        {about.kind === "project" ? "Add rules for this project" : "Write the rules"}
+        {about.kind === "project" ? "Add project rules" : "Write the rules"}
       </button>
     </div>
   );
@@ -231,9 +231,9 @@ function ForOneProject({
     <div className="rule-text">
       {!mine && (
         <div className="rule-none">
-          <p>This project has no rules of its own. The ones for every project count here.</p>
+          <p>This project uses your shared rules.</p>
           <button type="button" className="primary" onClick={firstClick(edit)}>
-            Add rules for this project
+            Add project rules
           </button>
         </div>
       )}
@@ -260,8 +260,8 @@ function ForOneProject({
       })}
       {mine && all && (
         <p className="hint">
-          Where the two disagree, this project's own count. Only what is under Never for every
-          project always counts.
+          Where they conflict, this project's rules override your shared ones, except those under
+          Never, which always apply.
         </p>
       )}
     </div>
@@ -313,7 +313,7 @@ function Earlier({
                   {changes.fields.length ? (
                     <RuleBeside fields={changes.fields} sides={[`Version ${n}`, "Now"]} />
                   ) : (
-                    <p>It says the same as now.</p>
+                    <p>This is the same as the current version.</p>
                   )}
                   {!!changes.fields.length && !!changes.same.length && (
                     <p className="ip-dim">The same in both: {listed(changes.same)}.</p>
@@ -325,7 +325,7 @@ function Earlier({
                         className="soft"
                         onClick={firstClick(() => use(open.text, n))}
                       >
-                        Use this version again
+                        Restore this version
                       </button>
                     </div>
                   )}
@@ -361,13 +361,13 @@ function WhatAgentsGet({
       <Fold title="What agents get">
         {row && one && !isSet(one.text) ? (
           <>
-            <p>This line, in the list they get with the rules:</p>
+            <p>Agents see this line in the list that comes with the rules:</p>
             <pre className="rule-plain">{documentRow(row)}</pre>
-            <p>And this, once they open it ({letters(one.text.body.length)}):</p>
+            <p>When they open it, they get this ({letters(one.text.body.length)}):</p>
             <pre className="rule-plain">{one.text.body}</pre>
           </>
         ) : (
-          <p>Nothing. {unconfirmed(state) && "They get it once you've confirmed what is here."}</p>
+          <p>Nothing. {unconfirmed(state) && "They'll get it once you confirm your rules."}</p>
         )}
       </Fold>
     );
@@ -377,8 +377,8 @@ function WhatAgentsGet({
         <>
           <p>
             {now.state === "waits" || now.ownWaits
-              ? `Until you've confirmed what is here, agents get this when they connect (${letters(start.length)}). Hub's own guide comes after it.`
-              : `Every agent ${about.kind === "project" ? "in this project " : ""}gets this text when it connects (${letters(start.length)}). Hub's own guide comes after it. Some programs cut off the end, so your rules come first.`}
+              ? `Until you confirm your rules, agents get this when they connect (${letters(start.length)}), followed by Hub's own guide.`
+              : `Every agent ${about.kind === "project" ? "in this project " : ""}gets this when it connects (${letters(start.length)}), followed by Hub's own guide. Your rules come first because some programs cut off the end.`}
           </p>
           <pre className="rule-plain">{start}</pre>
         </>

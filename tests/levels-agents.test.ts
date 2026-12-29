@@ -18,6 +18,7 @@ import { callOwner } from "../packages/platform/channel";
 import { here } from "./fixtures/led";
 import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, catalog, issue, refusal } from "./fixtures/requirements";
+import { allThere } from "./fixtures/saved";
 import { descriptions } from "./fixtures/toolTexts";
 
 /* What agents get of the owner's review settings, on synthetic projects in memory only (B63). */
@@ -385,7 +386,7 @@ test("an agent is told that work it filed isn't its own to close, until another 
   }
 });
 
-test("work somebody else has claimed is said to be, and never offered for closing", async () => {
+test("work someone else has claimed is said to be, and never offered for closing", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 22, 12) });
   const c = await catalog();
   const { says, builder, full, scoped } = readers(c);
@@ -605,7 +606,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
       const look = send(builder, "inspect", { id: one });
       expect([look.plan, look.levelSays]).toEqual([undefined, words]);
     }
-    // Reworded by an agent, the fix isn't what the owner asked for any more.
+    // Reworded by an agent, the fix is no longer what the owner asked for.
     c.move(bug.id, { title: "Hums and drifts" }, asBuilder);
     expect(send(builder, "inspect", { id: bug.id })).toMatchObject({ plan: "needed" });
   } finally {
@@ -652,7 +653,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
     remaining: "None",
   };
   for (const which of ["scoped", "full"] as const)
-    for (const how of ["is already done", "was put away"]) {
+    for (const how of ["is already done", "was taken out of the plan"]) {
       const c = await catalog();
       const { send, ...grants } = readers(c);
       const reader = grants[which];
@@ -704,7 +705,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
         expect(review([])).toMatchObject({ ok: true });
         expect(c.item(task).stage).toBe("Done");
         // Under work that is still open it reaches them, as before.
-        if (how === "was put away") c.act({ type: "accept", id: inner });
+        if (how === "was taken out of the plan") c.act({ type: "accept", id: inner });
         else c.move(inner, { stage: "Doing" });
         const other = nest("Measure it again", inner);
         send(reader, "claim", { id: other, expectedRevision: expectedRevision() });
@@ -773,7 +774,7 @@ test("a connector from before the levels learns the rule from the reply", async 
       ok: false,
       outdated: true,
       reason: "forbidden",
-      why: "The owner checks everything here themselves, so no agent closes it. It is already in review for them.",
+      why: "The owner reviews everything here themselves, so no agent closes it. It is already in review for them.",
     });
     // Its decide has no plan, so it hears what it can do instead.
     const fresh = c.act(issue("Cut the case"));
@@ -839,6 +840,7 @@ test("a full queue with the level still fits in one reply", async () => {
   const sessions = new Sessions(
     {
       get: (id) => projects.find((p) => p.id === id),
+      notes: allThere,
       all: () => projects,
       preferences: () => ({}),
       work: () => {
@@ -879,7 +881,7 @@ test("the guide's example of a close is one, and it says what an approval is", (
   expect(Object.keys(input)).toEqual(["projectId", "requestId", "expectedRevision", "action"]);
   expect(Object.keys(action)).toEqual(["type", "id", "request", "note"]);
   expect(agentGuide).toMatch(/`answer` with `outcome` `approved`.*That is no verdict: it hands/);
-  expect(agentGuide).toMatch(/A `timeGate` doesn't stop a check\./);
+  expect(agentGuide).toMatch(/A `timeGate` doesn't stop a review\./);
 });
 
 test("the guide's steps for a check work one after the other, with what it says to pass", async () => {
@@ -954,16 +956,14 @@ test("what agents read about the levels is the same everywhere, and promises not
   expect(told.decide).toMatch(/pass plan: true.*Leave out options, recommend, default and blocks/);
   expect(told.claim).toMatch(/If inspect gives it a plan, that has to be approved first/);
   expect(agentGuide).toContain("Only the owner marks an issue Done");
-  expect(told.inspect).toMatch(
-    /level is how much the owner checks there.*levelSays what that means/,
-  );
+  expect(told.inspect).toMatch(/level is the review level there.*levelSays what that means/);
   expect(agentGuide).toContain("`queue` and `inspect` give it as `level`");
   expect(told.queue).toMatch(/close closes it, but not in hands-on/);
   expect(told.requests).toMatch(/spotCheck marks work an agent closed/);
   expect(told.desktop).toMatch(/delegated, a close through work needs a note/);
   const all = [agentGuide, ...Object.values(told), ...Object.values(agentWords)].join("\n");
   // An agent named to check waits for step 8.
-  expect(all).not.toMatch(/agent (the owner names|who checks|named to check)/i);
+  expect(all).not.toMatch(/agent (the owner names|who reviews|named to review)/i);
   // Nor how often the owner looks, or how a close is picked.
   expect(all).not.toMatch(
     /one in (\w+ close|five|\d)|in five|per ?cent|%|random|drawn|the draw|picked|sample/i,

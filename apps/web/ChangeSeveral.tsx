@@ -4,12 +4,12 @@ import { type Outcome, type Patch, summarize } from "../../packages/core/bulk";
 import { Config, Options } from "./Settings";
 
 const choices = [
-  ["status", "Set the status to"],
-  ["priority", "Set the priority to"],
-  ["category:add", "Add the category"],
-  ["category:remove", "Take out the category"],
-  ["tag:add", "Add the tag"],
-  ["tag:remove", "Take out the tag"],
+  ["status", "Set status to"],
+  ["priority", "Set priority to"],
+  ["category:add", "Add category"],
+  ["category:remove", "Remove category"],
+  ["tag:add", "Add tag"],
+  ["tag:remove", "Remove tag"],
 ] as const;
 /** What is to change, and to what. */
 export type Change = { what: (typeof choices)[number][0]; value: string };
@@ -18,13 +18,13 @@ const why: Record<Outcome["result"], string> = {
   saved: "saved",
   unchanged: "nothing to change",
   limit: "it has 32 of them already, and that's the most it can have",
-  conflict: "somebody else changed it. Try again",
+  conflict: "someone else changed it. Try again",
   failed: "Hub couldn't save it. Try again",
 };
 
 /**
  * One change to several projects (B33). Each is saved on its own, and those that weren't are named
- * with the reason. It never offers to move a folder.
+ * with the reason.
  */
 export function ChangeSeveral({
   projects,
@@ -70,9 +70,9 @@ export function ChangeSeveral({
     }
   }
   return (
-    <section className="several" aria-label="Change several projects">
+    <section className="several" aria-label="Bulk edit">
       <strong>
-        {n ? `${n} ${n === 1 ? "project" : "projects"} ticked` : "Tick some projects"}
+        {n ? `${n} ${n === 1 ? "project" : "projects"} selected` : "Select projects"}
         {away > 0 && `, ${away} of them not shown here`}
       </strong>
       <select
@@ -101,7 +101,7 @@ export function ChangeSeveral({
         disabled={!value || busy || !n}
         onClick={() => void save()}
       >
-        {busy ? "Saving…" : n === 1 ? "Change 1 project" : `Change ${n} projects`}
+        {busy ? "Saving…" : n === 1 ? "Update 1 project" : `Update ${n} projects`}
       </button>
       <button type="button" className="soft" onClick={close}>
         Done

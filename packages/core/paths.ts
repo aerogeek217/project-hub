@@ -39,32 +39,3 @@ export function overlaps(a: string, b: string, platform: string) {
 export function samePath(a: string, b: string, platform: string) {
   return normalizeFolder(a, platform) === normalizeFolder(b, platform);
 }
-
-/** A whole volume: `C:\`, `/`, or a mounted macOS volume such as `/Volumes/Archive`. */
-export function isVolumeRoot(path: string, platform: string) {
-  const p = normalizeFolder(path, platform);
-  if (platform === "win32") return /^[a-z]:\\$/.test(p);
-  return p === "/" || (platform === "darwin" && /^\/volumes\/[^/]+$/.test(p));
-}
-
-const macSystem = [
-  "/System",
-  "/Library",
-  "/Applications",
-  "/usr",
-  "/bin",
-  "/sbin",
-  "/private",
-  "/etc",
-  "/var",
-  "/opt",
-  "/cores",
-];
-/** Locations a folder move must never touch. */
-export function systemRoots(platform: string, env: Record<string, string | undefined>) {
-  if (platform === "win32")
-    return [env.SystemRoot, env.ProgramFiles, env["ProgramFiles(x86)"]].filter(
-      (path): path is string => !!path,
-    );
-  return platform === "darwin" ? macSystem : [];
-}

@@ -65,16 +65,27 @@ export async function projectCard(page: Page, name: string) {
     .locator(".project-card")
     .filter({ has: page.getByRole("button", { name, exact: true }) });
 }
-/** The window that finds projects on this computer, from Projects. */
+/** The window that imports projects from this computer, from Projects. */
 export async function findProjects(page: Page) {
   await projects(page).getByRole("button", { name: "More for projects" }).click();
-  await projects(page).getByRole("button", { name: "Find projects on this computer" }).click();
+  await projects(page).getByRole("button", { name: "Import projects…" }).click();
 }
 /** Opens the Details of a project from its card, from any page. */
 export async function openProject(page: Page, name = "Synth") {
   const card = await projectCard(page, name);
   await card.getByRole("button", { name: `Details of ${name}`, exact: true }).click();
   await expect(view(page)).toHaveAccessibleName(name);
+}
+/** Who approves finished work, at the top of the open project (PH-117). */
+export const approval = (page: Page) => view(page).locator(".approval-pick");
+/** What in the project has another choice, beside that. */
+export const approvalExcept = (page: Page) => view(page).locator(".approval-except");
+export const approvalMenu = (page: Page) =>
+  page.getByRole("menu", { name: "Who approves finished work?", exact: true });
+/** Opens the window with everything there is to choose about it. */
+export async function approvalOptions(page: Page) {
+  await approval(page).click();
+  await approvalMenu(page).getByRole("menuitem", { name: "More options…", exact: true }).click();
 }
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
@@ -116,7 +127,7 @@ export async function projectIssues(page: Page, all = false) {
 /** Takes every filter off the list, those that are there at first included. */
 export async function everyIssue(page: Page) {
   const filter = (name: string) => view(page).getByRole("combobox", { name, exact: true });
-  await filter("Type").selectOption({ label: "Everything" });
+  await filter("Type").selectOption({ label: "All" });
   await filter("Status").selectOption({ label: "Every status" });
 }
 /** An issue in the list, on the board or in the backlog, by some of its words. */
@@ -125,8 +136,45 @@ export const issueRow = (page: Page, words: string | RegExp) =>
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
-/** What the panel says of an idea or a new bug, with the step that settles it (B153). */
-export const ideaIn = (page: Page) => issue(page).locator(".idea-view");
+/** Opens an issue beside any page, by its key (B181). */
+export async function find(page: Page, key: string) {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog").getByRole("combobox").fill(key);
+  await page.keyboard.press("Enter");
+  await expect(issue(page)).toBeVisible();
+}
+/** What the panel says of an idea or a new bug, with the step that settles it (B153, B181). */
+export const ideaIn = (page: Page) => issue(page).locator(".sheet, .idea-view").first();
+/** Where the open issue stands and who has to act, with the answers in it (B181). */
+export const strip = (scope: Page | Locator) =>
+  scope.getByRole("region", { name: "Status", exact: true });
+/** In one sentence, where it stands or what is open (B139, B181). */
+export const says = (scope: Page | Locator) => scope.locator(".sheet-says, .what-it-is");
+/** What is rarely needed of an issue. An epic and the forms have no such button (B181). */
+export async function details(scope: Locator) {
+  await expect(scope.locator(".sheet-head, h2").first()).toBeVisible();
+  const button = scope.getByRole("button", { name: /^Details( \d+ new)?$/ });
+  if (await button.isVisible()) await button.click();
+}
+/** Back from that to what there is to read and to answer. */
+export async function work(scope: Locator) {
+  const button = scope.getByRole("button", { name: /^Back to issue$/ });
+  if (await button.isVisible()) await button.click();
+}
+/** What names the open issue above everything: its kind, its key and its project. */
+export const head = (page: Page) => issue(page).locator(".panel-head, .sheet-head");
+/** The form for the open issue, from its Details. */
+export async function edit(page: Page) {
+  await details(issue(page));
+  await issue(page).getByRole("button", { name: "Edit", exact: true }).click();
+}
+/** The whole conversation about the open issue, of which the panel shows the last line (B181). */
+export async function allSaid(scope: Locator) {
+  const talk = scope.locator(".sheet-talk");
+  const button = talk.getByRole("button", { name: /^Show (it|all \d+)$/ });
+  if (await button.isVisible()) await button.click();
+  return talk;
+}
 /** Presses something in the menu of that step, in the panel or in the Inbox. */
 export async function chooseMore(scope: Locator, name: string) {
   await scope.getByRole("button", { name: "More to do with this" }).click();
@@ -134,9 +182,31 @@ export async function chooseMore(scope: Locator, name: string) {
 }
 /** The page together with the panel, for a test that goes from one to the other. */
 export const both = (page: Page) => page.locator("main > :is(.page, .issues-page), .issue-panel");
-/** What stage the open issue is in, and the way to change it. */
-export const status = (page: Page) =>
+/** The status of the open issue, which is only a label (PH-96). */
+export const status = (page: Page) => issue(page).locator(".sheet-status");
+export const expectStatus = (page: Page, name: string, o?: { timeout: number }) =>
+  expect(status(page)).toHaveText(`Status: ${name}`, o);
+/** The status that a new issue gets, in its form. */
+export const newStatus = (page: Page) =>
   issue(page).getByRole("combobox", { name: "Status", exact: true });
+/** What else can be done with the status of the open issue. */
+export const moveButton = (page: Page) =>
+  strip(issue(page)).getByRole("button", { name: "Move", exact: true });
+/** Does one of those. */
+export async function move(page: Page, name: string) {
+  await moveButton(page).click();
+  await strip(issue(page)).getByRole("button", { name, exact: true }).click();
+}
+/** The question before work is done that nobody has reviewed. */
+export const unchecked = (page: Page) =>
+  page.getByRole("alertdialog", { name: /^Nobody has reviewed .+ yet\. Mark (it|them) as done/ });
+export const sureDone = (page: Page) =>
+  unchecked(page).getByRole("button", { name: "Mark as done", exact: true }).click();
+/** Marks the open issue as done, and says yes to that nobody has reviewed it. */
+export async function markDone(page: Page) {
+  await move(page, "Mark as done");
+  await sureDone(page);
+}
 /** New issue › Task, for the project that is open or chosen, or else for the one named. */
 export async function newTask(page: Page, project?: string) {
   await topBar(page).getByRole("button", { name: "New issue" }).click();
@@ -150,32 +220,43 @@ export async function newTask(page: Page, project?: string) {
   await expect(issue(page).getByLabel("Title", { exact: true })).toBeFocused();
 }
 type FoldName =
-  | "Agents' own issues"
-  | "Questions and checks"
+  | "Agent subtasks"
+  | "Questions and reviews"
   | "Merged into this"
-  | "What this waits for"
-  | "Issues waiting for this"
+  | "Blocked by"
+  | "Blocking"
   | "Sessions"
-  | "Files it changes"
+  | "Affected files"
   | "Files and version"
   | "Version"
   | "Pull requests"
   | "Messages"
-  | "Who's working on this"
+  | "Assignment"
   | "Conversation"
-  | "Activity"
+  | "History"
+  | "About this issue"
   | "Details";
-/** A part of the open issue that starts closed. Opens it. */
+/** A part of the open issue that is behind Details or starts closed. Opens it. */
 export async function fold(page: Page, name: FoldName) {
+  await details(issue(page));
+  if (name === "Messages" && (await issue(page).locator(".sheet").count()))
+    return allSaid(issue(page));
   const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( \\(|$)`) });
   const part = issue(page).locator("details.fold", { has: summary });
   if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
     await part.locator("summary").first().click();
   return part;
 }
-/** Where the owner writes something new about the open issue, in its fold Messages (B150). */
+/** Where the owner writes something new about the open issue (B150). */
 export const writeBox = (page: Page) =>
   issue(page).getByRole("form", { name: "Write about this issue" });
+/** Where the owner reports on the open issue themselves, with a note, which its History keeps folded. */
+export async function report(page: Page) {
+  const own = (await fold(page, "History")).locator("details.sheet-own");
+  if (!(await own.evaluate((d) => (d as HTMLDetailsElement).open)))
+    await own.locator("> summary").click();
+  return own;
+}
 /** The fields of the form for work that stay folded until they are wanted. */
 export async function moreFields(page: Page) {
   const more = issue(page).locator(".work-form details.fold");
@@ -185,6 +266,7 @@ export async function moreFields(page: Page) {
 }
 /** Every part of the open issue, for a test that goes through them. */
 export async function unfold(page: Page) {
+  await details(issue(page));
   await expect(issue(page).locator("details.fold").first()).toBeVisible();
   for (const summary of await issue(page)
     .locator("details.fold:not([open]) > summary")
@@ -210,11 +292,17 @@ export async function command(page: Page, name: string) {
   await palette.getByRole("combobox").fill(name);
   await palette.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
-/** Opens one of the pages about agents from Settings. */
-export async function agentsPage(
-  page: Page,
-  name: "Agent access" | "Agent sessions" | "Where sessions come from",
-) {
+/** Opens Settings at one of its sections, and for the lists at one of those. */
+export async function openSettings(page: Page, section: string, list?: string) {
   await settingsButton(page).click();
-  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name }).click();
+  const box = page.getByRole("dialog", { name: "Settings" });
+  await box.getByRole("button", { name: section, exact: true }).click();
+  if (list) await box.getByRole("tab", { name: list }).click();
+  return box;
+}
+/** Opens one of the pages about agents from Settings. */
+export async function agentsPage(page: Page, name: "Agent access" | "Agent sessions") {
+  const box = await openSettings(page, "Agents");
+  const button = name === "Agent access" ? "Manage access" : "View sessions";
+  await box.getByRole("button", { name: button }).click();
 }

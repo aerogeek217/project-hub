@@ -32,6 +32,7 @@ import type { AgentWork } from "./agentWork";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Named, Parts, Said } from "./Said";
+import { useStatusOf } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age, lasted } from "./time";
@@ -277,6 +278,7 @@ export function AgentPane({
   all: readonly AgentRow[];
   answer: Answer;
 }) {
+  const statusOf = useStatusOf();
   const { now, open, openRow, chosen, choice, access } = props;
   const who = { name: agent.name, session: agent.session };
   const lead = agent.coordinator;
@@ -380,7 +382,7 @@ export function AgentPane({
         </Part>
       )}
       {sorted.length > 0 && (
-        <Part title="Sorted today">
+        <Part title="Decided today">
           <Rows name={`${agent.id}:sorted`} rows={sorted}>
             {(one) => (
               <li key={one.id} className="agents-sorted">
@@ -404,7 +406,7 @@ export function AgentPane({
       {!shows && agent.state === "idle" && !finished.length && !sorted.length && (
         <Last rows={lastOf(chosen, row.mark ? who : { name: agent.name })} now={now} />
       )}
-      <Part title="Comes next">
+      <Part title="Up next">
         {next.length > 0 ? (
           <Rows name={`${agent.id}:next`} rows={next}>
             {(work) => (
@@ -416,7 +418,7 @@ export function AgentPane({
           </Rows>
         ) : (
           <p className="agents-none">
-            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in the backlog that's ready.
+            Nothing yet. <bdi>{row.name}</bdi> can take the next ready issue in the backlog.
           </p>
         )}
       </Part>
@@ -426,7 +428,10 @@ export function AgentPane({
             {(work) => (
               <li key={work.item.id}>
                 <WorkLink work={work} at="agents-finished" open={open} />
-                <span className="agents-by">{standsWords(work.item)}</span>
+                {/* Delivered work still waits for a look, and is only done once someone closed it. */}
+                <span className="agents-by">
+                  {work.item.stage === "Review" ? "In review" : statusOf(work.item)}
+                </span>
               </li>
             )}
           </Rows>
@@ -435,8 +440,6 @@ export function AgentPane({
     </>
   );
 }
-/** Delivered work still waits for a look, and is only done once somebody closed it. */
-export const standsWords = (item: Item) => (item.stage === "Review" ? "In review" : "Done");
 
 /** What stopped, in a sentence. */
 const stoppedWords = (one: Lapsed | Resting, who: string, now: number) =>
@@ -462,6 +465,7 @@ function Works({
   /** The project named above, which the work then needn't name. */
   mine: string | undefined;
 }) {
+  const statusOf = useStatusOf();
   const all = [
     ...works.map((work) => ({ work, stop: undefined })),
     ...stopped.map((stop) => ({ work: stop, stop })),
@@ -518,7 +522,7 @@ function Works({
             {agentWork && tasks.length > 0 && (
               <ul
                 className="agents-tasks"
-                aria-label={`Agents' own issues under ${key(project, item)}`}
+                aria-label={`Agent subtasks under ${key(project, item)}`}
               >
                 {tasks.map((task) => (
                   <li key={task.id}>
@@ -531,7 +535,7 @@ function Works({
                             : task.worker.name}
                         </bdi>
                       ) : (
-                        task.stage
+                        statusOf(task)
                       )}
                     </span>
                   </li>
@@ -548,7 +552,7 @@ function Works({
 function Last({ rows, now }: { rows: LastReport[]; now: number }) {
   return (
     rows.length > 0 && (
-      <Part title="What it did last">
+      <Part title="Latest reports">
         <Log rows={rows} now={now} />
       </Part>
     )
@@ -597,9 +601,9 @@ export function SessionPane({
         </Part>
       )}
       <p className="agents-none">
-        Hub can't tell which agent this is. Hub can only read the session, so you answer it in its
-        own window.
-        {quietMs !== null && ` ${harness} doesn't tell Hub when it waits for you.`}
+        Hub can read this session but can't tell which agent it is. To answer it, go to the
+        session's own window.
+        {quietMs !== null && ` ${harness} doesn't let Hub know when it's waiting for you.`}
       </p>
     </>
   );
@@ -619,11 +623,11 @@ export function GonePane({
     <>
       <header className="agents-head">
         <div>
-          <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "Not here any more"}</h2>
+          <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "No longer available"}</h2>
           <p>
             {session
-              ? "This session isn't in the list any more. Either it ended, or it isn't working or asking anything right now."
-              : "This agent isn't in the list any more."}
+              ? "This session is no longer in the list. It has either ended or gone idle."
+              : "This agent is no longer in the list."}
           </p>
         </div>
       </header>

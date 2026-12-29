@@ -395,6 +395,79 @@ test("a mention waits on the name in it, until it is dealt with (PH-15)", async 
   b.store.close();
 });
 
+test("one call clears every mention up to a time, and nothing that waits for an answer (B188)", async () => {
+  const b = await bench();
+  const { start, reply, kinds, says, waits } = talk(b);
+  const clear = (who: string, mentionsUntil: string, more: Reply = {}) =>
+    b.ask(b.p, who, "acknowledge", { mentionsUntil }, more);
+  const queue = (who: string) =>
+    (b.ask(b.p, who, "queue").asked as Reply[]).map((d) => `${d.kind} ${d.subject}`);
+  at(1);
+  const one = start("App/one", { kind: "update", subject: "Bus", to: null, body: "@Nav @Systems" });
+  reply("App/one", one, "@Nav, and the pitot?");
+  // What waits for an answer from it: a question to its name, and an answer to its question.
+  start("App/one", { subject: "Unit", to: { kind: "Agent", name: "Nav" }, body: "@Nav, which?" });
+  const own = start("Nav/a", { subject: "Colour", body: "Which one?" });
+  reply("Systems/a", own, "@Nav: blue", { answer: true });
+  at(2);
+  const later = start("App/one", { kind: "update", subject: "Later", to: null, body: "@Nav" });
+  // An answer that names it comes as that, and is an answer all the same.
+  const stays = ["mention Colour", "question Unit"];
+  expect(queue("Nav/a").sort()).toEqual([
+    ...["mention Bus", "mention Bus", "mention Colour", "mention Later", "question Unit"],
+  ]);
+  const before = b.get(b.p);
+
+  const requestId = uuid();
+  const done = { ok: true, mentionsUntil: iso(1), marked: 2, revision: before?.revision };
+  expect(clear("Nav/a", iso(1), { requestId })).toMatchObject(done);
+  expect(queue("Nav/a").sort()).toEqual(["mention Colour", "mention Later", "question Unit"]);
+  // For every session of that name, and for nobody else. The project has no new entry.
+  expect(kinds("Nav/b", { mine: true, waiting: true })).not.toContain("mention Bus");
+  expect(queue("Systems/a")).toContain("mention Bus");
+  expect(b.get(b.p)).toEqual(before);
+  // Sent again it says the same, and anew it finds nothing.
+  expect(clear("Nav/a", iso(1), { requestId })).toMatchObject(done);
+  expect(clear("Nav/a", iso(1))).toMatchObject({ ok: true, marked: 0 });
+  expect(clear("Systems/a", iso(1), { requestId })).toMatchObject({
+    ok: false,
+    reason: "conflict",
+  });
+
+  // What the owner wrote stays until Hub has given it to an agent of this name.
+  at(3);
+  says(one, { type: "reply", to: null, body: "@Nav look at this" });
+  expect(clear("Nav/a", iso(3))).toMatchObject({
+    ...{ ok: true, marked: 1, left: 1 },
+    says: "One message from the owner that you haven't been given yet stays in your queue. Read it there.",
+  });
+  expect(queue("Nav/a").sort()).toEqual(["mention Bus", ...stays]);
+  expect(JSON.stringify(b.ask(b.p, "Nav/a", "queue").asked)).toContain("@Nav look at this");
+  // Another session of that name may clear it too, since one of them has it.
+  expect(clear("Nav/b", iso(3))).toMatchObject({ ok: true, marked: 1 });
+  expect(queue("Nav/a").sort()).toEqual(stays);
+  // The owner's marks are theirs.
+  reply("App/one", later, "@Owner @Nav");
+  const waiting = waits();
+  clear("Nav/a", iso(3));
+  expect(waits()).toEqual(waiting);
+
+  // What makes no sense says so, and changes nothing.
+  reply("App/one", later, "@Nav again");
+  const wrong = (payload: object, more: Reply = {}) =>
+    b.ask(b.p, "Nav/a", "acknowledge", payload, more);
+  expect(wrong({ mentionsUntil: iso(4) })).toMatchObject({
+    ...{ ok: false, reason: "invalid", why: expect.stringContaining("hasn't come yet") },
+  });
+  for (const payload of [{ mentionsUntil: iso(3), id: later }, { id: later }, {}])
+    expect(wrong(payload)).toMatchObject({
+      ...{ ok: false, reason: "invalid", why: expect.stringContaining("mentionsUntil alone") },
+    });
+  expect(wrong({ mentionsUntil: iso(3) }, { write: false })).toMatchObject({ ok: false });
+  expect(queue("Nav/a").sort()).toEqual(["mention Colour", "mention Later", "question Unit"]);
+  b.store.close();
+});
+
 test("following adds all that comes after, and muting leaves what names the reader (PH-15)", async () => {
   const b = await bench();
   const { p, get } = b;
@@ -670,7 +743,7 @@ test("what an agent was never given stays in its feed, and what turns a discussi
   // It says something of its own, which answers neither. The one it never got comes now.
   reply("App/one", id, "I'll look at the panel meanwhile.");
   expect(rows()).toMatchObject([{ event: `reply@${stop}`, count: 1, unread: 0 }]);
-  // How it was settled comes before what somebody said to that.
+  // How it was settled comes before what someone said to that.
   at(2);
   const long = `${"Because of the pins. ".repeat(80)}But never above 40 knots.`;
   resolve("Systems/a", id, { rationale: long });
@@ -688,7 +761,7 @@ test("what an agent was never given stays in its feed, and what turns a discussi
   const [again] = rows();
   expect(again).toMatchObject({ kind: "reopened", count: 3, reopened: { cut: true } });
   expect(again.reopened.reason).toHaveLength(1500);
-  // A coordinator still sees the question nobody answers once somebody chats in it.
+  // A coordinator still sees the question nobody answers once someone chats in it.
   const open = start("App/one", { subject: "Which map?" });
   write("Lead/one", open, { type: "watch", how: "follow" });
   const lead = () => rows("Lead/one", {}).filter((row: Reply) => row.discussion === open);

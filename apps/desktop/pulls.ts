@@ -33,6 +33,7 @@ import { Conflict } from "../../packages/core/index";
 import { itemNumbers } from "../../packages/core/keys";
 import type { Pulled } from "../../packages/core/merged";
 import { pullRows, repositoryLink, sameRepo } from "../../packages/core/pulls";
+import { SyncClosed } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
 import {
   mostRequests,
@@ -52,6 +53,7 @@ export const refreshMs = 10_000;
 export const pauseMs = 5 * 60_000;
 
 /** Asks the owner in a native prompt, with cancel as the default. */
+export type { Prompt };
 export type Confirm = (prompt: Prompt) => Promise<boolean>;
 export type PullsSourceOptions = {
   profile: string;
@@ -579,9 +581,9 @@ export function pullsSource(o: PullsSourceOptions) {
     const left = same(used) && newest();
     if (!left) return late();
     try {
-      o.record(p.id, left.revision, got.remote);
+      await o.record(p.id, left.revision, got.remote);
     } catch (error) {
-      if (error instanceof Conflict) return stopped("changed");
+      if (error instanceof Conflict || error instanceof SyncClosed) return stopped("changed");
       throw error;
     }
     // Known to be private from here on, so a permission to read it without a key has ended.

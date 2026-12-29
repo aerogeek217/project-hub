@@ -6,9 +6,10 @@ import {
   LocationError,
   locationAction,
 } from "../../packages/contracts/locations";
-import { Conflict } from "../../packages/core";
+import { Conflict, storageWhy } from "../../packages/core";
 import { previousLocation, propose, sameDirectory } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
+import { atOnce, type Through } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 
@@ -23,17 +24,17 @@ export interface Prompts {
 }
 function describe({ before, after }: LocationDelta) {
   if (!after) return `${before?.path}\n\nYour files stay where they are.`;
-  if (!before)
-    return `${after.path}\n\nHub only remembers where it is. It copies nothing and changes nothing in it.`;
+  if (!before) return `${after.path}\n\nLinking doesn't copy or change anything in this folder.`;
   const identity = sameDirectory(before, after)
-    ? "It's the same folder in another place."
-    : "This isn't the folder that was linked before. Only go on if you know it's the right one.";
-  return `Linked until now\n${before.path}\n\nLinked from now on\n${after.path}\n\n${identity} Your files stay where they are.`;
+    ? "It's the same folder in another location."
+    : "This isn't the folder that was linked before. Only continue if you're sure it's the right one.";
+  return `Current folder\n${before.path}\n\nNew folder\n${after.path}\n\n${identity} Your files stay where they are.`;
 }
 export async function manageLocation(
   store: Store,
   input: unknown,
   prompts: Prompts,
+  through: Through = atOnce,
 ): Promise<LocationResult> {
   const parsed = locationAction.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
@@ -61,7 +62,7 @@ export async function manageLocation(
     const [question, yes] = {
       attach: [`Link this ${name} to ${titled(current.title)}?`, "Link"],
       relink: [`Link ${titled(current.title)} to another ${name}?`, "Change link"],
-      detach: [`Remove the link from ${titled(current.title)} to this ${name}?`, "Remove link"],
+      detach: [`Unlink this ${name} from ${titled(current.title)}?`, "Unlink"],
     }[action.action] as [string, string];
     if (!(await prompts.confirm(question, describe(delta), yes)))
       return { ok: false, reason: "cancelled" };
@@ -69,14 +70,16 @@ export async function manageLocation(
       const state = await checkLocation(candidate);
       if (state !== "available") return { ok: false, reason: state };
     }
-    prompts.authorize?.();
-    const { revision } = newest(current.revision);
-    const project = store.setLocation({ ...action, expectedRevision: revision }, candidate);
+    const project = await through(() => {
+      prompts.authorize?.();
+      const { revision } = newest(current.revision);
+      return store.setLocation({ ...action, expectedRevision: revision }, candidate);
+    });
     return { ok: true, project };
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" };
     if (error instanceof LocationError && error.code !== "available")
       return { ok: false, reason: error.code };
-    return { ok: false, reason: "storage" };
+    return { ok: false, reason: "storage", ...storageWhy(error) };
   }
 }

@@ -45,30 +45,30 @@ export async function searchDocs(query: string, projectId?: string): Promise<Doc
   return r.type === "search" ? r.hits : [];
 }
 
-const notRead = (words: string) => `${words}. Not read.`;
+const notRead = (words: string) => `${words}, so no docs are shown.`;
 const stateWords: Record<DocLocation["state"], string> = {
   available: "",
-  missing: notRead("Folder missing"),
-  offline: notRead("Drive offline"),
-  changed: notRead("Identity changed"),
-  inaccessible: notRead("Access unavailable"),
-  unsafe: notRead("Unsafe path"),
-  "invalid-git": notRead("Git root missing"),
-  slow: "Reading took too long. Showing what was read in time.",
-  synced: "Left unread until you open Docs, because reading can download files.",
+  missing: notRead("Hub can't find this folder"),
+  offline: notRead("The drive isn't connected"),
+  changed: notRead("There's a different folder in its place now"),
+  inaccessible: notRead("Hub can't open this folder"),
+  unsafe: notRead("Hub can't use this path"),
+  "invalid-git": notRead("This is no longer a Git repository"),
+  slow: "Reading took too long, so some docs may be missing here.",
+  synced: "Hub only reads this folder when you open Docs, because reading it can download files.",
 };
 const refusalWords: Record<DocRefusal, string> = {
   link: "a link",
   "not-plain": "not a plain file",
-  name: "a name Hub won't read",
+  name: "skipped because of its name",
   "other-device": "on another drive",
-  unreadable: "could not be read",
+  unreadable: "couldn't be read",
 };
 const problemWords: Record<DocProblem, string> = {
-  gone: "This document is no longer there, or its folder was relinked. Refresh to list the docs again.",
+  gone: "This document is no longer available, or its folder link has changed. Refresh to update the list.",
   "too-large": "Too large to show here. Open it in your editor.",
-  unavailable: "Its linked folder is not available now.",
-  refused: "Hub won't read this file now: it is a link or not a plain file.",
+  unavailable: "Hub can't open this document's folder right now.",
+  refused: "Hub won't open this file. It may now be a link, on another drive or not a plain file.",
 };
 const bytes = (n: number) => (n < 1024 ? `${n} bytes` : `${Math.round(n / 1024)} KiB`);
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -189,7 +189,7 @@ function Reader({ doc, projectId, place }: { doc?: DocEntry; projectId: string; 
       ) : format === "slow" ? (
         <>
           <p className="doc-state">
-            This document took too long to format, so it is shown as written.
+            This document took too long to format, so it's shown as plain text.
           </p>
           <pre className="doc-plain">{text}</pre>
         </>
@@ -233,8 +233,8 @@ function LinkedDocs({ project, open, nav }: { project: Project; open?: string; n
     <>
       <div className="docs-bar">
         <p>
-          Read from this project's linked folders. Hub never changes these files.
-          {index && ` Read ${agoFrom(index.builtAt, Date.now())}.`}
+          Hub reads these files but never changes them.
+          {index && ` Last read ${agoFrom(index.builtAt, Date.now())}.`}
         </p>
         <button
           type="button"
@@ -252,7 +252,7 @@ function LinkedDocs({ project, open, nav }: { project: Project; open?: string; n
       )}
       {failed && (
         <p className="doc-state" role="alert">
-          Hub could not read the docs. Try Refresh.
+          Hub couldn't read the docs. Try Refresh.
         </p>
       )}
       {index?.limited && (
@@ -282,8 +282,8 @@ function LinkedDocs({ project, open, nav }: { project: Project; open?: string; n
                 )}
                 {location.synced && location.state !== "synced" && (
                   <p className="doc-state">
-                    This folder is in {location.synced}. Hub reads it only when you open Docs,
-                    because reading can download files.
+                    This folder is in {location.synced}. Hub only reads it when you open Docs,
+                    because that can download files.
                   </p>
                 )}
                 {folders.map(({ folder, docs }) => (
@@ -390,7 +390,7 @@ export function DocsPage({
         {bridge ? (
           <LinkedDocs project={project} open={doc} nav={nav} />
         ) : (
-          <p className="doc-state">Docs from linked folders are read by the desktop app.</p>
+          <p className="doc-state">Docs from linked folders only show up in the desktop app.</p>
         )}
       </section>
       <section className="docs-notes" aria-labelledby="docs-notes">

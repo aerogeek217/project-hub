@@ -4,6 +4,8 @@ packages:
 allowBuilds:
   electron-winstaller: false
   esbuild: true
+  # Its script only makes the command start faster. The tests start the program itself.
+  workerd: false
 # Builder and node-gyp still resolve advisory-affected archives and matchers.
 overrides:
   "tar@7": 8.1.8

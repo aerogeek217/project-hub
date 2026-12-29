@@ -93,10 +93,10 @@ export function ideaNow(
 ): IdeaNow {
   const is = now.get(was.id);
   if (is) return is;
-  const gone = { ...was, gone: true as const, moved: "This idea isn't in Hub any more" };
+  const gone = { ...was, gone: true as const, moved: "This idea is no longer in Hub" };
   // One without a project is told of where it ended.
   if (!was.project || !was.item)
-    return ended(was.of) ? { ...was, moved: "Not waiting here any more" } : gone;
+    return ended(was.of) ? { ...was, moved: "No longer waiting here" } : gone;
   const project = projects.get(was.project.id);
   const item = project && workspace(project).items.get(was.of);
   if (!project || !item) return gone;
@@ -105,9 +105,9 @@ export function ideaNow(
     issueRows(project).get(item.id)?.away ??
     (takenIn(item)
       ? item.kind === "Epic"
-        ? `An epic under ${display([...lanes], item.lane)} now`
-        : "An issue now"
-      : "Not an idea any more");
+        ? `Became an epic under ${display([...lanes], item.lane)}`
+        : "Became an issue"
+      : "No longer an idea");
   return { ...stays, project, item, title: item.title, moved };
 }
 /** The whole column where it stood, and each card as it is now. What it counts is so now. */
@@ -135,14 +135,14 @@ export const placesOfIdeas = (
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 /** "4 ideas", for the head of a page. */
 export const ideasWords = (n: number) => many(n, "idea", "ideas");
-/** "2 more from agents aren't sorted yet", which shows them. `more` is whether others stand above. */
+/** "2 more from agents are new", which shows them. `more` is whether others stand above. */
 export function theirsLine(rows: readonly IdeaCard[], more: boolean) {
-  if (!rows.length) return "None from agents any more";
+  if (!rows.length) return "None from agents now";
   const kept = rows.filter(({ theirs }) => theirs === "kept").length;
   const from = `${rows.length} ${more ? "more " : ""}from agents`;
-  if (!kept) return `${from} ${rows.length === 1 ? "isn't" : "aren't"} sorted yet`;
+  if (!kept) return `${from} ${rows.length === 1 ? "is" : "are"} new`;
   if (kept === rows.length) return `${from} ${kept === 1 ? "was" : "were"} kept for later`;
-  return `${from} aren't sorted yet or were kept for later`;
+  return `${from} are new or kept for later`;
 }
 /** Whose idea a card is and since when: the words, the agent that is named in them, and the time. */
 export function ideaFrom({ project, item, of, from, at }: IdeaCard) {

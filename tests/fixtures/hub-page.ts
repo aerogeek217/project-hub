@@ -18,6 +18,9 @@ export async function openHub(
   const { changedEvent } = await load<typeof import("../../packages/contracts")>(
     "../../packages/contracts/index.ts",
   );
+  const { newOnly } = await load<typeof import("../../packages/core/since")>(
+    "../../packages/core/since.ts",
+  );
   // Two agents never write in the same millisecond, but here a quick computer does it, and then
   // nothing says which of them came first.
   const { agent } = hub;
@@ -46,7 +49,12 @@ export async function openHub(
       return result;
     },
     hubWaiting: (sure?: string) => hub.waiting(sure),
-    hubWork: (input: unknown) => hub.work(input),
+    // As the desktop answers, with only what the page doesn't have (B160).
+    hubWork: (input: unknown) => newOnly(hub.work(input), input),
+    hubNotes: (input: unknown) => {
+      const { projectId, revisions } = input as { projectId: string; revisions: number[] };
+      return [...hub.store.notes(projectId, revisions)];
+    },
     hubAccess: () => ({
       grants: hub.grants.map(({ name, projectId, silent }) => ({
         ...{ id: name, name, started: 0, ...(silent ? {} : { heard: [] }) },
@@ -70,12 +78,13 @@ export async function openHub(
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: () => hub.hubAccess?.(),
         discuss: (input: unknown) => hub.hubDiscuss?.(input),
         discussionsWaiting: (sure?: string) => hub.hubWaiting?.(sure),
         work: (input: unknown) => hub.hubWork?.(input),
+        notes: (input: unknown) => hub.hubNotes?.(input),
         ...Object.fromEntries(
           names.map((name) => [name, (input: unknown) => hub[`also_${name}`]?.(input)]),
         ),

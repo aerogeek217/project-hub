@@ -93,7 +93,7 @@ function remotesSay(sent: readonly One[], lost: readonly FolderFacts[], pulls: r
     const heard = all.filter(({ said }) => said.why !== "unfetched");
     const [first, ...rest] = (heard.length ? heard : all).sort(latest);
     if (!first) return [];
-    // Which of them heard last isn't known, or the last one doesn't have the commit any more.
+    // Which of them heard last isn't known, or the last one no longer has the commit.
     const mixed =
       rest.some((one) => heardAt(one) === heardAt(first) && one.said.main !== first.said.main) ||
       (first.said.main === "in" &&

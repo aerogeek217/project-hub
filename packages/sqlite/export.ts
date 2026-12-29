@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "../contracts";
 import type { DiscussionEntry, Voice } from "../contracts/discussions";
@@ -8,6 +8,7 @@ import { author, list } from "../core";
 import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
 import { levelNames, levelsIn } from "../core/levels";
+import { whatIsLeft, withNotes } from "../core/notes";
 import { isPlan, planEndings } from "../core/plans";
 import { isSpot, type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
@@ -18,7 +19,55 @@ import { projectSessions } from "../core/workSession";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
 
-const kindWords = { decide: "Decide", verify: "Verify", review: "Review" } as const;
+/** How much text is put together before it goes to the disk. A string can't be much over 512 MB. */
+const textMost = 4 * 1024 * 1024;
+function writeParts(file: string, parts: Iterable<string>) {
+  const to = openSync(file, "wx");
+  try {
+    let text = "";
+    for (const part of parts) {
+      text += part;
+      if (text.length < textMost) continue;
+      writeFileSync(to, text);
+      text = "";
+    }
+    writeFileSync(to, text);
+  } finally {
+    closeSync(to);
+  }
+}
+function* joined(lines: Iterable<string>) {
+  let first = true;
+  for (const line of lines) {
+    yield first ? line : `\n${line}`;
+    first = false;
+  }
+}
+/**
+ * The text that `JSON.stringify(value, null, 2)` gives, in parts (B185): one for each entry of a
+ * project's history, which is the deepest that grows without end.
+ */
+export function* jsonParts(value: unknown, depth = 5, indent = ""): Generator<string> {
+  const entries =
+    depth > 0 && value !== null && typeof value === "object"
+      ? Object.entries(value).filter(([, v]) => Array.isArray(value) || v !== undefined)
+      : [];
+  if (!entries.length) {
+    yield (JSON.stringify(value, null, 2) ?? "null").replaceAll("\n", `\n${indent}`);
+    return;
+  }
+  const [open, close] = Array.isArray(value) ? "[]" : "{}";
+  const inner = `${indent}  `;
+  for (const [i, [key, v]] of entries.entries()) {
+    const name = Array.isArray(value) ? "" : `${JSON.stringify(key)}: `;
+    yield `${i ? "," : open}\n${inner}${name}`;
+    yield* jsonParts(v, depth - 1, inner);
+  }
+  yield `\n${indent}${close}`;
+}
+const writeJson = (file: string, value: unknown) => writeParts(file, jsonParts(value));
+
+const kindWords = { decide: "Decide", verify: "Owner's review", review: "Review" } as const;
 const outcomeWords: Record<Outcome, string> = {
   answered: "answered",
   dismissed: "dismissed",
@@ -42,7 +91,7 @@ const endingWords = {
 function requestLine(r: Request, key: (id: string) => string) {
   const d = r.raise.decide;
   const parts = [
-    `request · ${isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.kind === "Agent" ? r.for.name : "a coordinator"}` : ""}`,
+    `request · ${isSpot(r) ? "Worth a look" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.kind === "Agent" ? r.for.name : "a coordinator"}` : ""}`,
     `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
   ];
   if (d) parts.push(`${isPlan(r) ? "says" : "asks"} ${JSON.stringify(d.question)}`);
@@ -57,13 +106,13 @@ function requestLine(r: Request, key: (id: string) => string) {
   }
   const chosen = d && s.choice !== undefined ? d.options[s.choice] : undefined;
   const more = [
-    ...(s.unchecked ? ["not checked by the owner"] : []),
+    ...(s.unchecked ? ["not reviewed by the owner"] : []),
     ...(s.doneBy ? [`says ${JSON.stringify(s.doneBy)} did the work`] : []),
     ...(chosen ? [`chose ${JSON.stringify(chosen.title)}`] : []),
     ...(s.bug ? [`filed bug ${key(s.bug)}`] : []),
     ...(s.followUps?.length ? [`added follow-ups ${s.followUps.map(key).join(", ")}`] : []),
     ...(s.closes?.length ? [`closed bugs ${s.closes.map(key).join(", ")}`] : []),
-    ...(s.next ? ["passed on to the owner's Verify"] : []),
+    ...(s.next ? ["passed on to the owner's review"] : []),
   ];
   return [...parts, [settled, ...more].join(", ")].join(" · ");
 }
@@ -126,7 +175,9 @@ function requirementLines(p: Project) {
     const parts = [
       record.ref ? `${record.ref} (${hubKey(p, view)})` : hubKey(p, view),
       status === "proposed" && proposal ? `proposed by ${proposal.by}` : statusWords[status],
-      ...(status === "verified" && checked ? [`checked by the owner at v${checked.revision}`] : []),
+      ...(status === "verified" && checked
+        ? [`reviewed by the owner at v${checked.revision}`]
+        : []),
       ...(record.for === "technical" ? ["technical"] : []),
       ...(work.length
         ? [`work ${work.map((id) => keys.get(id) ?? id.slice(0, 8)).join(", ")}`]
@@ -181,7 +232,7 @@ function discussionLines(
  * came of it, and each text that counts now as a page of its own. Nothing reads them back in.
  */
 function writeRules(dir: string, entries: readonly RuleEntry[], projects: readonly Project[]) {
-  writeFileSync(join(dir, "rules.json"), JSON.stringify({ version: 1, entries }, null, 2));
+  writeJson(join(dir, "rules.json"), { version: 1, entries });
   const texts = [...rulesIn(entries).texts.values()].filter(({ away }) => !away);
   if (!texts.length) return;
   const folder = join(dir, "rules");
@@ -212,40 +263,39 @@ export async function exportCatalog(profile: string, destination: string) {
     // Everything the owner has, also the projects they took out of Hub, marked as such (B145).
     const removed = store.showRemoved();
     const removedAt = new Map(removed.map(({ projectId, at }) => [projectId, at]));
-    const data = list(store);
+    // With every note whole, as the history has them, or what is left of it (B160).
+    const { projects, ...all } = list(store);
+    const data = {
+      ...all,
+      projects: projects.map((p) => withNotes(p, whatIsLeft(p, store.notes))),
+    };
     const planning = store.planning();
     stage(destination, (dir) => {
-      writeFileSync(join(dir, "definitions.json"), JSON.stringify(store.preferences(), null, 2));
-      writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
+      writeJson(join(dir, "definitions.json"), store.preferences());
+      writeJson(join(dir, "projects.json"), data);
       // Which of them are out of Hub, and since when.
-      writeFileSync(join(dir, "removed.json"), JSON.stringify({ version: 1, removed }, null, 2));
+      writeJson(join(dir, "removed.json"), { version: 1, removed });
       // Current and retired key prefixes, so earlier keys still resolve (ADR 0029).
       const prefixes = store.prefixes();
-      writeFileSync(join(dir, "keys.json"), JSON.stringify({ version: 1, prefixes }, null, 2));
+      writeJson(join(dir, "keys.json"), { version: 1, prefixes });
       // What Tools & runs and named launches left stays in the export (ADR 0067).
       const records = data.projects.flatMap((p) => {
         const left = store.readOperations(p.id);
         return left ? [{ projectId: p.id, ...left }] : [];
       });
-      writeFileSync(join(dir, "operations.json"), JSON.stringify({ version: 1, records }, null, 2));
+      writeJson(join(dir, "operations.json"), { version: 1, records });
       const discussions = data.projects.flatMap((p) =>
         store.discussions(p.id).map((entries) => ({ projectId: p.id, entries })),
       );
-      writeFileSync(
-        join(dir, "discussions.json"),
-        // With what was given to whom, and who follows or mutes what (PH-15).
-        JSON.stringify({ version: 1, discussions, ...store.readers() }, null, 2),
-      );
+      // With what was given to whom, and who follows or mutes what (PH-15).
+      writeJson(join(dir, "discussions.json"), { version: 1, discussions, ...store.readers() });
       const acknowledgements = data.projects.flatMap((p) =>
         store.acknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
       );
       const alerts = data.projects.flatMap((p) =>
         store.alertAcknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
       );
-      writeFileSync(
-        join(dir, "acknowledgements.json"),
-        JSON.stringify({ version: 1, acknowledgements, alerts }, null, 2),
-      );
+      writeJson(join(dir, "acknowledgements.json"), { version: 1, acknowledgements, alerts });
       const titles = new Map(data.projects.map((p) => [p.id, p.title]));
       const titleOf = (id: string) => titles.get(id);
       writeRules(dir, store.ruleEntries(), data.projects);
@@ -267,10 +317,11 @@ export async function exportCatalog(profile: string, destination: string) {
         const retired = prefixes.filter((k) => k.projectId === p.id && !k.current);
         if (retired.length)
           lines.push(`    retired prefixes · ${retired.map((k) => k.key).join(", ")}`);
-        for (const { github, launch, revision } of p.history) {
+        for (const { github, launch, computer, revision } of p.history) {
           if (github !== undefined)
             lines.push(`    v${revision} · GitHub · ${JSON.stringify(github)}`);
           if (launch) lines.push(`    v${revision} · launch · ${JSON.stringify(launch)}`);
+          if (computer) lines.push(`    v${revision} · ${computer} · the details are missing`);
         }
         const { items, documents } = workspace(p);
         lines.push(...levelLines(p));
@@ -297,10 +348,7 @@ export async function exportCatalog(profile: string, destination: string) {
             );
         lines.push("");
       }
-      writeFileSync(
-        join(dir, "planning.json"),
-        JSON.stringify({ version: 1, entries: planning }, null, 2),
-      );
+      writeJson(join(dir, "planning.json"), { version: 1, entries: planning });
       for (const entry of planning) {
         lines.push(
           `## Planning record ${entry.expected + 1}`,
@@ -310,7 +358,7 @@ export async function exportCatalog(profile: string, destination: string) {
         );
       }
       for (const r of records) lines.push("## Operations", "", `    ${JSON.stringify(r)}`, "");
-      writeFileSync(join(dir, "projects.md"), lines.join("\n"));
+      writeParts(join(dir, "projects.md"), joined(lines));
     });
   } finally {
     store.close();

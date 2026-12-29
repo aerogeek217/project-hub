@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { readingOf } from "./readings";
 
 /**
  * Two tiers (ADR 0044, B59). The owner's tier holds the work the owner files
@@ -9,27 +10,46 @@ import type { Item } from "../contracts/work";
  * work rules can use it without an import cycle.
  */
 
+/** The last value for each project ID, of each projection that is kept. */
+const allById: { delete(id: string): void }[] = [];
+/**
+ * Lets go of what is kept for a project beyond its own object, for a program that has more of them
+ * than its memory holds (B102). Whatever is asked for next is worked out again.
+ */
+export function forgetProject(id: string) {
+  for (const byId of allById) for (const one of [id, `${id} other`]) byId.delete(one);
+}
+/** Projects that say something else than the one with that ID and revision does. */
+const others = new WeakSet<Project>();
+/** Keeps what is worked out of this apart from what is worked out of the project itself (B106). */
+export function otherReading(p: Project): Project {
+  others.add(p);
+  return p;
+}
 /**
  * Cache a pure projection per project object and, because a reload gives every
  * project a new object, by ID and a stamp of the history it came from.
  * Revision alone could repeat after a restore followed by new writes; the last
- * entry's time tells those apart.
+ * entry's time tells those apart. One that Hub had to read again from its
+ * history is another reading (B160).
  */
 export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
   const cache = new WeakMap<Project, T>();
   const byId = new Map<string, { stamp: string; value: T }>();
+  allById.push(byId);
   return (p) => {
     const hit = cache.get(p);
     if (hit !== undefined) return hit;
-    const stamp = `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}`;
-    const kept = byId.get(p.id);
+    const id = others.has(p) ? `${p.id} other` : p.id;
+    const stamp = `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}:${readingOf(p)}`;
+    const kept = byId.get(id);
     if (kept?.stamp === stamp) {
       cache.set(p, kept.value);
       return kept.value;
     }
     const value = compute(p);
     cache.set(p, value);
-    byId.set(p.id, { stamp, value });
+    byId.set(id, { stamp, value });
     return value;
   };
 }
@@ -53,7 +73,7 @@ export function perObject<P extends object, T>(compute: (p: P) => T): (p: P) => 
  */
 export const takenIn = ({ suggestion }: Item) =>
   suggestion === undefined || suggestion === "accepted";
-/** Whether an item waits in triage for somebody to say what becomes of it. */
+/** Whether an item waits in triage for someone to say what becomes of it. */
 export const waitsInTriage = ({ suggestion }: Item) => suggestion === "open";
 /**
  * Whether Hub wrote an entry to park an idea when it was updated, and not the owner or an agent
@@ -84,7 +104,7 @@ export const ownersReport = (item: Item, made: ReadonlySet<string>) =>
 const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtask";
 
 /** Where an agent's task sits: a subtask directly under an issue or subtask, never a suggestion. */
-export function placedAsTask(item: Item, items: ReadonlyMap<string, Item>) {
+export function placedAsTask(item: Item, items: Pick<ReadonlyMap<string, Item>, "get">) {
   return (
     item.kind === "Subtask" &&
     item.suggestion === undefined &&
@@ -107,7 +127,11 @@ export function madeIn(p: Project): ReadonlySet<string> {
 /** The same for a project as it is, worked out once. */
 export const agentMade = perProject(madeIn);
 /** Whether an item is an agent's task beside the others as they are in `items`, now or at an earlier moment. */
-export function taskAmong(item: Item, items: ReadonlyMap<string, Item>, made: ReadonlySet<string>) {
+export function taskAmong(
+  item: Item,
+  items: Pick<ReadonlyMap<string, Item>, "get">,
+  made: Pick<ReadonlySet<string>, "has">,
+) {
   return made.has(item.id) && !item.ownerCheck && placedAsTask(item, items);
 }
 

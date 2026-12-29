@@ -12,14 +12,15 @@ import {
 } from "../../packages/core/issuesBoard";
 import { type Listed, stageOf, whoWords } from "../../packages/core/issuesPage";
 import { asksFirst } from "../../packages/core/settle";
+import { type StatusMove, statusMoves } from "../../packages/core/statusMoves";
 import { focusRow } from "./focusRow";
 import { EpicName, IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
-import { MoreMenu } from "./MoreMenu";
+import { type MenuChoice, MoreMenu } from "./MoreMenu";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
-import { InMessages } from "./Waiting";
+import { Connected, InMessages } from "./Waiting";
 
 /** How many cards a column shows at first, and how many more each time. */
 export const boardStep = 50;
@@ -43,9 +44,11 @@ export function IssueBoard({
   held,
   hold,
   move,
+  make,
   toOlder,
   toFresh,
   today,
+  now,
   asks,
   ideas,
   idea,
@@ -71,10 +74,13 @@ export function IssueBoard({
   held: Listed | undefined;
   hold: (row: Listed | undefined) => void;
   move: (row: Listed, to: Definition) => Promise<void>;
+  /** What its menu offers. */
+  make: (row: Listed, move: StatusMove) => Promise<void>;
   /** The list of all that is done, and of the bugs nobody has sorted yet. */
   toOlder: (column: string) => void;
   toFresh: () => void;
   today: string;
+  now: number;
   /** What agents' sessions ask of the owner, by row. */
   asks: ReadonlyMap<string, string>;
   /** The ideas, which stand first (B153), and how many there are now. */
@@ -88,7 +94,8 @@ export function IssueBoard({
   /** The epic that everything here is in, as the filters have it. */
   epic: string;
 } & Opens) {
-  const { stages } = useContext(Config);
+  const { stages, review } = useContext(Config);
+  const there = useContext(Connected);
   const talk = useContext(InMessages);
   const [over, setOver] = useState<string>();
   const follow = useFollow(box);
@@ -98,12 +105,39 @@ export function IssueBoard({
   const [opened, open] = useState<{ looksAt: string; id: string }>();
   let start = opened?.looksAt === looksAt ? opened.id : undefined;
   if (!start) {
-    start = opensOn(board, asks, ideas);
+    start = opensOn(board, asks, { standard: { review, now }, there }, ideas);
     if (start) open({ looksAt, id: start });
   }
   const alone = [column, start, first?.id].find(
     (one) => one === ideasId || board.columns.some(({ id }) => id === one),
   );
+  /** What waits in a card comes before any other status, so its menu leads there and has nothing else. */
+  function choicesOf(row: Listed): MenuChoice[] {
+    if (row.gone) return [];
+    const on = [".more-menu>button", ".pick"];
+    const { project: p, item } = row;
+    const first = asksFirst(p, item, undefined);
+    const toDo = stages.find(({ semantic }) => semantic === "To do");
+    if (first && toDo) {
+      const name = `Open its ${first.is === "check" ? "review" : first.is}`;
+      return [{ id: "waits", name, run: () => void move(row, toDo) }];
+    }
+    return [
+      ...statusMoves(p, item, { now, talk, prefs: { stages } }).map((to) => ({
+        ...{ id: to.to.id, name: to.name, not: to.not },
+        run: () => void follow(row.id, on, () => make(row, to)),
+      })),
+      ...(isNew(row)
+        ? [
+            {
+              id: ideasId,
+              name: "Move to Ideas",
+              run: () => void follow(row.id, on, () => toIdea(row)),
+            },
+          ]
+        : []),
+    ];
+  }
   function onColumn({ id }: BoardColumn) {
     const semantic = stages.find((stage) => stage.id === id)?.semantic as Item["stage"] | undefined;
     /** Wherever a card would go that waits for a check or for the owner, that opens instead. */
@@ -182,7 +216,7 @@ export function IssueBoard({
                   {freshWords(fresh)}.{" "}
                   {fresh > 0 && (
                     <button type="button" className="text-link" onClick={toFresh}>
-                      Show in the list
+                      Show in list
                     </button>
                   )}
                 </p>
@@ -212,37 +246,10 @@ export function IssueBoard({
                       <h3>
                         <PickIssue row={row} {...opens} />
                       </h3>
-                      <MoreMenu
-                        label={`Move ${row.item.title}`}
-                        title="Move"
-                        choices={[
-                          ...(row.gone ? [] : stages)
-                            .filter(({ id }) => row.away || id !== stageOf(row, stages))
-                            .map((stage) => ({
-                              id: stage.id,
-                              name: `Move to ${stage.name}`,
-                              run: () =>
-                                void follow(row.id, [".more-menu>button", ".pick"], () =>
-                                  move(row, stage),
-                                ),
-                            })),
-                          ...(!row.gone && isNew(row)
-                            ? [
-                                {
-                                  id: ideasId,
-                                  name: "Move to Ideas",
-                                  run: () =>
-                                    void follow(row.id, [".more-menu>button", ".pick"], () =>
-                                      toIdea(row),
-                                    ),
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
+                      <CardMenu title={row.item.title} choices={choicesOf(row)} />
                     </div>
                     <div className="issue-card-says">
-                      <IssueNotes row={row} today={today} asks={asks} />
+                      <IssueNotes row={row} today={today} now={now} asks={asks} />
                     </div>
                     <p className="dim">
                       <IssueSign row={row} />
@@ -272,7 +279,7 @@ export function IssueBoard({
                 <p className="dim">
                   {olderWords(older)}.{" "}
                   <button type="button" className="text-link" onClick={() => toOlder(id)}>
-                    Show everything that's done
+                    Show all done
                   </button>
                 </p>
               )}
@@ -283,3 +290,6 @@ export function IssueBoard({
     </>
   );
 }
+/** None where nothing can be done with the card, as while an agent works on it. */
+const CardMenu = ({ title, choices }: { title: string; choices: MenuChoice[] }) =>
+  choices.length > 0 && <MoreMenu label={`Move ${title}`} title="Move" choices={choices} />;

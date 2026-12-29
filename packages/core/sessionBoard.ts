@@ -6,6 +6,7 @@ import {
   type AssignmentClock,
   assignmentClock,
   ownEntries,
+  ownersReview,
   type Stint,
   stateOf,
   stints,
@@ -230,10 +231,10 @@ export function startWords(
   const { items } = workspace(p);
   const names = (ids: string[]) => listed(ids.map(key));
   if (item.lease && Date.parse(item.lease.until) > now.getTime())
-    return `${item.worker?.name ?? "Somebody"} is working on this`;
+    return `${item.worker?.name ?? "Someone"} is working on this`;
   if (item.hold) return `${holdWords}: ${item.hold}`;
   const unmet = blockedBy(item, items);
-  if (unmet.length) return `Waiting for ${names(unmet)}`;
+  if (unmet.length) return `Blocked by ${names(unmet)}`;
   const taken = reservedBy(item, items, sharing(p, now.getTime()));
   if (taken.length) {
     const others = [...new Set(taken.map((t) => t.id))];
@@ -241,7 +242,7 @@ export function startWords(
   }
   const gate = gateOf(p, item, items, now);
   if (gate?.reason === "sessionPaused") return "The work session is paused";
-  if (gate) return "Needs a new work session, and has to be given out again";
+  if (gate) return "Needs a new work session, and has to be assigned again";
   if (plan && plan !== "approved") return planLines[plan];
   return "Ready to start";
 }
@@ -250,7 +251,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
   const { item, clock, group } = row;
   const { time, at: on, key } = names;
   const last = row.holds.at(-1);
-  const who = last?.worker?.name ?? "Somebody";
+  const who = last?.worker?.name ?? "Someone";
   const out: BoardLine[] = [];
   /** When it was last delivered, or last left Review for corrections. */
   const changed = (to: "Review" | "Doing") =>
@@ -269,7 +270,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
     const since = item.assignment ? ` ${on(item.assignment.assigned)}` : "";
     out.push({
       text: to
-        ? `Given to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
+        ? `Assigned to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
         : `Any agent can take this${allowed && `, with ${allowed} to do it`}`,
     });
   } else if (last && group === "free") {
@@ -281,7 +282,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
         how === "released"
           ? `${who} gave this back ${at}`
           : how === "handedOff"
-            ? `Handed over to ${last.ended?.to ?? "anyone"} ${at}, but not started again yet`
+            ? `Handed over to ${last.ended?.to ?? "anyone"} ${at}, but not picked up yet`
             : how === "reviewed" || how === "returned"
               ? `Sent back ${at}`
               : `${who} was taken off this ${at}`,
@@ -300,7 +301,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
       over
         ? {
             // Without a clock here, the limit is that of a session that has ended.
-            text: `${who} is still working on this, but the time for it ended ${clock?.cutoff ? on(clock.cutoff) : "with an earlier work session"}`,
+            text: `${who} is still working on this, but the time for it ran out ${clock?.cutoff ? on(clock.cutoff) : "with an earlier work session"}`,
             tone: "open",
           }
         : {
@@ -310,7 +311,9 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
           },
     );
   } else if (last && group === "review")
-    out.push({ text: `${who} finished this ${on(changed("Review") ?? last.last.at)}` });
+    out.push({
+      text: `${ownersReview(p, item) ? "You put this up for review" : `${who} finished this`} ${on(changed("Review") ?? last.last.at)}`,
+    });
   if (group === "waiting" || group === "free") {
     const start = startWords(p, item, now, key, row.plan);
     // It was freed only when nothing at all stands in its way (ADR 0056).

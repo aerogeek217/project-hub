@@ -169,7 +169,7 @@ test("on a full disk the owner reads that nothing was saved, and the same goes a
   j.replies = ["full", "full"];
   expect(await j.send(j.entries, note(lamp))).toEqual({
     ...{ ok: false, entries: j.entries },
-    text: "The disk is full, so nothing was saved. Try again once there's more room on it.",
+    text: "The disk is full, so nothing was saved. Try again once there's more space.",
   });
   expect(await j.send(j.entries, note(lamp))).toMatchObject({ ok: true });
   expect(messagesIn(j.entries, lamp)).toHaveLength(2);
@@ -244,7 +244,7 @@ test("a new project says which of its words an agent wrote (B91)", async () => {
       `Message 4, by the agent \`${scout}\`:\n> It is bright`,
     ].join("\n\n"),
   );
-  const read = "In the project all of this is recorded as yours, so read it first.";
+  const read = "The project will show all of this as yours, so read it first.";
   expect(notYours(said)?.text).toBe(`${theirs} wrote message 3. ${scout} wrote message 4. ${read}`);
   const [first, ...rest] = said;
   if (!first) throw Error("No idea");
@@ -389,7 +389,7 @@ test("an idea without a project keeps every word, with a category and a question
   expect(reported("idea", both).description).toBe("Opening question: Which wood?");
   expect(freeIdea(both)).toMatchObject({ prompt: "Which wood?", text: "Lamp" });
   expect(alongWords(both)).toBe(
-    "The opening question goes into its description. The category “Workshop” isn't kept.",
+    "The opening question goes into its description. The category “Workshop” won't be kept.",
   );
   expect(alongWords({ ...text, category: "General" })).toBeUndefined();
   expect(tooLong("idea", { ...text, more: "x".repeat(7990), question: "Why?" })).toBeGreaterThan(0);
@@ -442,18 +442,18 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   const lamp = await j.write(opening);
   expect(await undoFree(send, j.entries, lamp)).toEqual({
     ok: true,
-    text: "Undone. You can still find “Lamp” under Ideas, and put it back.",
+    text: "Undone. You can still find and restore “Lamp” under Ideas.",
   });
   await j.write({ type: "back", ideaId: lamp });
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
   expect(await undoFree(send, j.entries, lamp)).toEqual({
     ok: false,
-    text: "“Lamp” stays, because it is in a project already.",
+    text: "Hub kept “Lamp”, because it is already in a project.",
   });
   // One the window lost sight of: the owner hears that, and can press again.
   expect(await undoFree(send, [], lamp)).toEqual({
     ok: false,
-    text: "Hub couldn't take that back. Try again.",
+    text: "Hub couldn't undo that. Try again.",
     again: true,
   });
 });
@@ -487,11 +487,11 @@ test("what a yes would do for an idea with no project is worked out as if it wer
 
 test("the form says for which project it kept the words, when that is another one (B65)", () => {
   const { p, other } = new IdeaDesk(now);
-  const here = "This is what you had here before. Cancel clears it.";
+  const here = "This is your earlier draft. Cancel clears it.";
   expect([keptWords(p, p), keptWords(undefined, undefined)]).toEqual([here, here]);
-  expect(keptWords(p, other.p)).toBe("This is what you had before, for Synth. Cancel clears it.");
+  expect(keptWords(p, other.p)).toBe("This is your earlier draft, for Synth. Cancel clears it.");
   expect(keptWords(undefined, p)).toBe(
-    "This is what you had before, for no project yet. Cancel clears it.",
+    "This is your earlier draft, for an idea without a project. Cancel clears it.",
   );
 });
 
@@ -508,7 +508,7 @@ test("what became of an idea is said with where it went (B65)", async () => {
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
   expect(became([j.d.p])).toMatchObject({
     short: "Put in Synth, as SY-1",
-    words: "You put this in Synth. It goes on there as SY-1.",
+    words: "You put this in Synth. It's SY-1 there.",
     to: { label: "Open SY-1" },
   });
   expect(became([])).toEqual({
@@ -528,13 +528,13 @@ test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
   const sorted = sortLater(d.p, new Set(), now);
   expect(plannedLater(sorted)).toBe(1);
   expect(sortedWords([sorted], plannedLater(sorted))).toBe(
-    "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.",
+    "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later is now planned.",
   );
   expect(sortedWords([sorted], 0)).toBe(
     "When Hub was updated, it turned 2 issues from Later into ideas.",
   );
   expect(sortedWords([sorted], 5, "Some day")).toContain(
-    "When Hub was updated, it turned 2 issues from Some day into ideas. The other 5 in Some day count as planned now.",
+    "When Hub was updated, it turned 2 issues from Some day into ideas. The other 5 in Some day are now planned.",
   );
   // The history of each says the same, and never the word for it inside.
   const entry = sorted.history.at(-1);

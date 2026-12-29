@@ -15,6 +15,7 @@ import {
   doneByWords,
   drawsNothing,
   forCoordinator,
+  isCheck,
   isSpot,
   listed,
   openOn,
@@ -146,7 +147,7 @@ export function checkText(p: Project, r: Request): CheckText {
 export function concernSentence(p: Project, r: Request) {
   const { review, tasks } = reportedOn(p, r.on);
   const under = concernText(tasks.flatMap((t) => t.concerns));
-  const from = tasks.length > 1 ? "agents' own issues under it" : "an agent's own issue under it";
+  const from = tasks.length > 1 ? "some of the agent subtasks" : "one of the agent subtasks";
   const who = sentBy(p, r) ?? "The agent";
   if (review.length)
     return `${who} reported ${concernText(review)}${under ? `, and ${from} reported ${under}` : ""}.`;
@@ -228,7 +229,7 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
       const parked = item.suggestion === "parked";
       stays.push({
         item,
-        why: parked ? "kept for later, stays open" : "won't be done, stays that way",
+        why: parked ? "kept for later, so it stays open" : "won't be done",
       });
       continue;
     }
@@ -355,15 +356,15 @@ export const tooLarge = (p: Project): ReadonlySet<string> => gathered(p).over;
  * What shows of an agent's text before Show all, or undefined when all of it
  * does. It is cut by characters and by lines, and while it is cut, blank lines
  * in a row count as one, so no run of them can push the answer off the page.
- * Text only a little over is not worth cutting.
+ * Text only a little over is not worth cutting. `more` says that this is only the start of it.
  */
-export function cutText(text: string, max: number, lines = 12): string | undefined {
+export function cutText(text: string, max: number, lines = 12, more = false): string | undefined {
   const rows = rowsOf(text);
-  if (text.length <= max * 1.2 && rows.length <= lines * 1.25) return undefined;
+  if (!more && text.length <= max * 1.2 && rows.length <= lines * 1.25) return undefined;
   const kept = closed(rows);
   const all = kept.join("\n");
   const short = clip(kept.slice(0, lines).join("\n"), max).trimEnd();
-  return short.length < all.trimEnd().length ? `${short}\u2026` : short;
+  return more || short.length < all.trimEnd().length ? `${short}\u2026` : short;
 }
 const rowsOf = (text: string) => text.split(/\r\n|[\n\u2028\u2029]/);
 /** Lines with one blank one for every run of them, and none at either end. */
@@ -468,16 +469,16 @@ const lookedAt = perProject((p): ReadonlyMap<string, RequirementView[]> => {
   }
   return out;
 });
-/** How such a close reads instead of "not checked by you". Undefined for any other. */
+/** How such a close reads instead of "not reviewed by you". Undefined for any other. */
 export function sinceWords(p: Project, close: { agent?: string; spot?: string; doneBy?: string }) {
   const needs = close.spot && lookedAt(p).get(close.spot);
   if (!needs) return undefined;
   const names =
     needs.length > 3
-      ? `all ${needs.length} requirements it was made for`
+      ? `all ${needs.length} requirements it was for`
       : listed(needs.map((view) => needName(p, view)));
   const by = `Closed by ${close.agent ?? "an agent"}${doneByWords(close.doneBy, close.agent)}`;
-  return `${by}. You checked ${names} since.`;
+  return `${by}. You've since reviewed ${names}.`;
 }
 
 export type SpotCheckRow = {
@@ -526,6 +527,15 @@ export function spotChecks(projects: Project[], now: number, open?: string): Spo
 }
 
 /**
+ * The row of the spot check of one issue that the owner hasn't answered. The Inbox leaves it out
+ * after two weeks, or once they passed all it was made for, and on the issue they can still answer.
+ */
+export function spotRowOn(project: Project, item: string): string | undefined {
+  const spot = spotOn(project, item);
+  return spot && requestRowId(project, spot.id);
+}
+
+/**
  * How a request stands or ended, in the owner's words: who has it, or what became of it. A plan
  * needs its project, which says what has happened to its work since.
  */
@@ -553,14 +563,14 @@ export function settledWords(r: Request, p?: Project): string {
       return "you sent it back";
     case "approved":
       // Handed on by a coordinator, it opened the owner's own check.
-      return forCoordinator(r) && s.next ? `left to you by ${by}` : `approved by ${by}`;
+      return forCoordinator(r) && s.next ? `passed on to you by ${by}` : `approved by ${by}`;
     case "changes":
       return `sent back by ${by}`;
     case "ended":
-      if (s.why === "superseded") return "replaced by a newer check";
+      if (s.why === "superseded") return "replaced by a newer review";
       if (s.why === "closed") return `${by} closed it`;
       if (isSpot(r)) return `${by} reopened it`;
-      return s.why === "returned" ? "the work was sent back" : "it was taken back";
+      return s.why === "returned" ? "the work was sent back" : "it was withdrawn";
   }
 }
 
@@ -594,14 +604,14 @@ export function wentWords(
   // It leaves the list by itself, and nothing else has happened to it (B63).
   if (!s && isSpot(r)) {
     const left =
-      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "isn't in this list any more";
-    return { text: `${key} ${left}. You can still check it on its own page.` };
+      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "is no longer on this list";
+    return { text: `${key} ${left}. You can still review it on its page.` };
   }
   if (!s)
     return {
       text: item?.heldFor
-        ? `${key} waits for your answer to a question first. This check comes back after that.`
-        : `${key} is on hold. This check comes back once you take it off hold.`,
+        ? `You need to answer a question about ${key} first. This review will come back after that.`
+        : `${key} is on hold. This review will come back once you take it off hold.`,
     };
   if (isPlan(r)) {
     const next = nextPlan(p, r);
@@ -615,11 +625,13 @@ export function wentWords(
     open.find((one) => one.kind === "verify") ??
     // The owner can settle what waits for a coordinator too, also when they had their own (B63).
     open.find(forCoordinator) ??
+    // So they can with one that names an agent (B181).
+    open.find(isCheck) ??
     spotOn(p, r.on);
   const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return { text: `${uncheckedWords(by, s.doneBy)}.`, ...to };
-  if (r.kind === "decide") return { text: "This question isn't open any more." };
+  if (r.kind === "decide") return { text: "This question is no longer open." };
   // Left to the owner by a coordinator, which opened a check of their own in the same write (B63).
   const left =
     forCoordinator(r) &&
@@ -634,11 +646,11 @@ export function wentWords(
     return {
       text: isSpot(newer)
         ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy, closerOf(newer))}.`
-        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator checks it" : ""}.`,
+        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator will review it" : ""}.`,
       ...to,
     };
   }
-  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
+  if (s.outcome !== "ended") return { text: `${key} was already reviewed.` };
   const soon = first ? " first" : "";
   const text = {
     superseded: `${by} finished ${key} again.`,

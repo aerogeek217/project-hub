@@ -1,5 +1,5 @@
 /* Finished work in Git (B164): one quiet line on the issue, and a list in the project's Details. */
-.panel-body .commit-line{margin:0;padding:0;border:0;font-size:13.5px;line-height:1.5;color:#46544d}
+:is(.panel-body,.sheet) .commit-line{margin:0;padding:0;border:0;font-size:13.5px;line-height:1.5;color:#46544d}
 .commit-line>summary{padding:4px 2px;overflow:hidden;font-weight:400;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .commit-line>summary:hover{color:#14513f}
 .commit-line>summary:focus-visible{outline:3px solid #329681;outline-offset:-3px}

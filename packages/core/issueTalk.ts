@@ -32,7 +32,7 @@ export function standsOn(p: Project, id: string): Item | undefined {
   return at;
 }
 
-/** Somebody who has some work, and since when. */
+/** Someone who has some work, and since when. */
 type Holder = { who: NonNullable<Discussion["to"]>; since: string };
 /** Where a topic stands, and what follows from that. */
 export type Spot = {
@@ -61,7 +61,7 @@ function heldBy(p: Project, item: Item): Holder[] {
   }
   return [{ who: isOwner(who) ? { kind: "Owner" } : who, since }];
 }
-/** The steps that somebody works on, by the issue that they show on. */
+/** The steps that someone works on, by the issue that they show on. */
 const stepsOn = perProject((p) => {
   const { items, agent } = facts(p);
   const out = new Map<string, Item[]>();
@@ -92,7 +92,7 @@ function theirsBy(entries: readonly ItemEntry[], from: string, before: boolean) 
 }
 /**
  * Whether a question about some work is the owner's when it names nobody. It is once they have the
- * issue, from when it was put there on, and it stays theirs until they give the issue to somebody
+ * issue, from when it was put there on, and it stays theirs until they give the issue to someone
  * else themselves. So no agent makes it its own by claiming the issue, handing it on or merging it.
  */
 function ownersOn(p: Project, about: string, since: string) {
@@ -190,7 +190,7 @@ export function overWith(d: Discussion, spot: Spot | undefined, moving = false) 
   );
   return asked < spot.away.at && (putTo(d, spot, moving)?.kind !== "Owner" || spot.away.owner);
 }
-/** Whether something was written on this issue since somebody has it, so it's news to them. */
+/** Whether something was written on this issue since someone has it, so it's news to them. */
 export const isNews = (x: { at: string; on: string | null }, spot: Spot, { since }: Holder) =>
   x.at >= since && spot.has(x.on);
 /**

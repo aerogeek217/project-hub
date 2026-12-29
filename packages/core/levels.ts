@@ -27,8 +27,10 @@ import {
   planWords,
   takesPlans,
 } from "./plans";
+import { closedSays } from "./reach";
 import {
   deliveredHere,
+  helperCounts,
   itsOwnWords,
   ledItself,
   listed,
@@ -44,7 +46,6 @@ import {
   reviewsItself,
   roundCounts,
   sentIt,
-  sessionsCount,
   unanswered,
   type Who,
   withTheOwner,
@@ -141,7 +142,7 @@ export type Standing = {
   coordinator?: string;
 };
 
-/** The levels by name, as the owner reads them. */
+/** The levels by name, as agents and exports have them. The owner's words are in levelPage.ts. */
 export const levelNames: Record<ReviewLevel, string> = {
   "hands-on": "Hands-on",
   checkpoints: "Checkpoints",
@@ -149,22 +150,22 @@ export const levelNames: Record<ReviewLevel, string> = {
 };
 /** What a level refuses, or what is refused about a level, in plain words. */
 export const levelWords = {
-  set: "Only the owner sets how much they check.",
+  set: "Only the owner sets the review level.",
   lists:
     "Only the owner changes the lists in Settings, such as the issue types and the order of priorities. You can add a category or a tag to the end of its list. Ask the owner for anything else.",
-  same: "That changes nothing about how much you check here.",
-  area: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
+  same: "That changes nothing about who approves finished work here.",
+  area: "Choose who approves finished work for the project, or for one of its areas: a top-level epic you have taken in.",
   package: "Pick one epic or up to 20 issues that are still in this project.",
   packageDone: "There's no open issue in there. Pick work that still has something to do.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
-  triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
-  dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
+  triage: "Only the owner takes in or drops work here. Leave it in their triage.",
+  dismiss: "Only the owner drops work here. If you think it should go, ask them with decide.",
   restore:
-    "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
-  ownersAway: "The owner put this away, so leave it.",
+    "Only the owner restores work that was dropped or parked here. Send it to their triage with issue, and say why.",
+  ownersAway: "The owner dropped this, so leave it.",
   freeIdea:
     "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
-  byHand: "Put in review by hand, this would wait for the owner with nothing to check.",
+  byHand: "Put in review by hand, this would wait for the owner with nothing to review.",
   closeWithNote: "Close this with close and a note, once it is in review.",
   heldWithNote:
     "It is on hold. Once the hold is lifted, close it with close and a note, while it is in review.",
@@ -172,8 +173,8 @@ export const levelWords = {
   heldNote:
     "It is on hold. Once the hold is lifted, close it with a note that says what you checked and how. It may be all the owner sees.",
   spot: "Only the owner answers a spot check.",
-  putAway: "Hub picked this work for the owner to look at, so only they put it away.",
-  putAwayOwed: "This is with the owner, who hasn't answered yet, so only they put it away.",
+  putAway: "Hub picked this work for the owner to look at, so only they drop it.",
+  putAwayOwed: "This is with the owner, who hasn't answered yet, so only they drop it.",
 } as const;
 
 /** A level alone, as a project and an area have it: who coordinates is apart from it (B138). */
@@ -282,7 +283,7 @@ export function openWork(
 /**
  * What is wrong with the work the owner picked for a session, or undefined (B138): it is one epic
  * or a few issues that they have taken in, with something open of theirs in it. A session with
- * nothing to do in its package would only have somebody else close work.
+ * nothing to do in its package would only have someone else close work.
  */
 export function packageWrong(
   p: Project,
@@ -388,7 +389,7 @@ export function byHandWords(
   return `${levelWords.byHand} ${how}`;
 }
 
-/** Work somebody has begun and nobody has finished. */
+/** Work someone has begun and nobody has finished. */
 const begun = ({ stage }: Item) => stage === "Doing" || stage === "Review";
 /**
  * How it stands with the plan for an item, as agents read it: only for the owner's issues and
@@ -728,7 +729,7 @@ export function loosened(
   if (!named) return undefined;
   const key = itemKeys(p).get(named.id) ?? named.id.slice(0, 8);
   return named.less
-    ? `This would put ${key} where the owner checks less. Only the owner does that.`
+    ? `This would put ${key} where the owner reviews less. Only the owner does that.`
     : `This would change who may close ${key}. Only the owner does that.`;
 }
 
@@ -763,31 +764,31 @@ export const agentWords = {
   held: "This is on hold, so nobody closes it until the hold is lifted. Read this again then.",
   owners:
     "As it stands only the owner closes this, whatever the level here, so send it to review once it's finished.",
-  bug: "A failed check found this bug, so its review closes it unless something in it has to go to the owner.",
+  bug: "This bug comes from a failed review, so sending it to review closes it unless something in it has to go to the owner.",
   bugHandsOn:
-    "The owner checks everything here, so send this fix to review, and they see it in their next check.",
+    "The owner reviews everything here, so send this fix to review, and they see it in their next review.",
   handsOn:
-    "The owner checks everything here, so no agent closes their work or decides on findings: send what you finish to review.",
+    "The owner reviews everything here, so no agent closes their work or decides on findings: send what you finish to review.",
   planNeeded:
     "The owner approves plans here first: send yours with decide and plan: true, and don't start until they say go ahead.",
   planWaiting: "A plan for this waits for the owner, so nobody starts until they say go ahead.",
   planApproved:
-    "The owner said go ahead to a plan for this. Read it with requests, claim the work and follow it, then send it to review for them to check.",
+    "The owner said go ahead to a plan for this. Read it with requests, claim the work and follow it, then send it to them with review.",
   planTurnedDown:
     "The owner turned down the last plan for this. Read why with requests, then send a new one with decide and plan: true.",
   triage: "Only the owner takes in work here, so leave this until they do.",
   own: "You did or filed this yourself, so you can't close it. Once it's finished, send it to review.",
   ownDelegated:
-    "This is your own, so another agent closes it once it's in review. If a helper of yours does it, you may, once you have checked it.",
-  withOwner: "This is with the owner to check, so leave it to them.",
+    "This is your own, so another agent closes it once it's in review. If a helper of yours does it, you may, once you have reviewed it.",
+  withOwner: "This is with the owner for review, so leave it to them.",
   // A grant for one project has no tool that closes the owner's work.
   sendCheckpoints: "Send finished work here to review. You can't close it.",
   sendDelegated:
-    "Agents check each other's work here, so send yours to review and the owner or another agent closes it, never you.",
+    "Agents review each other's work here, so send yours to review and the owner or another agent closes it, never you.",
   small:
     "You may close what someone else did here if it's small and internal and its tests pass, with a note that says what you checked and how. New features, visible changes and security go to the owner.",
   delegated:
-    "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+    "Agents review each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
 } as const;
 /** Whether Hub has heard from an agent with full access of this name in the last hours. */
 export const heard = (there: There | undefined, name: string) =>
@@ -845,35 +846,39 @@ export function awaySays(names: readonly string[], there: There | undefined) {
  */
 export const ledWords = {
   delegated: (name: string) =>
-    `Send finished work here to review. ${name} checks and closes it, so don't ask the owner to.`,
+    `Send finished work here to review. ${name} reviews and closes it, so don't ask the owner to.`,
   away: (name: string, there?: There) =>
-    `Send finished work here to review. ${name} checks and closes work here, but ${awaySays([name], there)}, so for now it goes to the owner.`,
+    `Send finished work here to review. ${name} reviews and closes work here, but ${awaySays([name], there)}, so for now it goes to the owner.`,
   checkpoints: (name: string) =>
     `Send finished work here to review. ${name} looks at it first, closes what is small and internal, and passes the rest on to the owner.`,
   sent: (name: string) =>
     `This is in review, and only ${name} or the owner closes it, so go on with something else.`,
+  /** Where that agent did some of it. */
+  theirs: (name: string) =>
+    `Send finished work here to review. ${name} closes work here, but did some of this one, so it goes to the owner.`,
+  sentOwn: "This is in review, and only the owner closes it, so go on with something else.",
   /** What that agent reads itself. */
   yours:
-    "You check finished work here. Close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+    "You review finished work here. Close it with a note that says what you checked and how, send it back, or leave it to the owner.",
   /** The same at Checkpoints. */
   small:
-    "You check finished work here first. Close with a note only what is small, internal and tested. Hand new features, visible changes, security and doubts to the owner, or send it back.",
+    "You review finished work here first. Close with a note only what is small, internal and tested. Hand new features, visible changes, security and doubts to the owner, or send it back.",
   own: "You did this or part of it yourself, so you can't close it: once it's in review, only the owner does.",
   ownDelegated:
-    "You did this or part of it yourself, so only the owner closes it once it's in review. If a helper of yours did it, you may, once you have checked it.",
+    "You did this or part of it yourself, so only the owner closes it once it's in review. If a helper of yours did it, you may, once you have reviewed it.",
   /** While it waits for whoever was asked to look first. */
   ownWaits: (names: string) =>
-    `You did this or part of it yourself. It waits for a check by ${names}, and after that only the owner closes it.`,
-  /** For what it has only filed or begun: that isn't doing it, once somebody else has. */
+    `You did this or part of it yourself. It waits for a review by ${names}, and after that only the owner closes it.`,
+  /** For what it has only filed or begun: that isn't doing it, once someone else has. */
   begun:
-    "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes.",
+    "Once another agent sends this to review, you review it and close it. What you send in yourself, only the owner closes.",
   begunSmall:
     "Once another agent sends this to review, you look at it before the owner, and close it if it's small and internal. What you send in yourself, only the owner closes.",
   begunDelegated:
-    "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
+    "Once another agent sends this to review, you review it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
   /** For an epic or a milestone that isn't ready to be looked at as a whole. */
   whole:
-    "Once everything under this is done or put away, you check it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
+    "Once everything under this is done or dropped, you review it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
   /** Goes before any of these where an agent is asked to look first. */
   first: (name: string) => `This names ${name} to look at it first.`,
 } as const;
@@ -888,10 +893,10 @@ export const reviewerWords = (name: string) =>
 /** What an approved plan means while nobody can claim the work: `then` is when they can. */
 export const planLater = (then: string) =>
   `The owner said go ahead to a plan for this. Nobody can claim it now, so read the plan with requests and claim the work ${then}.`;
-/** The same for work somebody else has a live claim on. */
+/** The same for work someone else has a live claim on. */
 export const claimedWords = (worker: Item["worker"]) => {
   const owner = worker?.kind === "Human" && worker.name === "Owner";
-  const who = owner ? "The owner" : (worker?.name ?? "Somebody else");
+  const who = owner ? "The owner" : (worker?.name ?? "Someone else");
   return `${who} is working on this now, so you can't close it before they let go of it.`;
 };
 /** The same for an agent's own step, by how it stands with the owner's work it is for. */
@@ -946,6 +951,10 @@ export function levelSays(
   }: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
   const { names: called } = standard;
+  const has = item.lease?.client === client && Date.parse(item.lease.until) > now;
+  const begins = item.stage === "To do" || item.stage === "Doing";
+  const closed = begins && !has ? closedSays(p, client, item, items, now) : undefined;
+  if (closed) return closed;
   // Nobody starts on it before its epic's turn, whatever else is said of it (B153).
   const later =
     item.stage === "To do" && takesPlans(item) && takenIn(item)
@@ -976,14 +985,16 @@ export function levelSays(
   if (open && withTheOwner(p, item, who))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
   const lead = closer !== undefined && closer === agent && full;
-  /** With who is asked first, where that is somebody else, for work that isn't sent yet. */
+  /** With who is asked first, where that is someone else, for work that isn't sent yet. */
   const asked = (says: string) => {
     const name = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
     if (!name || name === agent || name === closer || ledItself(p, item, name)) return says;
     return asksFirst(p, item, who, { name, there }) ? `${ledWords.first(name)} ${says}` : says;
   };
   if (closer !== undefined && !lead) {
-    if (item.stage === "Review") return ledWords.sent(closer);
+    const own = ledItself(p, item, closer);
+    if (item.stage === "Review") return own ? ledWords.sentOwn : ledWords.sent(closer);
+    if (own) return asked(ledWords.theirs(closer));
     if (!heard(there, closer)) return asked(ledWords.away(closer, there));
     return asked(ledWords[level](closer));
   }
@@ -991,8 +1002,8 @@ export function levelSays(
   if (!lead && openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
   if (lead && open && wholeOf(p, item) && !deliveredHere(p, item, who)) return ledWords.whole;
   if (open && ownWork(p, item, who)) {
-    // What somebody else sent since is no helper's of this agent.
-    const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
+    // What someone else sent since is no helper's of this agent.
+    const helped = helperCounts(p, item, who) && (item.stage !== "Review" || sentIt(p, item, who));
     if (!lead) return helped ? agentWords.ownDelegated : agentWords.own;
     const names = item.stage === "Review" ? reviewersIn(openOn(p, item)) : [];
     if (names.length) return ledWords.ownWaits(listed(names));

@@ -6,6 +6,7 @@ import {
   planningCommand,
 } from "../contracts/planning";
 import { wontDo } from "./answerNames";
+import { unsureWords } from "./images";
 import type { Ended } from "./planning";
 import { sortedByHub } from "./tiers";
 import { changedWords, nameOf } from "./triagePage";
@@ -23,7 +24,7 @@ export type Became = {
   words: string;
   /** What of both isn't Hub's: the title of the project. */
   name?: string;
-  /** Where it went on. Undefined when it was dropped, or when that can't be found any more. */
+  /** Where it went on. Undefined when it was dropped, or when that can no longer be found. */
   to?: { project: Project; item?: string; label: string };
 };
 export function becameWords({ how, entry }: Ended, projects: readonly Project[]): Became {
@@ -46,7 +47,7 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
   const key = nameOf(project, item);
   return {
     short: `Put in ${name}, as ${key}`,
-    words: `You put this in ${name}. It goes on there as ${key}.`,
+    words: `You put this in ${name}. It's ${key} there.`,
     name,
     to: { project, item, label: `Open ${key}` },
   };
@@ -66,8 +67,8 @@ export function sortedWords(projects: readonly Project[], later: number, lane = 
     n === 1 ? `1 issue from ${lane} into an idea` : `${n} issues from ${lane} into ideas`;
   const rest =
     later === 1
-      ? ` The other one in ${lane} counts as planned now.`
-      : ` The other ${later} in ${lane} count as planned now.`;
+      ? ` The other one in ${lane} is now planned.`
+      : ` The other ${later} in ${lane} are now planned.`;
   return `When Hub was updated, it turned ${kept}.${later ? rest : ""}`;
 }
 
@@ -90,8 +91,6 @@ export type Planned = { entries: PlanningEntry[] } & (
   /** `unsure` when nobody can say. `was` is what the same ID was saved as before. */
   | { ok: false; text: string; unsure?: true; was?: PlanningEntry }
 );
-export const unsureWords =
-  "Hub couldn't confirm that this was saved. Try again: it's never saved twice.";
 /** Whether a write means the same after all that was written since the owner looked. */
 function stands(action: Action, since: readonly PlanningEntry[]) {
   if (action.type === "idea") return true;
@@ -116,7 +115,7 @@ export async function sendPlan(
 ): Promise<Planned> {
   const cmd = planningCommand.safeParse({ requestId: id, expected: had.length, action: what });
   const invalid =
-    "Nothing was saved. Something is missing or too long. Research needs to say where it's from.";
+    "Nothing was saved, because something is missing or too long. Research needs a source.";
   if (!cmd.success) return { ok: false, entries: had, text: invalid };
   const { action } = cmd.data;
   let entries = had;

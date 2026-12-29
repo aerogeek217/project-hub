@@ -10,7 +10,6 @@ import { alertsOf } from "../packages/core/alerts";
 import { assignmentWords } from "../packages/core/assignments";
 import { dispatch, type Owner } from "../packages/core/clients";
 import { closingHandoff } from "../packages/core/closing";
-import { contextPages } from "../packages/core/context";
 import { queueFor, readyToDispatch } from "../packages/core/control";
 import { bucket, focus } from "../packages/core/focus";
 import { partsOf } from "../packages/core/issuePanel";
@@ -78,8 +77,6 @@ const among = (ids: Five, list: Iterable<Item | string | null | undefined>) => {
   const has = new Set([...list].map((one) => (typeof one === "object" ? one?.id : one)));
   return states.filter((s) => has.has(ids[s]));
 };
-/** Which of them a text names. */
-const named = (text: string) => states.filter((s) => text.includes(`Knob ${s}`));
 /** What a question gives for each. */
 const each = <T>(ids: Five, ask: (id: string) => T) =>
   Object.fromEntries(states.map((s) => [s, ask(ids[s])])) as Record<State, T>;
@@ -155,13 +152,6 @@ test("only what the owner took in counts as planned, and what is parked stays in
       needsYou({ projects: [p] }).map((r) => r.itemId),
     ),
   ).toEqual(["open"]);
-  // The pages in the context folder name no other, on any of them.
-  const pages = contextPages([p], { now });
-  const page = pages.get("projects/PS/context.md") ?? "";
-  expect(named(page.split("## To do")[1] ?? "")).toEqual(planned);
-  expect(named([...pages.values()].join("\n"))).toEqual(planned);
-  expect(page).toContain("It hums along · Accepted, 0 of 2 pieces done");
-
   // Search finds all but what was put away.
   const found = paletteSearch([p], "knob", 20).map((h) => (h.kind === "item" ? h.item : null));
   expect(among(ids, found)).toEqual(inSight);
@@ -173,7 +163,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   const rows = linkedRows(p, view);
   expect(each(ids, (id) => rows.find((r) => r.item.id === id)?.text)).toEqual({
     none: "To do",
-    open: "Not sorted yet",
+    open: "New",
     accepted: "To do",
     dismissed: "Won't do",
     parked: "Kept for later",

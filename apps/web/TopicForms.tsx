@@ -120,7 +120,7 @@ function ChoiceField({
 const projectOptions = (projects: readonly Project[]) =>
   projects.map(({ id, title }) => ({ id, name: title }));
 const goneProject = (gone: Option | undefined) =>
-  gone ? `${gone.name} can't be chosen any more. Choose another project, so this can be sent.` : "";
+  gone ? `${gone.name} is no longer available. Choose another project.` : "";
 
 /** What closes a topic is called by what it asked for. */
 export const outcomeName = (d: Discussion) => (d.kind === "decision" ? "Decision" : "Answer");
@@ -171,8 +171,8 @@ export function CloseForm({ d, draft, cancel, send, missed }: FormProps) {
       )}
       <p className="hint">
         {standing
-          ? "The one you have now stays in the topic, so everyone can see what changed."
-          : "Everyone in the topic is told. This doesn't approve anything or change any issue."}
+          ? "The old one stays in the topic, so everyone can see what changed."
+          : "Everyone in the topic will be told. Closing it doesn't approve anything or change any issue."}
       </p>
     </WriteForm>
   );
@@ -223,7 +223,7 @@ function useFrom(d: Discussion, home: Project, projects: readonly Project[], dra
   );
   const of = useChoice(`${draft}:from`, projectOptions(there), home.id);
   const gone = of.gone
-    ? `${of.gone.name} doesn't take part in this topic any more. Choose another project.`
+    ? `${of.gone.name} no longer takes part in this topic. Choose another project.`
     : "";
   return {
     project: there.find((p) => p.id === of.id),
@@ -254,7 +254,7 @@ export function LinkForm({
   );
   const [key = ""] = of.gone?.name.split(" ") ?? [];
   const mine = d.items.some((one) => one.id === of.id && one.by.kind === "Owner");
-  const why = !of.gone || mine ? "" : `${key} is linked already. Choose another issue.`;
+  const why = !of.gone || mine ? "" : `${key} is already linked. Choose another issue.`;
   return (
     <WriteForm
       label="Link an issue"
@@ -271,7 +271,7 @@ export function LinkForm({
           others.length
             ? "Choose an issue"
             : items.size
-              ? "Every issue is linked already"
+              ? "Every issue is already linked"
               : "This project has no issues yet."
         }
         of={of}
@@ -305,11 +305,11 @@ export function MoveForm({
     suggested,
   );
   const why = of.gone
-    ? `${of.gone.name.split(" ")[0]} can't be chosen any more. Choose another issue.`
+    ? `${of.gone.name.split(" ")[0]} is no longer available. Choose another issue.`
     : "";
   return (
     <WriteForm
-      label={`Move to ${now ? "another" : "an"} issue`}
+      label="Move to issue"
       button="Move"
       {...{ draft, cancel, missed }}
       save={async (_, requestId) => why || send({ type: "move", item: of.id }, requestId)}
@@ -321,7 +321,7 @@ export function MoveForm({
         gone={why}
       />
       <p className="hint">
-        Everyone's messages and their links stay as they are, and you can move it back.
+        Messages and links to them don't change, and you can move the topic back.
       </p>
     </WriteForm>
   );
@@ -369,8 +369,8 @@ export function MakeForm({
   );
   return (
     <WriteForm
-      label="Make an issue from this"
-      button="Make issue"
+      label="Create an issue from this"
+      button="Create issue"
       {...{ draft, cancel, missed }}
       save={async (data, requestId) => {
         if (gone || !project) return gone;
@@ -402,7 +402,7 @@ export function MakeForm({
         </label>
         {prefs.kinds.find((k) => k.id === kind)?.semantic === "Epic" && (
           <label>
-            When
+            Roadmap
             <select name="lane" defaultValue="Next">
               <Options rows={prefs.lanes} />
             </select>
@@ -415,10 +415,12 @@ export function MakeForm({
       </label>
       {project && !(reads && answers) && (
         <p className="hint">
-          What agents in <bdi>{project.title}</bdi> can't read of this topic isn't filled in.
+          Parts of this topic that agents in <bdi>{project.title}</bdi> can't read were left out.
         </p>
       )}
-      <p className="hint">It's linked to this topic. Nobody is asked to start on it yet.</p>
+      <p className="hint">
+        It'll be linked to this topic, but nobody will be asked to start on it yet.
+      </p>
     </WriteForm>
   );
 }
@@ -450,7 +452,7 @@ function preview(d: Discussion, from: string | null) {
   const kept = rest
     ? ` ${rest === 1 ? "One earlier message stays" : `${rest} earlier messages stay`} private.`
     : "";
-  return `They'll see the title${messages} and everything that's written from now on.${kept}`;
+  return `They'll see the title${messages} and everything written from now on.${kept}`;
 }
 export function ShareForm({
   d,
@@ -535,12 +537,12 @@ export function ShareForm({
                   From {nameIn(m.by)}: {quoted(m.body, 60)}
                 </option>
               ))}
-            <option value="now">Only what's written from now on</option>
+            <option value="now">New messages only</option>
           </select>
         </label>
         <p className="hint">
           {from && `${preview(d, from === "now" ? null : from)} `}
-          They can answer too. They don't see linked issues or anything else of this project.
+          They can reply too, but they won't see linked issues or anything else in this project.
         </p>
       </WriteForm>
     </>
@@ -585,7 +587,7 @@ export function NewTopic({
   );
   const gone = goneProject(of.gone);
   const project = of.id;
-  /** Nobody, somebody who is named below, or `@` with an agent of the project. */
+  /** Nobody, someone who is named below, or `@` with an agent of the project. */
   const [to, setTo] = useKept(`${draft}:to`, "");
   const known = project ? agents(project) : [];
   // Who was chosen stays, whoever has access by now.
@@ -651,15 +653,15 @@ export function NewTopic({
             <select name="kind" defaultValue="question">
               <option value="question">An answer</option>
               <option value="decision">A decision</option>
-              <option value="update">Nothing, it's just news</option>
+              <option value="update">No reply needed</option>
             </select>
           </label>
         </div>
         {apart && (
           <p className="hint" role="status">
-            <bdi>{agentName(chosen)}</bdi> has no access to{" "}
-            <bdi>{projects.find((p) => p.id === project)?.title}</bdi> now. You can still send this,
-            and it'll be there to read once that agent has access.
+            <bdi>{agentName(chosen)}</bdi> doesn't have access to{" "}
+            <bdi>{projects.find((p) => p.id === project)?.title}</bdi> right now. You can still send
+            this, and the agent can read it after getting access.
           </p>
         )}
         {(to === "Agent" || to === "Human") && (

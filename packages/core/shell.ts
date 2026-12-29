@@ -17,7 +17,7 @@ export type PaletteHit =
   | { kind: "item"; project: Project; item: Item; key: string };
 
 const words = (value: string) => value.toLowerCase().split(/\s+/).filter(Boolean);
-/** The start of a key as it is typed: "AI-", "AI-9". */
+/** The start of a key as it is typed: "PS-", "PS-9". */
 const keyStart = /^([A-Za-z][A-Za-z0-9]{0,5})-([0-9]{0,6})$/;
 /** A bare item number: "90" or "#90". */
 const bareNumber = /^#?([1-9][0-9]{0,5})$/;
@@ -124,7 +124,7 @@ export const statusWords: Record<RequirementStatus, string> = {
 const statusSaid: Record<RequirementStatus, string> = {
   proposed: "Suggested by an agent",
   accepted: "Not started yet",
-  inWork: "Being worked on",
+  inWork: "In progress",
   delivered: "Built",
   verified: "Met",
   deferred: "Kept for later",

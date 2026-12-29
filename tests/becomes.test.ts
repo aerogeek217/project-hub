@@ -163,7 +163,7 @@ test("the link to a requirement goes back in the same write, or nothing does (H3
   const whole = fails((a) => a.type === "undo");
   const sends = writer(d, whole.hook);
   expect(await back(sends, d, made)).toMatchObject({
-    ...{ ok: false, text: "Hub couldn't confirm that your Undo was saved.", again: true },
+    ...{ ok: false, text: "Hub couldn't confirm that this was undone.", again: true },
   });
   expect(d.item(id)).toMatchObject({ parent: sound, cites: [tune], suggestion: "accepted" });
   whole.mend();
@@ -174,7 +174,7 @@ test("the link to a requirement goes back in the same write, or nothing does (H3
   expect(stand(d.item(id))).toEqual(stand(had));
 });
 
-test("Undo that somebody's work stops leaves all of it as it was (B132, B166)", async () => {
+test("Undo that someone's work stops leaves all of it as it was (B132, B166)", async () => {
   const d = new IdeaDesk(now);
   const sound = d.issue("Sound", { kind: "Epic" });
   const tune = d.need("Stay in tune", { capability: sound });
@@ -223,7 +223,7 @@ test("an issue in no epic is under nothing, wherever the idea was, and Undo puts
   for (const [title, parent] of [
     ["In an epic", sound],
     ["Under an issue", filter],
-    // Accepted there it would be stuck, and here it isn't there any more.
+    // Accepted there it would be stuck, and here it is no longer there.
     ["Under an idea", mine(d, "Another voice")],
   ] as const) {
     for (const make of [
@@ -264,12 +264,12 @@ test("a kept idea the owner merged or accepted goes back to being one, long afte
     d.decide(id, { outcome: "park" }, -20, "");
     const had = d.item(id);
     d.decide(id, call, -10, "");
-    expect(backWords(d.p, d.item(id))).toBe("Put back as an idea");
+    expect(backWords(d.p, d.item(id))).toBe("Restore as idea");
     if (call.outcome === "accept") d.change(id, { lane: "Now", parent: null }, -5);
     d.decide(id, back, 0, "");
     expect(stand(d.item(id))).toEqual(stand(had));
     // From there it can go where it came from.
-    expect(backWords(d.p, d.item(id))).toBe("Put back");
+    expect(backWords(d.p, d.item(id))).toBe("Restore");
     d.decide(id, back, 1, "");
     expect(d.item(id).suggestion).toBe("open");
   }
@@ -302,7 +302,7 @@ test("keeping an idea for later once more has Undo too, and it lies there as lon
   const made = await become(sends, d.p, id, { to: "idea" }, lane);
   expect(made).toMatchObject({
     ok: true,
-    text: "You kept SY-1 for later. Hub brings it up again in a month.",
+    text: "You kept SY-1 for later. Hub will bring it up again in a month.",
   });
   expect(touched()).not.toBe(had);
   // It was an idea before that and is one still, so it isn't said to be one again.
@@ -323,10 +323,10 @@ test("an issue put in an epic with one requirement is linked to it, and Undo tak
   const id = mine(d, "A second filter");
   const had = d.item(id);
   const sends = writer(d);
-  expect(linkWords(d.p, sound)).toBe("It counts toward SY-R1 then.");
+  expect(linkWords(d.p, sound)).toBe("It'll also be linked to SY-R1.");
   expect(linkWords(d.p, power)).toBeUndefined();
   const made = await become(sends, d.p, id, { to: "issue", epic: sound }, lane);
-  expect(made.text).toBe("You added SY-3 to “Sound”. It counts toward SY-R1.");
+  expect(made.text).toBe("You added SY-3 to “Sound”. It's now linked to SY-R1.");
   expect(d.item(id)).toMatchObject({ parent: sound, cites: [tune] });
   await back(sends, d, made);
   expect(stand(d.item(id))).toEqual(stand(had));
@@ -356,7 +356,7 @@ test("a link that can't be saved is told, and the issue stays (B132)", async () 
   expect(d.item(id)).toMatchObject({ parent: sound });
 });
 
-test("Undo takes back one answer and no later one, and nothing somebody has begun (B132)", async () => {
+test("Undo takes back one answer and no later one, and nothing someone has begun (B132)", async () => {
   const d = new IdeaDesk(now);
   const id = mine(d, "Glow in the dark");
   const sends = writer(d);
@@ -375,7 +375,7 @@ test("Undo takes back one answer and no later one, and nothing somebody has begu
   await back(sends, d, first);
   await become(sends, d.p, other, { to: "epic", lane: "Now" }, lane);
   const had = d.p.revision;
-  expect((await back(sends, d, first)).text).toBe("You've taken that back already.");
+  expect((await back(sends, d, first)).text).toBe("You've already undone that.");
   expect(d.p.revision).toBe(had);
 });
 
@@ -424,11 +424,11 @@ test("an epic moves to another lane and back, and keeps all else (B132)", async 
   expect(await moveTo(sends, d.p, id, "Next", lane, { from: "Now" })).toMatchObject({
     text: "Undone. SY-1 is back under Next.",
   });
-  // Undo of a move says so when somebody moved it since.
+  // Undo of a move says so when someone moved it since.
   d.change(id, { lane: "Later" }, 5);
   expect(await moveTo(sends, d.p, id, "Now", lane, { from: "Next" })).toMatchObject({
     ok: false,
-    text: "SY-1 was moved since, so it stays there.",
+    text: "SY-1 has moved again since, so Hub left it there.",
   });
   expect(d.item(id).lane).toBe("Later");
 });
@@ -442,17 +442,17 @@ test("Undo of a move goes back to where the card was when it was saved (B132)", 
   expect(await moveTo(sends, read, id, "Later", lane)).toMatchObject({
     ok: true,
     was: "Next",
-    text: "Moved SY-1 to Later. It had been moved to Next since you read it.",
+    text: "Moved SY-1 to Later. It had been moved to Next in the meantime.",
   });
   // The page can still show it where it was, although this window knows better.
   const old = d.p;
   d.change(id, { lane: "Now" }, 2);
   expect(await moveTo(writer(d), d.p, id, "Next", lane, { seen: old })).toMatchObject({
     was: "Now",
-    text: "Moved SY-1 to Next. It had been moved to Now since you read it.",
+    text: "Moved SY-1 to Next. It had been moved to Now in the meantime.",
   });
   const there = await moveTo(writer(d), d.p, id, "Next", lane, { seen: old });
-  expect(there).toMatchObject({ ok: true, text: "SY-1 is under Next already." });
+  expect(there).toMatchObject({ ok: true, text: "SY-1 is already under Next." });
   expect(there.was).toBeUndefined();
 });
 
@@ -463,13 +463,16 @@ test("Undo of a move that didn't get through can go again, and one that is no us
   expect(await moveTo(writer(d, down.hook), d.p, id, "Now", lane, { from: "Later" })).toMatchObject(
     {
       ok: false,
-      text: "Hub couldn't confirm that your Undo was saved.",
+      text: "Hub couldn't confirm that this was undone.",
       rest: "Now",
     },
   );
   d.change(id, { lane: "Next" }, 1);
   const no = await moveTo(writer(d), d.p, id, "Now", lane, { from: "Later" });
-  expect(no).toMatchObject({ ok: false, text: "SY-1 was moved since, so it stays there." });
+  expect(no).toMatchObject({
+    ok: false,
+    text: "SY-1 has moved again since, so Hub left it there.",
+  });
   expect(no.rest).toBeUndefined();
 });
 

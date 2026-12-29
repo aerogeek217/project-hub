@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { waitingForOwner } from "../packages/core/discussionDesk";
+import { resaved } from "./fixtures/saved";
 import { bench, type Reply, setClock, uuid } from "./timed";
 
 /* One project that can't be read holds up nothing in the others (B150, W26), on a real file. */
@@ -26,7 +27,7 @@ async function two(path: string) {
   expect(say(other, "OT-1", "Brass or steel?").ok).toBe(true);
   return { ...b, other, say };
 }
-/** Runs what somebody else, or a failing disk, could do to the file. */
+/** Runs what someone else, or a failing disk, could do to the file. */
 const damage = (path: string, sql: string, id: string) => {
   const db = new DatabaseSync(path);
   expect(db.prepare(sql).run(id).changes).toBeGreaterThan(0);
@@ -48,6 +49,8 @@ test("a project that can't be read empties the questions of no other (B150, W26)
     const made = await two(path);
     made.store.close();
     damage(path, history, made.other);
+    // Its saved state says nothing now either, as Hub finds out when it compares the two.
+    resaved(path);
     const { store, p } = await bench(path);
     const { other } = made;
     expect(() => store.get(other)).toThrow();

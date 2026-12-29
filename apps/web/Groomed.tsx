@@ -50,7 +50,7 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                 type="button"
                 className="text-link"
                 disabled={work.busy}
-                aria-label={`Put back ${row.key}: ${row.says}`}
+                aria-label={`Undo ${row.key}: ${row.says}`}
                 onClick={firstClick(
                   () =>
                     void work.act(
@@ -58,11 +58,11 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                         rowsOf(p).find(
                           ({ revision, says }) => revision === row.revision && says === row.says,
                         )?.back,
-                      "Somebody has changed this since, so it stays as it is.",
+                      "Someone has changed this since, so it can't be undone.",
                     ),
                 )}
               >
-                Put back
+                Undo
               </button>
             )}
             {row.stays && <small className="groomed-stays">{row.stays}</small>}

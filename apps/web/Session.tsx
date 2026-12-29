@@ -34,18 +34,18 @@ import { useNames } from "./Settings";
 /** What came of an item, in the order the owner reads it: what is open first. */
 const groups = ({ Done }: Names = hubNames): [Outcome, string][] => [
   ["unconfirmed", "Maybe still running"],
-  ["delivered", "Finished, not checked yet"],
+  ["delivered", "Finished, not reviewed"],
   ["returned", "Sent back"],
   ["released", "Given back before it was finished"],
   ["handedOff", "Handed over"],
   ["stopped", "Taken away before it was finished"],
   ["notStarted", "Not started"],
-  ["closed", "Closed by an agent, not checked by you"],
+  ["closed", "Closed by an agent, not reviewed by you"],
   ["accepted", Done],
 ];
 const short: Record<Outcome, string> = {
   unconfirmed: "may still be running",
-  delivered: "finished but not checked yet",
+  delivered: "finished but not reviewed yet",
   returned: "sent back",
   released: "given back",
   handedOff: "handed over",
@@ -134,7 +134,7 @@ export function SessionPanel({
       aria-haspopup="dialog"
       onClick={() => void control("start")}
     >
-      Start a {handoff ? "new " : ""}work session
+      Start work session
     </button>
   );
   const starting = form === "start" && !shows && (
@@ -195,7 +195,7 @@ export function SessionPanel({
         <small>
           Ended {clock(ended, session.timeZone)}
           {onClock(ended, session.timeZone)}.{" "}
-          {!result && `${parts.length ? parts.join(", ") : "Nobody worked on an issue"}.`}
+          {!result && `${parts.length ? parts.join(", ") : "Nobody worked on any issues"}.`}
           {owed > 0 && ` ${owed} ${owed === 1 ? "report" : "reports"} never came.`}
         </small>
         <button
@@ -324,17 +324,16 @@ export function useSession({
 const done: Record<Control, string> = {
   start: "The work session has started.",
   pause: "The work session is paused, but the clock keeps running.",
-  resume: "The work session continues.",
-  extend: "The work session is extended.",
+  resume: "The work session has resumed.",
+  extend: "The work session has been extended.",
   finish: "The work session is finished.",
 };
 const refusals: Partial<Record<string, string>> & { storage: string } = {
   conflict:
-    "Nothing was changed, because the project keeps changing. Look at the session as it is now, then try again.",
+    "Nothing was saved, because something else kept changing the project. Check the session and try again.",
   invalid:
-    "Hub can't save this text. It may have hidden characters that came along when you copied it. Type it yourself, then try again.",
-  storage:
-    "Hub couldn't confirm that this was saved. Look at the session as it is now before you try again.",
+    "Hub can't save this text. It may have picked up hidden characters when you copied it. Type it in yourself and try again.",
+  storage: "Hub couldn't confirm that this was saved. Check the session before you try again.",
 };
 
 function HandoffView({
@@ -384,7 +383,7 @@ function HandoffView({
         {date}, {clock(session.start, zone, day)} to {clock(ended, zone, day)},{" "}
         {zoneName(localTime(ended, zone).zone)}
         {handoff.phase === "finished" && ended !== session.end
-          ? `. You finished it before its end ${atClock(session.end, zone, day)}.`
+          ? `. It was due to end ${atClock(session.end, zone, day)}, but you finished it early.`
           : "."}
       </p>
       <h3>Goals</h3>
@@ -416,7 +415,7 @@ function HandoffView({
                   item && (
                     <li key={id} data-keeps>
                       {link(item)}
-                      {r && moved && <small>By now: {short[r.outcome]}</small>}
+                      {r && moved && <small>Now: {short[r.outcome]}</small>}
                       {r && <Facts row={r} at={(at) => atClock(at, zone, day)} />}
                     </li>
                   )
@@ -450,11 +449,11 @@ function HandoffView({
             ))}
           </ul>
         ) : (
-          <p className="quiet">Nothing from this session is left to do.</p>
+          <p className="quiet">Nothing is left from this session.</p>
         )}
       </section>
       <p className="quiet">
-        Hub doesn't know whether finished work was merged, released or installed.
+        Hub can't tell whether finished work was merged, released or installed.
       </p>
     </div>
   );
@@ -476,7 +475,8 @@ function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
       {worker && row.outcome === "unconfirmed" && (
         <small className="handoff-open">
           Hub last heard from {worker.worker?.name ?? "its agent"} {at(worker.last.at)}
-          {owed && `, and a report that was due ${at(owed)} never came`}. It may still be running.
+          {owed && `, and a report that was due ${at(owed)} never came`}. The agent may still be
+          running.
         </small>
       )}
       {d && (
@@ -490,7 +490,7 @@ function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
         </small>
       )}
       {d?.evidence && <small>Evidence: {d.evidence}</small>}
-      {d?.checks && <small>Checks: {d.checks}</small>}
+      {d?.checks && <small>Tested: {d.checks}</small>}
       {d?.remaining && <small>Still to do: {d.remaining}</small>}
       {d && d.concerns.length > 0 && (
         <small className="handoff-open">
@@ -505,14 +505,12 @@ function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
       )}
       {worker?.ended?.to && <small>Handed over to {worker.ended.to}</small>}
       {note && <small>“{note}”</small>}
-      {row.recheck.length > 0 && (
-        <small>The version that was tested isn't the one that was finished</small>
-      )}
+      {row.recheck.length > 0 && <small>The finished version isn't the one that was tested</small>}
       {mine.length > 0 && (
         <small data-tone="wait">
           {mine.some((r) => r.kind === "decide")
             ? "Waiting for your answer"
-            : "Waiting for your check"}
+            : "Waiting for your review"}
         </small>
       )}
       {/* Nobody has checked it yet, and that isn't the owner's to do (B63). */}

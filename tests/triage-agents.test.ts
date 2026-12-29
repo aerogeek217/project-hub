@@ -63,6 +63,7 @@ function plain(connected: () => boolean) {
   const { id } = get();
   const store: Parameters<typeof dispatch>[0] = {
     get: (one) => (one === id ? get() : undefined),
+    notes: b.notes,
     keyOwner: (prefix) => (prefix === "PS" ? id : undefined),
     preferences: () => ({}),
     there: () => thereWhen(connected()) ?? [],
@@ -357,7 +358,7 @@ test("work under something in triage says what it waits for, before anything abo
     }
     h.act({ type: "triage", id, outcome: "drop" });
     expect(h.says(builder, under)).toBe(
-      `PS-2 above this was put away from triage, so nobody works on it. ${triageSays.under("PS-2")}`,
+      `PS-2 above this isn't planned, so nobody works on it. ${triageSays.under("PS-2")}`,
     );
     h.store.close();
   }
@@ -456,7 +457,7 @@ test("something from before that was finished in triage still waits for its answ
   // Its check comes first and says what to do, so the row doesn't say two things.
   const row = h.row(lead, id);
   const { request = "", says } = (row?.review ?? {}) as { request?: string; says?: string };
-  expect(says).toMatch(/^Check this/);
+  expect(says).toMatch(/^Review this/);
   expect(row?.triage).toMatchObject({ state: "waiting", decides: "coordinator" });
   expect(row?.triage).not.toHaveProperty("says");
   expect(h.says(lead, id)).toBe(says);
@@ -736,7 +737,7 @@ test("whoever checks some work is told what was merged into it, and finds the te
   put("It hums on batteries");
   expect(h.row(builder, h.target)).toMatchObject({ alsoReported: ["PS-2", "PS-3", "PS-4"] });
   deliver();
-  expect(says(lead)).toContain("PS-2 and 2 more were merged into this, so check that too:");
+  expect(says(lead)).toContain("PS-2 and 2 more were merged into this, so review that too:");
   // One that delivers it itself may have had a helper do it, so it hears of them too.
   sendBack();
   h.write(lead, "claim", { id: h.target });
@@ -815,7 +816,7 @@ test("a step for work that has begun is told nothing of what is above that", () 
   expect(h.says(builder, own) ?? "").not.toContain("put PS-1");
   claim(own);
   // What the owner planned there is no step of an agent's, and Hub says so before it is tried.
-  const why = "The owner put PS-1 above this away, so leave it.";
+  const why = "The owner dropped PS-1 above this, so leave it.";
   expect(h.says(builder, planned)).toBe(`${why} ${triageSays.under("PS-1")}`);
   expect(h.write(builder, "claim", { id: planned })).toMatchObject({ ok: false, why });
   // A bug they find in what was begun is in its worker's queue, to be fixed.
@@ -839,13 +840,13 @@ test("planned work the owner put away says to leave it, and nothing else", () =>
     } as WorkInput);
     h.act({ type: "dismiss", id: h.target });
     for (const as of [lead, builder]) {
-      expect(h.says(as, h.target)).toBe("The owner put this away, so leave it.");
+      expect(h.says(as, h.target)).toBe("The owner dropped this, so leave it.");
       expect(h.says(as, part)).toBe(
-        `The owner put PS-1 above this away, so leave it. ${triageSays.under("PS-1")}`,
+        `The owner dropped PS-1 above this, so leave it. ${triageSays.under("PS-1")}`,
       );
       expect(h.write(as, "claim", { id: h.target })).toMatchObject({
         ok: false,
-        why: "The owner put this away, so leave it.",
+        why: "The owner dropped this, so leave it.",
       });
     }
   }
@@ -890,7 +891,7 @@ test("inspect gives what was merged in, the owner's pictures, the advice and the
     { type: "triage", triage: { outcome: "drop", advice: true } },
     { type: "triage", triage: { outcome: "merge", into: "PS-1", advice: true } },
   ]);
-  // Advice that can't be followed any more says so.
+  // Advice that can no longer be followed says so.
   h.move(h.target, { stage: "Done" });
   expect(look(lead).advice).toMatchObject({
     gone: "PS-1 is done. Name another issue, or accept this.",
@@ -1097,7 +1098,7 @@ test("the reply says what an answer came to and why, and the same when it is sen
   });
   const finished = { ...h.item(plain), stage: "Done", suggestion: "dismissed" } as const;
   expect(stageSaid(finished)).toEqual({ stage: "Done" });
-  // Somebody who follows the work sees what was decided.
+  // Someone who follows the work sees what was decided.
   const events = h.send(lead, "feed", { progress: true }).events as Reply[];
   expect(events.filter((e) => e.type === "triage").map((e) => e.triage)).toEqual([
     { outcome: "accept", advice: true, left: true },
@@ -1267,7 +1268,7 @@ test("paused, nobody decides, and everyone can still read what waits", async () 
     expect(await over(secret, "triage", call)).toMatchObject({ ok: false, reason: "paused" });
     expect((await over(secret, "queue", {})).items).toHaveLength(1);
     sessions.pause(false);
-    // With full access a key alone says which project it is, and nobody is outdated any more.
+    // With full access a key alone says which project it is, and nobody is outdated now.
     const { projectId: _p, ...rest } = call;
     const reply = await over(secret, "triage", { ...rest, id: "PS-2", under: "PS-1" });
     expect(reply).toMatchObject({ ...settled, key: "PS-2", under: "PS-1" });
@@ -1357,7 +1358,7 @@ test("the owner's activity names every answer, and advice as advice (B64)", () =
   const id = h.filed(third, "It ticks");
   h.act({ type: "triage", id, outcome: "park" });
   h.act({ type: "triage", id, outcome: "back" });
-  expect(words()).toBe("You put this back with the new ones");
+  expect(words()).toBe("You moved this back to New");
   h.act({
     type: "requirement",
     fields: { title: "No ticking" },

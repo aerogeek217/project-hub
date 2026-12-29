@@ -106,7 +106,7 @@ test("a new topic stays in the project it was written for, or isn't sent (PH-14)
   await goTo(page, "Agents");
   await goTo(page, "Messages");
   if (!(await form.count())) await newTopic(page);
-  const gone = "Air data can't be chosen any more. Choose another project, so this can be sent.";
+  const gone = "Air data is no longer available. Choose another project.";
   await expect(form.getByRole("alert")).toHaveText(gone, soon);
   expect(await chosen(page, "Project")).toBe("Air data");
   await form.getByRole("button", { name: "Start topic" }).click();
@@ -122,7 +122,7 @@ test("a new topic stays in the project it was written for, or isn't sent (PH-14)
   hub.close();
 });
 
-test("who the owner chose stays chosen when that agent has no access any more (PH-13)", async ({
+test("who the owner chose stays chosen when that agent no longer has access (PH-13)", async ({
   page,
 }) => {
   const hub = await openHub(page);
@@ -133,7 +133,7 @@ test("who the owner chose stays chosen when that agent has no access any more (P
   await form.getByLabel("Title").fill("For Systems alone");
   await form.getByLabel("Message").fill("Can you do it?");
   hub.grants = [];
-  await expect(form).toContainText("Systems has no access to Radio now.", soon);
+  await expect(form).toContainText("Systems doesn't have access to Radio right now.", soon);
   expect(await chosen(page, "Who is it for?")).toBe("Systems");
   await form.getByRole("button", { name: "Start topic" }).click();
   await expect(topic(page).locator("header")).toContainText("Waiting for Systems to answer");
@@ -159,20 +159,22 @@ test("an issue in another project gets only what that project may read (PH-14)",
   write({ type: "resolve", text: "CAN", rationale: "We have two weeks", seen: 2 });
   write({ type: "share", guest: { project: air, name: null }, from: null, seen: 3 });
   await openTopic(page, /Which bus/);
-  await pick(page, "Make an issue from this…");
-  const make = topic(page).getByRole("form", { name: "Make an issue from this" });
+  await pick(page, "Create issue…");
+  const make = topic(page).getByRole("form", { name: "Create an issue from this" });
   const description = make.getByLabel("Description");
   await expect(description).toHaveValue("CAN\n\nWhy: We have two weeks");
   await description.fill("CAN, since the client leaves");
   await make.getByRole("combobox", { name: "Project" }).selectOption("Air data");
   await expect(description).toHaveValue("");
-  await expect(make).toContainText("What agents in Air data can't read of this topic isn't filled");
+  await expect(make).toContainText(
+    "Parts of this topic that agents in Air data can't read were left out",
+  );
   // Nothing is lost by a look at another one, and the one that read it all along has it.
   await make.getByRole("combobox", { name: "Project" }).selectOption("Nav");
   await expect(description).toHaveValue("CAN, since the client leaves");
   await make.getByRole("combobox", { name: "Project" }).selectOption("Air data");
   await description.fill("Use CAN");
-  await make.getByRole("button", { name: "Make issue" }).click();
+  await make.getByRole("button", { name: "Create issue" }).click();
   await expect(make).toHaveCount(0);
   const made = JSON.stringify(hub.list().projects.find((p) => p.id === air));
   expect(made).toContain("Use CAN");
@@ -268,7 +270,7 @@ test("a reply that was refused says so where the owner is by then (PH-12)", asyn
   await after(page).getByRole("button", { name: "Open the topic" }).click();
   await expect(heading(page)).toHaveText("Which bus?");
   await expect(replyText(page)).toHaveValue("CAN");
-  await expect(reply(page).getByRole("alert")).toContainText("it won't be there twice");
+  await expect(reply(page).getByRole("alert")).toContainText("It's never saved twice");
   await expect(after(page)).toHaveCount(0);
   await expect(topicRow(page, /Which bus/)).not.toContainText("not sent");
 
@@ -299,10 +301,10 @@ test("a form opens with the focus in it, and gives it back (W21)", async ({ page
   await openTopic(page, /Which bus/);
   const more = topic(page).getByRole("button", { name: "More for this topic" });
   for (const [name, role, field] of [
-    ["Close with an answer…", "textbox", "Answer"],
+    ["Close with answer…", "textbox", "Answer"],
     ["Link an issue…", "combobox", "Issue"],
-    ["Make an issue from this…", "textbox", "Title"],
-    ["Share with another project…", "combobox", "Project"],
+    ["Create issue…", "textbox", "Title"],
+    ["Share topic…", "combobox", "Project"],
   ] as const) {
     await pick(page, name);
     const form = topic(page).locator(".talk-form");
@@ -317,7 +319,7 @@ test("a form opens with the focus in it, and gives it back (W21)", async ({ page
   });
   await said(page, 12).getByRole("button", { name: "Reply to Nav" }).click();
   await expect(replyText(page)).toBeFocused();
-  await topic(page).getByRole("button", { name: "Reply to everyone instead" }).press("Enter");
+  await topic(page).getByRole("button", { name: "Reply to all" }).press("Enter");
   await expect(replyText(page)).toBeFocused();
   await expect(replyText(page)).toHaveAccessibleName("Your reply");
   hub.close();
@@ -362,7 +364,7 @@ test("an issue an agent files and links shows with its number and title (PH-12)"
   );
   // Until Hub has read it, nothing says that it is gone.
   const texts = await page.evaluate(() => [...(window as unknown as { texts: Set<string> }).texts]);
-  expect(texts.join("\n")).not.toContain("any more");
+  expect(texts.join("\n")).not.toContain("no longer");
   hub.close();
 });
 
@@ -391,16 +393,16 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
       action: { type: "acknowledge", message: discussion },
     },
   });
-  await said(page, 1).getByRole("button", { name: "Mark as seen" }).click();
+  await said(page, 1).getByRole("button", { name: "Mark as read" }).click();
   read();
-  await expect(note(page)).toContainText("Marked as seen.");
+  await expect(note(page)).toContainText("Marked as read.");
 
   // An agent wrote while the answer was on its way: no word of revisions or of what agents do.
   await showWhose(page, "All topics");
   const asked = hub.agent("App", "discuss", start("Which map?", "Hm?")).discussion;
   await view(page).getByRole("button", { name: "Show new changes" }).click(soon);
   await topicRow(page, /Which map/).click();
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const close = topic(page).getByRole("form", { name: "Close this topic" });
   await close.getByLabel("Answer", { exact: true }).fill("Paper");
   await close.getByLabel("Why").fill("It has no battery");
@@ -409,7 +411,7 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
   hub.agent("Nav", "discuss", says(asked, "Wait"));
   go();
   await expect(close.getByRole("alert")).toHaveText(
-    "Somebody wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
+    "Someone wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
   );
   await close.getByRole("button", { name: "Close topic" }).click();
   await expect(answer(page)).toContainText("Paper");
@@ -424,7 +426,7 @@ test("a button that was refused says so when the owner has gone on (PH-15)", asy
   await showWhose(page, "All topics");
   const go = hub.hold("write");
   hub.down = true;
-  await pickFor(page, 1, "Mark as seen");
+  await pickFor(page, 1, "Mark as read");
   await topicRow(page, /Which map/).click();
   go();
   await expect(after(page)).toContainText(
@@ -434,7 +436,7 @@ test("a button that was refused says so when the owner has gone on (PH-15)", asy
   hub.down = false;
   await topicRow(page, /Which bus/).click();
   await expect(note(page).getByRole("alert")).toContainText(
-    "Hub can't tell whether this was saved",
+    "Hub couldn't confirm that this was saved",
   );
   await expect(after(page)).toHaveCount(0);
   hub.close();

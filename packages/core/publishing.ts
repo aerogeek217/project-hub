@@ -1,0 +1,231 @@
+import type { Project } from "../contracts";
+import {
+  type PublishedPlace,
+  type PublishingState,
+  type PublishStop,
+  publishLimits,
+  type SiteProject,
+  siteName,
+} from "../contracts/publishing";
+import { dayOf } from "./dates";
+import type { Prompt } from "./githubKey";
+import { chosenIn, leadsAll } from "./levelPage";
+import type { Standard } from "./levels";
+import { quotable, titled } from "./plainLine";
+import { openPackage } from "./workSession";
+
+/**
+ * Publishing a project to the owner's own site (PH-113, ADR 0201): the names, who may do it, and
+ * everything that the owner and agents read about it.
+ */
+
+/** The site's own names, which no project can have. */
+const taken = new Set(["www", "admin", "publish", "landing", "mail", "projects"]);
+export const goodName = (name: string) => siteName.safeParse(name).success && !taken.has(name);
+/** A name to start from, by the project's title. */
+export function nameFor(title: string) {
+  const plain = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 42)
+    .replace(/^-+|-+$/g, "");
+  return goodName(plain) ? plain : "";
+}
+export const addressOf = ({ name, domain }: Pick<PublishedPlace, "name" | "domain">) =>
+  `${name}.${domain}`;
+/** Where the owner makes keys and links. Hub opens no web page, so this is there to copy. */
+export const adminOf = (domain: string) => `https://admin.${domain}/`;
+
+/** A key as the site's own page gives it, with the site it is for, or undefined for anything else. */
+export function siteKeyIn(text: string) {
+  const [, domain, secret] =
+    /^hubsite_publish\.([a-z0-9-]+(?:\.[a-z0-9-]+)+)_([0-9a-f]{64})$/.exec(text) ?? [];
+  return domain && secret && domain.length <= 200 ? { domain, secret } : undefined;
+}
+
+/** A path as the site takes it: with `/`, and no part that is empty, hidden or leads upward. */
+export const goodPath = (path: string) =>
+  path.length <= publishLimits.path &&
+  !/[\\\p{Cc}\p{Bidi_Control}]/u.test(path) &&
+  path.split("/").every((part) => part && !part.startsWith("."));
+/** Installers and the like. The website makes the page for a project that is nothing else. */
+export const isInstaller = (path: string) =>
+  !path.includes("/") && /\.(?:dmg|pkg|exe|msi|msix|appimage|deb|rpm|apk|zip)$/i.test(path);
+/**
+ * The text whose fingerprint says whether two sets of files are the same. The site makes the same
+ * one of what it has checked, so nobody can tell Hub that other files are online than there are.
+ */
+export const filesText = (files: readonly { path: string; pieces: readonly string[] }[]) =>
+  files
+    .map(({ path, pieces }) => `${path}\0${pieces.join()}\n`)
+    .sort()
+    .join("");
+/** Names that keys and password files usually have. It catches a slip and proves nothing. */
+export const privateName = (path: string) =>
+  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt|zip)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))(?:\.zip)?$/i.test(
+    path,
+  );
+/** How a private key starts, whatever its file is called. */
+export const privateStart = (text: string) =>
+  /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text);
+
+/**
+ * Whether an agent may publish a project: only the coordinator that the owner chose by name, and only
+ * while it may approve all of the finished work there, since all of the project is published.
+ */
+export const mayPublish = (p: Project, { review, now }: Standard, name: string) =>
+  leadsAll(chosenIn(p), review, openPackage(p, now)) === name;
+
+const paragraphs = (...lines: (string | undefined)[]) => lines.filter(Boolean).join("\n\n");
+export const saveKeyPrompt = (domain: string): Prompt => ({
+  message: `Save the publishing key for ${domain}?`,
+  detail: paragraphs(
+    `The key lets Hub put projects on ${domain} and see which ones are there. It can't open or change your links.`,
+    "Hub encrypts the key you copied for your user account on this computer, then clears the clipboard. Clipboard history or sync may still have a copy.",
+    `When you open Publishing in a project, Hub asks ${domain} for that project's status. If you already saved a key, this one replaces it.`,
+  ),
+  yes: "Save key",
+});
+export const removeKeyPrompt = (domain: string): Prompt => ({
+  message: `Remove the publishing key for ${domain}?`,
+  detail: paragraphs(
+    "Hub deletes the key and can no longer publish from this computer. Anything that's online stays online.",
+    `The key itself still works until you revoke it on ${adminOf(domain)}`,
+  ),
+  yes: "Remove key",
+});
+/** A file's name in a prompt. Its ending says what it is, so a long one is cut in the middle. */
+function fileNamed(name: string) {
+  const line = [...quotable(name, publishLimits.path)];
+  return `“${line.length > 80 ? [...line.slice(0, 50), "…", ...line.slice(-29)].join("") : line.join("")}”`;
+}
+/** `there` is what is online under that name now, if anything is. */
+export function choosePrompt(
+  title: string,
+  place: PublishedPlace,
+  there: SiteProject | null,
+  before: PublishedPlace | undefined,
+  /** The names of what is picked, for installers. */
+  names: readonly string[] = [],
+): Prompt {
+  const what = place.installers
+    ? "the installers in this folder"
+    : place.kind === "folder"
+      ? "everything in this folder"
+      : "this file";
+  return {
+    message: `Publish ${titled(title)} at ${addressOf(place)}?`,
+    detail: paragraphs(
+      place.path,
+      `From now on, Publish uploads ${what} to that address, except hidden files. Nothing is uploaded yet.`,
+      place.installers &&
+        `Your friends run these on their own computers, and Hub doesn't check them. The folder has these now: ${names.map(fileNamed).join(", ")}.`,
+      there
+        ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
+        : "Nobody can open it until you create a link for it on the site's admin page.",
+      before && addressOf(before) !== addressOf(place)
+        ? `The version at ${addressOf(before)} stays online until you remove it on the admin page.`
+        : undefined,
+      "If you let one agent approve all finished work in this project, that agent can publish this too.",
+    ),
+    yes: "Use this",
+  };
+}
+
+const limitMb = (bytes: number) => `${bytes / 1024 / 1024} MB`;
+export const publishStops: Record<PublishStop, string> = {
+  cancelled: "Nothing was changed.",
+  nokey: "Save a publishing key first.",
+  noclip: "There's no publishing key on the clipboard. Copy one from the admin page and try again.",
+  unsealed: "Hub can't store a key securely on this computer, so it won't save one.",
+  unsaved: "Hub couldn't save that. Try again.",
+  uncleared:
+    "The key is saved, but Hub couldn't clear the clipboard. Copy something else so the key doesn't stay on it.",
+  refused: "Your website no longer accepts this key. Make a new one on the admin page.",
+  offline: "Hub can't reach your website. Check your connection and try again.",
+  site: "Something went wrong on your website. Try again in a few minutes.",
+  declined: "Your website didn't accept these files. It may need an update first.",
+  replaced:
+    "Something else was published there in the meantime. Take a look at it, then try again.",
+  unset: "The owner hasn't chosen what to publish yet.",
+  name: "Use lowercase letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are reserved.",
+  taken: "Another project in Hub already uses this address. Choose a different one.",
+  missing: "The file or folder you chose is gone. Build the project again, or choose another one.",
+  noindex:
+    "There's no index.html or installer, such as a .dmg or .exe, directly in this folder. Choose the one with the finished pages or the installers.",
+  installers: `You can publish up to ${publishLimits.installers} installers at a time. Take the old ones out of the folder.`,
+  mixed:
+    "There are other files in the folder with the installers. Put the installers in a separate folder.",
+  switched:
+    "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
+  source:
+    "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
+  unsafe:
+    "Hub can't publish this. Its name has a character that isn't allowed, possibly an invisible one, or it's a link to somewhere else.",
+  private: "This looks like a key or a password, so Hub won't publish it. Take it out first.",
+  many: `This folder has more than ${publishLimits.files.toLocaleString("en")} files in it, so it may be the wrong one.`,
+  large: `That's too large. A file can be up to ${limitMb(publishLimits.file)}, and a project up to ${limitMb(publishLimits.project)}.`,
+  empty: "There's nothing to publish in this folder.",
+  moved: "The files changed while Hub was reading them. Try again once they've stopped changing.",
+  busy: "Hub is still publishing something else. Try again when that's done.",
+  stopped: "The upload was stopped. What was online before is still online.",
+  unsure:
+    "Your website didn't respond at the last step, so the new version may already be online. Publish again to make sure.",
+  gone: "This project is no longer in Hub.",
+};
+export const stopLine = ({ stopped, about }: Pick<PublishingState, "stopped" | "about">) =>
+  stopped && `${publishStops[stopped]}${about ? ` (${about})` : ""}`;
+
+const day = (at: string, now?: number) => dayOf(Date.parse(at), now === undefined ? {} : { now });
+const byWhom = (by: string | null) => (by === null ? "" : by === "Owner" ? " by you" : ` by ${by}`);
+/** How the project stands on the site, in one or two short sentences. */
+export function onlineLine({ online, changed }: PublishingState, now?: number) {
+  if (online === undefined) return undefined;
+  if (!online) return "Not published yet.";
+  const since = `Published ${day(online.at, now)}${byWhom(online.by)}.`;
+  return changed === undefined
+    ? since
+    : `${since} ${changed ? "Your files have changed since." : "Nothing has changed since."}`;
+}
+/** Who can open it. */
+export function sharedLine({ online }: PublishingState) {
+  if (!online) return undefined;
+  if (online.shared === "on") return "Anyone with the link can open it.";
+  return online.shared === "off"
+    ? "Its link is stopped, so nobody can open it."
+    : "It has no link yet, so nobody can open it.";
+}
+/** Beside the closed fold, from what is known without asking the site. */
+export const foldNote = ({ place, online }: PublishingState, now?: number) =>
+  online ? `published ${day(online.at, now)}` : place ? addressOf(place) : "not set up";
+const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0);
+export const sendingLine = ({ sent, total }: NonNullable<PublishingState["sending"]>) =>
+  total ? `Uploading ${mb(sent)} of ${mb(total)} MB…` : "Reading the files…";
+
+/** Why an agent can't publish. */
+export const notYours =
+  "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner.";
+/** What an agent reads of how a project stands. */
+export function publishedSays(state: PublishingState) {
+  const { place, online, changed, sending, stopped } = state;
+  return {
+    ...(place ? { address: addressOf(place) } : {}),
+    ...(online === undefined
+      ? {}
+      : {
+          online: online && {
+            ...{ at: online.at, by: online.by ?? "unknown", link: online.shared },
+          },
+        }),
+    ...(changed === undefined ? {} : { filesChangedSince: changed }),
+    ...(sending ? { uploading: sending } : {}),
+    says:
+      stopLine(state) ??
+      (sending
+        ? "Hub is still uploading. Ask again with check: true to hear when it is done. Don't say that it is published before that."
+        : [onlineLine(state), sharedLine(state)].filter(Boolean).join(" ")),
+    ...(stopped ? { stopped } : {}),
+  };
+}

@@ -131,7 +131,7 @@ test("the board neither hides an idea nor asks for it, since the column has it (
   expect(titles(key.ideas.ideas)).toEqual(["A second voice"]);
   // One in a project that isn't chosen is told as before.
   const other = boardOf(from(d, { words: "SY-2" }, new Set([d.other.p.id])));
-  expect(other.board.asked?.text).toContain("which you haven't picked at the top");
+  expect(other.board.asked?.text).toContain("which isn't selected at the top");
   expect(boardOf(from(d, {}, new Set([d.other.p.id]))).left).toEqual({ others: 4, none: 1 });
   // An idea the owner wrote down shows at once, also one that belongs to no project.
   const had = from(d);
@@ -144,7 +144,13 @@ test("the board neither hides an idea nor asks for it, since the column has it (
 
 test("a board with room for one column opens on the ideas only when no work waits (B153, B133)", async () => {
   const d = new IdeaDesk(now);
-  const open = (board: Board, ideas: IdeasIn) => opensOn(board, new Map(), ideas);
+  const open = (board: Board, ideas: IdeasIn) =>
+    opensOn(
+      board,
+      new Map(),
+      { standard: { review: undefined, now: now.getTime() }, there: undefined },
+      ideas,
+    );
   const at = () => {
     const { board, ideas } = boardOf(from(d));
     return open(board, ideas);
@@ -178,17 +184,17 @@ test("a card says whose idea it is and since when, and the line what agents had 
   expect(words("A second voice")).toMatchObject({ words: "Builder's idea", who: "Builder" });
   expect(words("The knob squeaks").words).toBe("Reported by Builder");
   expect(words("A lighter case").words).toBe("Scout's idea");
-  // It is from when it was had, and not from when somebody passed it on.
+  // It is from when it was had, and not from when someone passed it on.
   expect(words("A second voice").since).toBe(
     d.p.history.find((e) => e.work && "item" in e.work && e.work.item.id === voice)?.at,
   );
   const rows = (...all: ("sorting" | "nobody" | "kept")[]) =>
     all.map((theirs) => ({ theirs }) as IdeaCard);
-  expect(theirsLine(rows("sorting", "nobody"), true)).toBe("2 more from agents aren't sorted yet");
-  expect(theirsLine(rows("sorting"), false)).toBe("1 from agents isn't sorted yet");
+  expect(theirsLine(rows("sorting", "nobody"), true)).toBe("2 more from agents are new");
+  expect(theirsLine(rows("sorting"), false)).toBe("1 from agents is new");
   expect(theirsLine(rows("kept"), true)).toBe("1 more from agents was kept for later");
   expect(theirsLine(rows("kept", "sorting"), true)).toBe(
-    "2 more from agents aren't sorted yet or were kept for later",
+    "2 more from agents are new or kept for later",
   );
 });
 
@@ -205,9 +211,9 @@ test("while the owner reads each keeps its place and says what became of it (B15
   const live = ideasNow(had, then, newestOf(d.projects()), by);
   expect(live.ideas.map(({ title, moved, waits }) => [title, moved, waits])).toEqual([
     ["A second voice", "Won't do", undefined],
-    ["Keys that glow", "An epic under Now now", undefined],
-    ["Clip it to a strap", "An issue now", undefined],
-    ["A box for the stage", "Not waiting here any more", undefined],
+    ["Keys that glow", "Became an epic under Now", undefined],
+    ["Clip it to a strap", "Became an issue", undefined],
+    ["A box for the stage", "No longer waiting here", undefined],
   ]);
   expect(JSON.stringify(placesOfIdeas(live, false))).toBe(
     JSON.stringify(placesOfIdeas(had, false)),
@@ -251,7 +257,7 @@ test("an issue nobody has started goes back to the ideas, and Undo plans it wher
   expect(d.item(id).suggestion).toBe("dismissed");
 });
 
-test("what was an idea is the one it was, and what somebody has begun stays work (B153, B132)", async () => {
+test("what was an idea is the one it was, and what someone has begun stays work (B153, B132)", async () => {
   const d = new IdeaDesk(now);
   const epic = d.issue("Sound", { kind: "Epic" });
   const id = mine(d, "Keys that glow");

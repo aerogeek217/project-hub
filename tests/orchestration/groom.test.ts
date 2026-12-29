@@ -245,8 +245,8 @@ test("a groomed field changes that field only, and can be put back while it stan
   const at = Date.parse(b.get().history.at(-1)?.at ?? "");
   const rows = groomedRows(b.get(), at);
   expect(rows.map((r) => r.says)).toEqual([
-    "made it wait for PS-2",
-    "made it part of PS-1",
+    "marked it as blocked by PS-2",
+    "moved it to PS-1",
     expect.stringMatching(/^set the due date to January 31(, 2027)?$/),
     "changed the priority from Low to High",
   ]);
@@ -412,7 +412,7 @@ test("a retest that went with a prerequisite isn't put back by half (B115)", () 
   b.act(groom(id, { change: { field: "dependencies", from: [first], to: [] } }), asCoordinator);
   const [row] = groomedRows(b.get(), now.getTime());
   expect(row).not.toHaveProperty("back");
-  expect(row?.stays).toContain("fill in the version to check again");
+  expect(row?.stays).toContain("fill in the version to review again");
 });
 
 test("next sends nobody to a project the owner has paused or finished (B114)", () => {

@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -233,137 +234,19 @@ test("GitHub requires consent, keeps dated metadata through failures, migration 
   }
 });
 
-function gate() {
-  let open!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { wait, open };
-}
-test.each(["poll", "review"])(
-  "first watched review survives startup when %s finishes first",
-  async (first) => {
-    const root = temp(),
-      profile = temp(),
-      db = await openCatalog(":memory:");
-    const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-    function project(name: string) {
-      mkdirSync(join(root, name));
-      writeFileSync(join(root, name, "package.json"), "{}");
-    }
-    try {
-      const setup = discoverySession(db, async () => scan(root), fetch, { profile });
-      await setup({ action: "watch" }, p);
-      const watches = await setup({ action: "watches" }, p);
-      if (watches.kind !== "watches" || !watches.roots[0]) throw Error("Missing watch");
-      const id = watches.roots[0].location.id;
-      const pollReady = gate(),
-        reviewReady = gate(),
-        finishPoll = gate(),
-        finishReview = gate();
-      let inspectingPoll = true;
-      const call = discoverySession(
-        db,
-        async () => {
-          const report = await scan(root);
-          if (inspectingPoll) {
-            inspectingPoll = false;
-            pollReady.open();
-            await finishPoll.wait;
-          } else {
-            reviewReady.open();
-            await finishReview.wait;
-          }
-          return report;
-        },
-        fetch,
-        { profile },
-      );
-      project("Radio");
-      const poll = call({ action: "poll", id }, p);
-      await pollReady.wait;
-      project("Clock");
-      const review = call({ action: "watched", id }, p);
-      await reviewReady.wait;
-      if (first === "poll") {
-        finishPoll.open();
-        await poll;
-        finishReview.open();
-      } else {
-        finishReview.open();
-        await review;
-        finishPoll.open();
-      }
-      const [background, result] = await Promise.all([poll, review]);
-      expect(result).toMatchObject({ kind: "scan" });
-      expect(background).toMatchObject({ kind: "watch" });
-      expect(await call({ action: "watches" }, p)).toMatchObject({
-        roots: [{ last: { count: 2 } }],
-      });
-      if (result.kind !== "scan") throw Error("Missing review");
-      const ids = result.report.items.map((i) => i.location.id);
-      expect(ids).toHaveLength(2);
-      expect(await call({ action: "arrange", operation: "Exclude", ids }, p)).toMatchObject({
-        kind: "scan",
-        report: { items: [] },
-      });
-    } finally {
-      db.close();
-    }
-  },
-);
-test("a changed watch configuration still invalidates an in-flight review", async () => {
+test("a batch from a scan is added all at once or not at all", async () => {
   const root = temp(),
-    profile = temp(),
-    db = await openCatalog(":memory:");
-  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  try {
-    const setup = discoverySession(db, async () => scan(root), fetch, { profile });
-    await setup({ action: "watch" }, p);
-    const watches = await setup({ action: "watches" }, p);
-    if (watches.kind !== "watches" || !watches.roots[0]) throw Error("Missing watch");
-    const id = watches.roots[0].location.id;
-    const review = discoverySession(
-      db,
-      async () => {
-        const report = await scan(root);
-        await setup(
-          { action: "configureWatch", id, enabled: true, minutes: 5, exclusions: ["Archive"] },
-          p,
-        );
-        return report;
-      },
-      fetch,
-      { profile },
-    );
-    expect(await review({ action: "watched", id }, p)).toMatchObject({
-      kind: "error",
-      reason: "changed",
-    });
-    expect(await setup({ action: "watches" }, p)).toMatchObject({
-      roots: [{ exclusions: ["Archive"] }],
-    });
-  } finally {
-    db.close();
-  }
-});
-test("watch survives restart, polls preserve review and batch approval is atomic", async () => {
-  const root = temp(),
-    profile = temp(),
     db = await openCatalog(":memory:");
   for (const name of ["Lamp", "Orbit"]) {
     mkdirSync(join(root, name));
     writeFileSync(join(root, name, "package.json"), "{}");
   }
-  const create = () => discoverySession(db, async () => scan(root), fetch, { profile });
   const p = { authorize() {}, choose: async () => root, confirm: async () => true };
   try {
-    expect(await create()({ action: "watch" }, p)).toMatchObject({ kind: "scan" });
-    const call = create();
-    const result = await call({ action: "watched" }, p);
+    const call = discoverySession(db, async () => scan(root), fetch, { profile: temp() });
+    const result = await call({ action: "scan" }, p);
     if (result.kind !== "scan") throw Error();
     const rows = result.report.items.map((i) => ({ id: i.location.id, category: "Software" }));
-    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 2, path: root });
     const cmd = { action: "batch", rows };
     expect(await call(cmd, { ...p, confirm: async () => false })).toMatchObject({
       reason: "cancelled",
@@ -376,10 +259,28 @@ test("watch survives restart, polls preserve review and batch approval is atomic
     expect(db.all()).toHaveLength(0);
     expect(await call(cmd, p)).toMatchObject({ kind: "batch" });
     expect(db.all()).toHaveLength(2);
-    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 0 });
-    rmSync(root, { recursive: true, force: true });
-    expect(await call({ action: "poll" }, p)).toMatchObject({ available: false });
-    expect(await call({ action: "unwatch" }, p)).toMatchObject({ path: null });
+  } finally {
+    db.close();
+  }
+});
+test("Hub watches no folder: what did is refused, and a scan leaves nothing in the profile (B204)", async () => {
+  const root = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  mkdirSync(join(root, "Lamp"));
+  writeFileSync(join(root, "Lamp", "package.json"), "{}");
+  // What an older version left, which nothing reads or deletes.
+  for (const name of ["watch-v1.json", "folder-roles-v1.json"])
+    writeFileSync(join(profile, name), "not JSON");
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  try {
+    const call = discoverySession(db, async () => scan(root), fetch, { profile });
+    expect(await call({ action: "scan" }, p)).toMatchObject({
+      report: { items: [{ title: "Lamp" }] },
+    });
+    for (const action of ["watch", "watches", "watched", "poll", "unwatch"])
+      expect(await call({ action }, p)).toEqual({ kind: "error", reason: "invalid" });
+    expect(readdirSync(profile).sort()).toEqual(["folder-roles-v1.json", "watch-v1.json"]);
   } finally {
     db.close();
   }
@@ -487,67 +388,34 @@ test("private branch comparison discloses only the approved target and a one-use
   }
 });
 
-test("two watches retain independent exclusions, availability and reviewed metadata", async () => {
+test("a batch keeps what the owner chose for each project", async () => {
   const root = temp(),
-    other = temp(),
-    profile = temp(),
     db = await openCatalog(":memory:");
   const path = join(root, "Completed", "Electronics", "Lamp");
   mkdirSync(path, { recursive: true });
   writeFileSync(join(path, "lamp.ino"), "demo");
-  mkdirSync(join(root, "Ignore"));
-  writeFileSync(join(root, "Ignore", "README.md"), "sample");
   const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  const create = () =>
-    discoverySession(
-      db,
-      async (task) => (task.kind === "scan" ? scan(task.root, task.exclusions, task.linked) : null),
-      fetch,
-      { profile },
-    );
+  const inspect = async (task: { kind: string; linked?: Set<string> }) =>
+    task.kind === "scan" ? scan(root, task.linked) : null;
   try {
-    const call = create();
-    await call({ action: "watch" }, p);
-    await call({ action: "watch" }, { ...p, choose: async () => other });
-    const list = await call({ action: "watches" }, p);
-    if (list.kind !== "watches" || !list.roots[0] || !list.roots[1]) throw Error("Missing roots");
-    const id = list.roots[0].location.id;
-    expect(
-      await call(
-        { action: "configureWatch", id, enabled: false, minutes: 12, exclusions: ["Ignore"] },
-        p,
-      ),
-    ).toMatchObject({ kind: "watches" });
-    const again = create();
-    expect(await again({ action: "poll", id }, p)).toMatchObject({ path: null });
-    const result = await again({ action: "watched", id }, p);
+    const call = discoverySession(db, inspect, fetch, { profile: temp() });
+    const result = await call({ action: "scan" }, p);
     if (result.kind !== "scan" || !result.report.items[0]) throw Error();
     expect(result.report.items).toHaveLength(1);
     expect(result.report.items[0].folders?.slice(-2)).toEqual(["Completed", "Electronics"]);
-    const row = {
-      id: result.report.items[0].location.id,
+    const chosen = {
       categories: ["Electronics", "Hobby"],
       tags: ["LED"],
       priority: "High",
       status: "Completed",
     };
-    expect(await again({ action: "batch", rows: [row] }, p)).toMatchObject({
+    const row = { id: result.report.items[0].location.id, ...chosen };
+    expect(await call({ action: "batch", rows: [row] }, p)).toMatchObject({
       kind: "batch",
-      projects: [
-        {
-          tags: ["LED"],
-          categories: ["Electronics", "Hobby"],
-          status: "Completed",
-          priority: "High",
-        },
-      ],
+      projects: [chosen],
     });
-    expect(await again({ action: "watched", id }, p)).toMatchObject({ report: { items: [] } });
+    expect(await call({ action: "scan" }, p)).toMatchObject({ report: { items: [] } });
     expect(readFileSync(join(path, "lamp.ino"), "utf8")).toBe("demo");
-    await again({ action: "unwatch", id }, p);
-    expect(await again({ action: "watches" }, p)).toMatchObject({
-      roots: [{ location: { path: other } }],
-    });
   } finally {
     db.close();
   }
@@ -665,7 +533,8 @@ test("housekeeping stores only sealed keys, enforces permissions and accounts fo
     prefs.OpenAI.model = "model-1";
     prefs.OpenAI.input = 1;
     prefs.OpenAI.output = 1;
-    prefs.dailyCents = 1;
+    // Room for one request at its highest cost, which is 8,192 + 4,096 millionths, and not for two.
+    prefs.dailyCents = 2;
     await restarted({ action: "saveAI", settings: prefs }, p);
     expect(await restarted(design, p)).toMatchObject({ reason: "disabled" });
     expect(calls).toBe(0);
@@ -738,6 +607,129 @@ test("organization suggestions require their own permission and cannot race the 
   expect(calls).toBe(1);
 });
 
+test("a model that thinks first has room for its answer, and one that is cut off says so (B200)", async () => {
+  const { ask, askTitle, saveSetting } = await import("../apps/desktop/housekeeping");
+  const profile = temp();
+  const file = join(profile, "housekeeping.json");
+  const keys = { OpenAI: `sk-${"o".repeat(28)}`, Claude: `sk-ant-${"c".repeat(28)}` } as const;
+  const vault = {
+    encrypt: async (plain: string) => Buffer.from(plain).reverse(),
+    decrypt: async (bytes: Buffer) => Buffer.from(bytes).reverse().toString(),
+  };
+  const asked: string[] = [];
+  const p = {
+    authorize() {},
+    confirm: async (message: string, detail: string) => !!asked.push(`${message}\n${detail}`),
+  };
+  const settings = { ...initialAI(), enabled: true, titles: true, attempts: 100, dailyCents: 1000 };
+  const bodies: Record<string, unknown>[] = [];
+  let reply: unknown;
+  const send: typeof fetch = async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json(reply);
+  };
+  const used = () => JSON.parse(readFileSync(join(profile, "requests-v1.json"), "utf8"));
+  const thought = {
+    OpenAI: { type: "reasoning", summary: [], encrypted_content: "x".repeat(20_000) },
+    Claude: { type: "thinking", thinking: "", signature: "x".repeat(20_000) },
+  };
+  /** What a provider sends back: its thinking first, then the text if there is any. */
+  const said = (provider: "OpenAI" | "Claude", text?: string, cut = false) =>
+    provider === "OpenAI"
+      ? {
+          status: cut ? "incomplete" : "completed",
+          incomplete_details: cut ? { reason: "max_output_tokens" } : null,
+          output: [
+            thought.OpenAI,
+            ...(text ? [{ type: "message", content: [{ type: "output_text", text }] }] : []),
+          ],
+          usage: { input_tokens: 200, output_tokens: 900 },
+        }
+      : {
+          stop_reason: cut ? "max_tokens" : "end_turn",
+          content: [thought.Claude, ...(text ? [{ type: "text", text }] : [])],
+          usage: { input_tokens: 200, output_tokens: 900 },
+        };
+  const cutOff = { kind: "error", reason: "cut" };
+  for (const provider of ["OpenAI", "Claude"] as const) {
+    const model = provider === "OpenAI" ? "gpt-6-luna" : "claude-haiku-5-5";
+    const rates = { model, input: 1, output: 10 };
+    saveSetting(file, { ...settings, preferred: provider, [provider]: rates });
+    saveSetting(
+      join(profile, `${provider}.sealed.json`),
+      (await vault.encrypt(keys[provider])).toString("base64"),
+    );
+    const options = { profile, vault };
+    const title = () =>
+      askTitle({ action: "title", of: "bug", text: "It hums." }, options, p, send);
+    const labels = (feature: "categories" | "tags") =>
+      ask(provider, [{ title: "Lamp", signals: [] }], options, p, send, feature);
+
+    reply = said(provider, '{"title":"The lamp hums"}');
+    expect(await title()).toEqual({ kind: "title", title: "The lamp hums" });
+    reply = said(provider, '["Studio"]');
+    asked.length = 0;
+    expect(await labels("tags")).toEqual({ kind: "tags", tags: ["Studio"] });
+    expect(await labels("categories")).toEqual({ kind: "group", categories: ["Studio"] });
+    // What the owner is told it can cost is what the request allows: 8,192 in and 4,096 out.
+    expect(asked[0]).toContain("up to 4,096 tokens");
+    expect(asked[0]).toContain("up to 0.049152 US dollars");
+    const body = bodies.at(-1);
+    expect(body).toMatchObject(
+      provider === "OpenAI"
+        ? { max_output_tokens: 4096, reasoning: { effort: "low" } }
+        : { max_tokens: 4096, output_config: { effort: "low" } },
+    );
+
+    // Cut off in its thinking or in its text, it counts with what the provider reports.
+    for (const text of [undefined, '{"title":"The la', '{"title":"The lamp hums"}']) {
+      const before = used();
+      reply = said(provider, text, true);
+      expect(await title()).toEqual(cutOff);
+      expect(used()).toEqual({
+        ...before,
+        count: before.count + 1,
+        micros: before.micros + 200 + 9000,
+        input: before.input + 200,
+        output: before.output + 900,
+      });
+    }
+    // Without a report the highest cost stays set aside.
+    const before = used();
+    reply = { ...said(provider, undefined, true), usage: undefined };
+    expect(await title()).toEqual(cutOff);
+    expect(used().micros).toBe(before.micros + 8192 + 40960);
+    expect(used().unconfirmed).toBe(before.unconfirmed + 1);
+    // One that only thought and says that it's done gave no answer.
+    reply = said(provider);
+    await expect(title()).rejects.toThrow();
+  }
+});
+
+test("only models that take it are asked to think little (B200)", async () => {
+  const { thinksLittle } = await import("../apps/desktop/housekeeping");
+  const all = (provider: "OpenAI" | "Claude", models: string, yes: boolean) => {
+    for (const model of models.split(" "))
+      expect([model, thinksLittle(provider, model)]).toEqual([model, yes]);
+  };
+  all("OpenAI", "gpt-5.1 gpt-5.4-mini gpt-6-luna gpt-6-luna-2026-11-01 gpt-6.3-astra gpt-10", true);
+  all(
+    "OpenAI",
+    "gpt-4.1-mini gpt-4o gpt-4o-mini gpt-5-pro gpt-5-chat-latest o4-mini gpt-500 model-1",
+    false,
+  );
+  all(
+    "Claude",
+    "claude-haiku-5-5 claude-sonnet-4-6 claude-sonnet-5 claude-sonnet-5-6 claude-opus-4-5-20251101 claude-opus-4-8 claude-fable-5-2 claude-opus-10",
+    true,
+  );
+  all(
+    "Claude",
+    "claude-haiku-4-5 claude-haiku-4-5-20251001 claude-sonnet-4-5-20250929 claude-sonnet-4-20250514 claude-3-5-haiku-20241022 claude-mythos-preview other",
+    false,
+  );
+});
+
 test("a title is suggested once the owner turned titles on and saved a key, and only from what they typed (B146)", async () => {
   const { saveSetting } = await import("../apps/desktop/housekeeping");
   const profile = temp();
@@ -793,8 +785,8 @@ test("a title is suggested once the owner turned titles on and saved a key, and 
     const settings = { ...initialAI(), enabled: true, titles: true, attempts: 4 };
     await call({ action: "saveAI", settings }, p);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain("asks you before each request, except for a title.");
-    expect(asked[0]).toContain("When you press “Suggest a title”, Hub sends what you typed there");
+    expect(asked[0]).toContain("You still confirm each request, except for titles.");
+    expect(asked[0]).toContain("When you press “Suggest a title”, Hub sends your text");
     expect(asked[0]).toContain("categories, tags, covers and titles");
     // Without a saved key nothing goes out, and nothing is read from the clipboard.
     expect(await title()).toEqual({ kind: "error", reason: "credential" });
@@ -890,8 +882,8 @@ test("a project's details are suggested from its form and its readme, once the o
     expect(await details()).toEqual({ kind: "error", reason: "disabled" });
     const settings = { ...initialAI(), enabled: true, details: true };
     await call({ action: "saveAI", settings }, p);
-    expect(asked[0]).toContain("Hub still asks you before each request. ");
-    expect(asked[0]).toContain("covers and what a project's details could say.");
+    expect(asked[0]).toContain("You still confirm each request. ");
+    expect(asked[0]).toContain("covers and project details.");
     expect(await details()).toEqual({ kind: "error", reason: "credential" });
     await call({ action: "storeKey", provider: "Claude" }, p);
 
@@ -1001,7 +993,7 @@ test("linked projects do not consume the candidate budget or hide nested matches
   const db = await openCatalog(":memory:");
   try {
     db.importCandidate(await inspectLocation(root, "folder"), { title: "Linked" });
-    const found = await scan(root, [], db.linkedKeys());
+    const found = await scan(root, db.linkedKeys());
     expect(found.items).toHaveLength(0);
     expect(found.directories?.find((d) => d.title === "Nested")?.state).toBe("Contents");
     expect(found.skipped).toBe(1);
@@ -1010,9 +1002,8 @@ test("linked projects do not consume the candidate budget or hide nested matches
   }
 });
 
-test("project contents stay out of bulk import until promoted and remembered by identity", async () => {
-  const profile = temp(),
-    root = temp();
+test("project contents stay out of bulk import until promoted", async () => {
+  const root = temp();
   const project = join(root, "Radio"),
     code = join(project, "Firmware"),
     docs = join(project, "Docs"),
@@ -1023,96 +1014,25 @@ test("project contents stay out of bulk import until promoted and remembered by 
   writeFileSync(join(docs, "README.md"), "");
   const db = await openCatalog(":memory:");
   const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  const create = () =>
-    discoverySession(
-      db,
-      async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
-      fetch,
-      { profile },
-    );
   try {
-    let call = create();
-    const first = await call({ action: "watch" }, p);
+    const call = discoverySession(db, async () => scan(root), fetch, { profile: temp() });
+    const first = await call({ action: "scan" }, p);
     if (first.kind !== "scan") throw Error();
     expect(first.report.items.map((c) => c.title)).toEqual(["Radio"]);
     const id = (title: string) =>
       first.report.directories?.find((c) => c.title === title)?.location.id;
-    const change = (title: string, role: string, remember = true) =>
-      call({ action: "boundary", id: id(title), role, remember }, p);
     expect(await call({ action: "batch", rows: [{ id: id("Firmware") }] }, p)).toMatchObject({
       kind: "error",
     });
-    expect(await change("Firmware", "Project")).toMatchObject({ kind: "scan" });
-    expect(await change("Workbench", "Project")).toMatchObject({ kind: "scan" });
-    expect(await change("Radio", "Ignore", false)).toMatchObject({
-      report: { items: [{ title: "Workbench" }] },
-    });
-    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 3 });
-    call = create();
-    expect(
-      await call({ action: "boundary", id: id("Firmware"), role: "Project", remember: true }, p),
-    ).toMatchObject({ kind: "error" });
-    const reopened = await call({ action: "watched" }, p);
-    if (reopened.kind !== "scan") throw Error();
-    expect(reopened.report.items.map((c) => c.title).sort()).toEqual([
-      "Firmware",
-      "Radio",
-      "Workbench",
-    ]);
-    const rootId = reopened.report.directories?.find((c) => c.location.path === root)?.location.id;
-    expect(await call({ action: "resetBoundaries", id: rootId }, p)).toMatchObject({
+    const change = async (title: string) => {
+      const said = await call({ action: "arrange", operation: "Project", ids: [id(title)] }, p);
+      return said.kind === "scan" ? said.report.items.map((c) => c.title).sort() : said;
+    };
+    expect(await change("Firmware")).toEqual(["Firmware", "Radio"]);
+    expect(await change("Workbench")).toEqual(["Firmware", "Radio", "Workbench"]);
+    // The next scan works it out afresh.
+    expect(await call({ action: "scan" }, p)).toMatchObject({
       report: { items: [{ title: "Radio" }] },
-    });
-    expect(await create()({ action: "poll" }, p)).toMatchObject({ count: 1 });
-  } finally {
-    db.close();
-  }
-});
-
-test("remembered ignores prune the branch, survive restarts and never follow replacements", async () => {
-  const { renameSync } = await import("node:fs");
-  const root = temp(),
-    profile = temp(),
-    branch = join(root, "Archive"),
-    child = join(branch, "Child");
-  mkdirSync(child, { recursive: true });
-  writeFileSync(join(child, "package.json"), "{}");
-  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  const db = await openCatalog(":memory:");
-  const create = () =>
-    discoverySession(
-      db,
-      async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
-      fetch,
-      { profile },
-    );
-  try {
-    const call = create();
-    const first = await call({ action: "watch" }, p);
-    if (first.kind !== "scan") throw Error();
-    const id = first.report.directories?.find((d) => d.title === "Archive")?.location.id;
-    const command = { action: "boundary", id, role: "Ignore", remember: true };
-    expect(await call(command, { ...p, confirm: async () => false })).toEqual({
-      kind: "error",
-      reason: "cancelled",
-    });
-    expect(await call({ ...command, path: root }, p)).toMatchObject({ reason: "invalid" });
-    expect(await call(command, p)).toMatchObject({ report: { items: [] } });
-    expect(await create()({ action: "scan" }, p)).toMatchObject({
-      report: { items: [{ title: "Child" }] },
-    });
-    const second = await create()({ action: "watched" }, p);
-    if (second.kind !== "scan") throw Error();
-    expect(second.report.directories?.find((d) => d.title === "Archive")).toMatchObject({
-      pruned: true,
-      remembered: true,
-    });
-    expect(JSON.stringify(second)).not.toContain("Child");
-    renameSync(branch, join(profile, "Elsewhere"));
-    mkdirSync(branch);
-    writeFileSync(join(branch, "main.ino"), "");
-    expect(await create()({ action: "watched" }, p)).toMatchObject({
-      report: { items: [{ title: "Archive" }] },
     });
   } finally {
     db.close();
@@ -1131,7 +1051,7 @@ test("one-time bulk folder corrections, exclusion and undo stay inside the scan"
   }
   const call = discoverySession(
     db,
-    async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
+    async (t) => (t.kind === "scan" ? scan(t.root, t.linked) : null),
     fetch,
     { profile },
   );
@@ -1171,9 +1091,6 @@ test("one-time bulk folder corrections, exclusion and undo stay inside the scan"
       "Lamp",
     ]);
     expect(await titles("Contents", id("Electronics"))).toEqual(["Electronics"]);
-    expect(
-      await call({ action: "boundary", id: id("Clock"), role: "Project", remember: true }, p),
-    ).toMatchObject({ kind: "error" });
     const fresh = await call({ action: "scan" }, p);
     if (fresh.kind !== "scan") throw Error();
     expect(fresh.report.items.map((c) => c.title)).toEqual(["Firmware", "Firmware", "Firmware"]);

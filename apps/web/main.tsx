@@ -9,13 +9,14 @@ import { Answers, useAnswers } from "./Answers";
 import { type Becoming, BecomingOf, useBecoming } from "./Becoming";
 import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
+import { CloudLine, SyncNote } from "./CloudWork";
 import { DiscoveryView } from "./Discovery";
 import { showWidths } from "./Divider";
 import { docsBridge, searchDocs } from "./Docs";
 import { checksFold, talkFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
-import { useIssueMoves } from "./IssueMoves";
+import { type IssueMoves, MovesOf, useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
 import { Issues } from "./Issues";
 import { type IssuesView, issueViews } from "./IssuesHead";
@@ -27,10 +28,11 @@ import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
 import { Messages } from "./Messages";
-import { MoveDialog } from "./Moves";
+import { NewComputers } from "./NewComputers";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
+import { ProjectTop } from "./ProjectTop";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
 import { ReportDialog } from "./Report";
@@ -38,7 +40,8 @@ import { formPlace, useSendAny } from "./Requirements";
 import { pageName, RulesPage, runningRow } from "./RulesPage";
 import { hasRules, useRules } from "./rulesData";
 import { Changes } from "./SessionBoard";
-import { Config, Settings, settings } from "./Settings";
+import { Config, settings } from "./Settings";
+import { type Section, SettingsDialog } from "./SettingsDialog";
 import {
   type Beside,
   type Crumb,
@@ -54,15 +57,17 @@ import {
   useNavigation,
 } from "./Shell";
 import { SureDialog } from "./SureDialog";
+import { SyncLine } from "./SyncSwitch";
+import { keepsSync } from "./syncing";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
 import { lineOf } from "./useSaving";
+import { InCloud, useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
-import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
@@ -76,6 +81,7 @@ import "./picture.css";
 import "./inbox.css";
 import "./project.css";
 import "./pictures.css";
+import "./publishing.css";
 import "./pulls.css";
 import "./commits.css";
 import "./docs.css";
@@ -84,6 +90,7 @@ import "./levels.css";
 import "./release.css";
 import "./report.css";
 import "./inboxPage.css";
+import "./sheet.css";
 import "./answers.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -93,6 +100,7 @@ import { freshest, type TalkAt } from "../../packages/core/answers";
 import type { Becomes } from "../../packages/core/becomes";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
+import { whoHasIt } from "../../packages/core/coordinatorPage";
 import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { askRow } from "../../packages/core/issuesBoard";
@@ -129,6 +137,7 @@ import { workspace } from "../../packages/core/work";
 import {
   askProjects,
   demo,
+  differingProjects,
   load,
   loadPlanning,
   storePlan,
@@ -147,11 +156,13 @@ function Providers({
   answers,
   becoming,
   epics,
+  moves,
   github,
   coordinator,
   there,
   leads,
   waiting,
+  cloud,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -159,11 +170,13 @@ function Providers({
   answers: ReturnType<typeof useAnswers>;
   becoming: Becoming;
   epics: EpicsDesk;
+  moves: IssueMoves;
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
   leads: readonly string[] | undefined;
   waiting: DiscussionsWaiting;
+  cloud: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -177,7 +190,11 @@ function Providers({
                   <InMessages.Provider value={waiting}>
                     <PictureHost>
                       <BecomingOf value={becoming}>
-                        <EpicsOf value={epics}>{children}</EpicsOf>
+                        <EpicsOf value={epics}>
+                          <MovesOf value={moves}>
+                            <InCloud.Provider value={cloud}>{children}</InCloud.Provider>
+                          </MovesOf>
+                        </EpicsOf>
                       </BecomingOf>
                     </PictureHost>
                   </InMessages.Provider>
@@ -235,7 +252,9 @@ function App() {
     (open: boolean) => setPalette((current) => (open ? current || ++openings.current : 0)),
     [],
   );
-  const [preferences, showSettings] = useState(false);
+  // Open, and perhaps with a section to begin with.
+  const [preferences, showSettings] = useState<Section>();
+  const server = useServer();
   const [entries, setEntries] = useState<PlanningEntry[]>();
   /** Shows what a read or a write of the journal gave, and never one that is older (B65). */
   const showEntries = useCallback(
@@ -243,7 +262,7 @@ function App() {
     [],
   );
   /** The window with workflows, and the one to open first. */
-  const [discovering, showDiscovery] = useState<boolean | string>(false);
+  const [discovering, showDiscovery] = useState(false);
   /** The projects the owner took out of Hub, and whether their list is open (B145). */
   const removed = useRemoved(projects);
   const [removing, showRemoved] = useState(false);
@@ -257,7 +276,6 @@ function App() {
     showAll();
     if (about) nav.replace({ kind: page.kind } as Page);
   };
-  const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
   const [reporting, report] = useState<{ project?: string | undefined; kind: ReportKind }>();
@@ -300,6 +318,7 @@ function App() {
     },
     { ...activity, saved: activity.state.saved ?? changes },
     unreadProjects,
+    differingProjects,
   );
   const input = useRef<HTMLInputElement>(null);
   // The ranking the backlog uses, from the order of the priorities in Settings.
@@ -457,7 +476,9 @@ function App() {
     const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
     if (row) return openInbox(row);
     if (need) return openInbox(need.id);
-    nav.show({ project: p.id, item: id, fold: item?.heldFor ? talkFold : checksFold });
+    // The top of an issue says what it waits for. An epic has that in a part of its page (B181).
+    const fold = item?.heldFor ? talkFold : hasPage(item) ? checksFold : undefined;
+    nav.show({ project: p.id, item: id, fold });
   }
   /** The project an idea became, which this window doesn't have yet. */
   async function openMade(id: string) {
@@ -501,6 +522,10 @@ function App() {
       const there = demo ? [] : activity.there;
       return (decides(p, item, workspace(p).items, standard, there) ?? "owner") === "owner";
     },
+    checker: (p, item) => {
+      const standard = { review: prefs.review, now: Date.now() };
+      return whoHasIt(p, item, { standard, there: activity.there });
+    },
     now: (p) => ({
       wrote: agentsWrote(
         p,
@@ -509,6 +534,7 @@ function App() {
       talk: discussions,
       priorities: prefs.priorities,
     }),
+    heard: topics.talks,
     offer: (p, { does, item }) => {
       if (does === "fix") return openAsk(p, item);
       const { kind, stageId, stage } = workspace(p).items.get(item) ?? {};
@@ -549,11 +575,13 @@ function App() {
     const line = { id: `removed:${p.id}`, projectId: p.id };
     if (!(await answers.saveNow(p.id))) return answers.say({ ...line, text: answerFirst(p) });
     const asked = askProjects({ type: "remove", projectId: p.id }).then(
-      (reply) => reply.type === "gone",
-      () => false,
+      (reply) =>
+        reply.type === "gone" ? undefined : (reply.type === "error" && reply.why) || notRemoved(p),
+      () => notRemoved(p),
     );
-    answers.waitFor(asked);
-    if (!(await asked)) return answers.say({ ...line, text: notRemoved(p) });
+    answers.waitFor(asked.then((no) => !no));
+    const no = await asked;
+    if (no) return answers.say({ ...line, text: no });
     const chosenAgain = without(p.id);
     adopt(latest.current.filter((one) => one.id !== p.id));
     nav.open("portfolio");
@@ -601,7 +629,8 @@ function App() {
     const p = latest.current.find((one) => one.id === into?.projectId);
     if (!into) return done;
     if (!p || !workspace(p).items.has(into.item)) {
-      const text = "It's in the project now, but Hub couldn't read it back. Load the page again.";
+      const text =
+        "It's in the project now, but Hub couldn't read it back. Press Ctrl+R, or Cmd+R on a Mac, to reload Hub.";
       return { ok: false as const, entries: done.entries, text };
     }
     sendsFor(p).see(p);
@@ -724,7 +753,7 @@ function App() {
     choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />;
   /** Settings opens a page in its place; Back returns to the Settings button. */
   function fromSettings(next: Page) {
-    showSettings(false);
+    showSettings(undefined);
     nav.go(next, settingsButton.current);
   }
   const waits = amount(nowData.needs);
@@ -792,13 +821,13 @@ function App() {
               },
             ]),
         {
-          label: agentWork ? "Hide agents' own issues" : "Show agents' own issues",
-          also: "agent work tasks steps",
+          label: agentWork ? "Hide agent subtasks" : "Show agent subtasks",
+          also: "agents' own issues agent work tasks steps",
           run: () => showAgentWork(!agentWork),
         },
         {
-          label: "Find projects on this computer",
-          also: "discover import",
+          label: "Import projects…",
+          also: "discover find projects on this computer",
           run: () => showDiscovery(true),
         },
         ...(removed.length
@@ -820,7 +849,7 @@ function App() {
               },
             ]
           : []),
-        { label: "Settings", run: () => showSettings(true) },
+        { label: "Settings", run: () => showSettings("approvals") },
         // Near the end, so that what people already type still finds the same command first.
         { label: pageName, also: "rules for agents documents", run: () => openRules() },
         ...(bridge
@@ -842,18 +871,20 @@ function App() {
       answers={answers}
       becoming={becoming}
       epics={epics}
+      moves={moves}
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
       leads={activity.leads}
       waiting={discussions}
+      cloud={server.state?.at.state === "joined"}
     >
       <Menu
         loaded={!!projects}
         nav={nav}
         open={openMenu}
         notes={notes}
-        settings={() => showSettings(true)}
+        settings={() => showSettings("approvals")}
         settingsRef={settingsButton}
         demo={demo}
       />
@@ -870,14 +901,15 @@ function App() {
       ) : (
         <header className="topbar" />
       )}
-      <MayBeOld {...keep} />
+      <MayBeOld {...keep}>
+        <NewComputers
+          server={server}
+          openSync={() => showSettings("sync")}
+          openAccess={() => openAgentView("access")}
+        />
+        <SyncNote openSync={() => showSettings("sync")} />
+      </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
-        {/* Watched folders poll on every page, and show on Projects. */}
-        {!demo && !discovering && !preferences && (
-          <div hidden={page.kind !== "portfolio"}>
-            <Watch open={showDiscovery} />
-          </div>
-        )}
         {!projects && keep.failed && (
           <p role="alert">
             Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
@@ -938,7 +970,7 @@ function App() {
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
-              <p>This project isn't in Hub any more.</p>
+              <p>This project is no longer in Hub.</p>
             </section>
           )
         ) : page.kind === "issues" ? (
@@ -970,6 +1002,15 @@ function App() {
               added: (project, id) => reported({ project, id }, "idea"),
               addedFree: keptFree,
             }}
+            top={about && <ProjectTop project={about} now={tick} update={put} />}
+            line={
+              about && (
+                <>
+                  <SyncLine project={about} />
+                  <CloudLine project={about} />
+                </>
+              )
+            }
             crumbs={
               about ? (
                 <Crumbs path={projectPath} current={about.title} {...goBack}>
@@ -1022,7 +1063,7 @@ function App() {
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
-              <p>This project isn't in Hub any more.</p>
+              <p>This project is no longer in Hub.</p>
             </section>
           )
         ) : page.kind === "inbox" ? (
@@ -1032,7 +1073,6 @@ function App() {
             owner={ownerRows}
             triage={nowData.triage}
             pending={inbox.available ? inbox.pending : undefined}
-            drops={inbox.drops}
             sessions={nowData.sessions}
             discussions={discussions}
             topics={topics}
@@ -1046,9 +1086,14 @@ function App() {
             inbox={inbox}
             choice={shows}
             showAll={showEvery}
-            refresh={adopt}
             update={put}
-            open={(p, item) => (item ? openItem(p, item) : openDetails(p))}
+            open={(p, item, edit) =>
+              edit && item
+                ? nav.show({ project: p.id, item, editing: true })
+                : item
+                  ? openItem(p, item)
+                  : openDetails(p)
+            }
             openRequirement={openRequirement}
             openDiscussion={openTopic}
             openSessions={() => openAgentView("sessions")}
@@ -1155,7 +1200,8 @@ function App() {
                   />
                 }
                 view={page.view}
-                go={(view) => nav.go({ ...page, view })}
+                server={server}
+                openSettings={showSettings}
                 openLinked={(link) => {
                   const p = projects.find((item) => item.id === link.projectId);
                   if (p && link.itemId) openItem(p, link.itemId);
@@ -1235,9 +1281,7 @@ function App() {
         />
       )}
       {epicDialog}
-      {moves.asks && (
-        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
-      )}
+      {moves.asks && <SureDialog {...moves.asks} key={moves.asks.text} />}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}
       {palette > 0 && projects && (
@@ -1275,29 +1319,22 @@ function App() {
         />
       )}
       {preferences && projects && (
-        <Settings
-          review={(id) => {
-            showSettings(false);
-            showDiscovery(id);
-          }}
+        <SettingsDialog
+          first={preferences}
+          server={server}
           projects={projects}
           saved={(p, updated) => {
             adopt(updated);
             cards.reset();
             setConfig(p);
           }}
-          close={() => showSettings(false)}
-          agents={bridge}
-          open={(target) => {
-            if (target !== "discover") return fromSettings({ kind: "agents", view: target });
-            showSettings(false);
-            showDiscovery(true);
-          }}
+          close={() => showSettings(undefined)}
+          access={bridge ? activity.state.grants.length : undefined}
+          open={(view) => fromSettings({ kind: "agents", view })}
         />
       )}
       {discovering && (
         <DiscoveryView
-          watched={typeof discovering === "string" ? discovering : undefined}
           close={() => showDiscovery(false)}
           add={(project) => {
             cards.made(project, choice);
@@ -1335,9 +1372,6 @@ function App() {
           close={() => showRemoved(false)}
         />
       )}
-      {suggestMove && (
-        <MoveDialog project={suggestMove} close={() => suggest(undefined)} update={put} />
-      )}
       {editing && (
         <Editor
           project={editing === "current" ? current : undefined}
@@ -1354,8 +1388,6 @@ function App() {
                 link: { projectId: p.id },
               });
             setFromSession(undefined);
-            const before = editing === "current" ? current : undefined;
-            if (!demo && before && before.status !== p.status && p.locations.length) suggest(p);
             setProjects((old) =>
               freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
             );
@@ -1397,4 +1429,5 @@ function start() {
   root = createRoot(box);
   root.render(<App />);
 }
+keepsSync();
 start();

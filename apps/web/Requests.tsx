@@ -77,7 +77,7 @@ import {
   shares,
 } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
-import { AnswerForm, InBar, More, useSlots } from "./AnswerForm";
+import { AnswerForm, InBar, More, useInSheet, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { NewLine, openedAsNew, StopLine } from "./asRead";
 import { copyText } from "./copy";
@@ -226,7 +226,7 @@ export function useGive(p: Project, check: Check) {
     (e) => e.id === behind && (e.state === "waiting" || e.state === "sending"),
   );
   const said = first
-    ? `Your answer on ${answerAbout(first, p).key ?? "part of this"} is being saved first.`
+    ? `Your answer on ${answerAbout(first, p).key ?? "part of this"} is still being saved, so try again in a moment.`
     : error;
   return {
     under: state === "waiting" || state === "sending" || answered,
@@ -253,17 +253,19 @@ export const once = (e: MouseEvent) => {
 /**
  * A form opens and closes under the pointer, so the second click of a double-click does neither.
  * Its press lands on whatever the first one brought there, in the form or below it, and would
- * take the focus from the field that opened. So it moves the focus only within that field.
+ * take the focus from the field that opened. So it moves the focus only within that field. On a
+ * label it is the click that would, not the press.
  */
 export const onePress = (act: () => void) => (e: MouseEvent) => {
   if (e.detail > 1) return;
   const second = (next: globalThis.MouseEvent) => {
     if (next.detail > 1 && next.target !== document.activeElement) next.preventDefault();
   };
-  addEventListener("mousedown", second, { capture: true, once: true });
+  for (const type of ["mousedown", "click"] as const)
+    addEventListener(type, second, { capture: true, once: true });
   act();
 };
-export const saving = <p className="req-saving">Your answer is being saved.</p>;
+export const saving = <p className="req-saving">Saving your answer…</p>;
 /** The two places that can show one request, and which of them had the focus last. */
 const places = ".inbox-detail, .issue-panel";
 let lastIn: Element | null = null;
@@ -381,7 +383,7 @@ export function Reported({
   who: string;
 }) {
   return reportedIn(project, r).map(({ view, criteria }) => (
-    <Section key={view.record.id} title={`What ${who} says of ${requirementKey(project, view)}`}>
+    <Section key={view.record.id} title={`What ${who} says about ${requirementKey(project, view)}`}>
       <ol className="whole-criteria">
         {criteria.map((one) => (
           <li key={one.n} value={one.n}>
@@ -420,7 +422,7 @@ export function CheckBody({
     [
       ["Evidence", text.evidence],
       ["What was tested", text.checks],
-      ["What's left", text.remaining],
+      ["Remaining work", text.remaining],
       ["Version", text.candidate],
     ] as const
   ).filter(([, said]) => said);
@@ -428,7 +430,7 @@ export function CheckBody({
   const bare = !text.changed && !text.test && !text.expected && !text.build;
   return (
     <>
-      {bare && <p className="req-meta">Nobody said what changed or how to test it.</p>}
+      {bare && <p className="req-meta">There's no note on what changed or how to test it.</p>}
       {text.changed && (
         <Section title="What changed">
           <PlainText text={text.changed} />
@@ -440,7 +442,7 @@ export function CheckBody({
         </Section>
       )}
       {text.expected && (
-        <Section title="What you should see">
+        <Section title="Expected result">
           <PlainText text={text.expected} />
         </Section>
       )}
@@ -472,7 +474,7 @@ export function CheckBody({
   );
 }
 
-const wholeLabel = "Check all of it";
+const wholeLabel = "Review all";
 /**
  * The check of whole requirements that has this work in it, once one is ready (B62). Work with
  * a spot check is Done, so the whole only counts it (B63).
@@ -564,7 +566,7 @@ function NewsLine({ news, id }: { news: News | undefined; id: string }) {
   return (
     <>
       <p className="sr-only" role="status">
-        {news && "An agent reported a problem with this just now. Read that before you approve it."}
+        {news && "An agent just reported a problem with this. Read about it before you approve."}
       </p>
       {news && (
         <div className="req-news">
@@ -659,9 +661,9 @@ export function followUpsIn(draft: Draft) {
   const long = titles.find((t) => t.length > titleMax);
   const unfit =
     titles.length > requestLimits.followUps
-      ? `Hub can add ${requestLimits.followUps} at a time, and you have ${titles.length}.`
+      ? `You can add up to ${requestLimits.followUps} at a time, and you have ${titles.length}.`
       : long
-        ? `A title can have ${titleMax} characters. ${quoted(long, 40)} has ${long.length}.`
+        ? `A title can have up to ${titleMax} characters. ${quoted(long, 40)} has ${long.length}.`
         : undefined;
   return { titles, unfit };
 }
@@ -685,7 +687,7 @@ export function FollowUps({
         />
       </label>
       <p className="hint" id={id} aria-live="polite">
-        <Said text={followUpsIn(draft).unfit ?? "Hub adds each one as a new issue."} />
+        <Said text={followUpsIn(draft).unfit ?? "Each line becomes a new issue."} />
       </p>
     </>
   );
@@ -718,7 +720,7 @@ export function Bugs({
     return null;
   return (
     <fieldset className="req-bugs">
-      <legend>Bugs from your last check</legend>
+      <legend>Bugs from your last review</legend>
       {bugs.fixed.map((b) => line(b, "fixed"))}
       {!failing && (
         <>
@@ -775,6 +777,9 @@ export function VerifyAnswer({
   const left = item.hold ? undefined : stillAsked(asked, draft);
   const reply = replyIn(asked, draft);
   const form = useRef<HTMLDivElement>(null);
+  // The sentence at the top says that it's on hold, so a button to approve it would only be in the way.
+  const inSheet = useInSheet();
+  const held = inSheet && !!item.hold;
   // A browser takes the focus from a disabled button, and an agent's write must not. So the press does nothing.
   const stopped = news ? id : left && `${id}-asked`;
   const wait = { "aria-disabled": !!stopped, "aria-describedby": stopped };
@@ -829,10 +834,10 @@ export function VerifyAnswer({
         else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
-      {item.hold && (
+      {item.hold && !inSheet && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your answer to a question, so you can't approve it yet. Answer that first.`
+            ? `You need to answer a question about ${key} before you can approve it.`
             : `${key} is on hold, so you can't approve it. Take it off hold first.`}
         </p>
       )}
@@ -905,30 +910,34 @@ export function VerifyAnswer({
         <>
           {says && <NextStep next={next} id={says} />}
           <div className="actions" ref={form}>
-            <button
-              type="submit"
-              className={aside ? "soft" : "primary"}
-              data-answer={!left || undefined}
-              disabled={!!item.hold}
-              aria-disabled={!!stopped}
-              aria-describedby={stopped || says || undefined}
-              onClick={once}
-            >
-              {approveWords({ spot: isSpot(r) })}
-            </button>
-            <button
-              type="button"
-              className="soft"
-              disabled={!!item.hold}
-              {...wait}
-              ref={ups.opener}
-              onClick={onePress(() => {
-                if (left && !news) toQuestion(form.current);
-                else if (!news) update({ form: "followUps" });
-              })}
-            >
-              {withMoreWords({ spot: isSpot(r) })}
-            </button>
+            {!held && (
+              <>
+                <button
+                  type="submit"
+                  className={aside ? "soft" : "primary"}
+                  data-answer={!left || undefined}
+                  disabled={!!item.hold}
+                  aria-disabled={!!stopped}
+                  aria-describedby={stopped || says || undefined}
+                  onClick={once}
+                >
+                  {approveWords({ spot: isSpot(r) })}
+                </button>
+                <button
+                  type="button"
+                  className="soft"
+                  disabled={!!item.hold}
+                  {...wait}
+                  ref={ups.opener}
+                  onClick={onePress(() => {
+                    if (left && !news) toQuestion(form.current);
+                    else if (!news) update({ form: "followUps" });
+                  })}
+                >
+                  {withMoreWords({ spot: isSpot(r) })}
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="soft"
@@ -948,16 +957,19 @@ export function VerifyAnswer({
 
 /**
  * The owner settles work that waits for a coordinator (B63): approved, or back with what
- * has to change. Nobody asks them to, so neither is the main button.
+ * has to change. While nobody asks them to, neither is the main button.
  */
 export function WaitAnswer({
   project,
   request: r,
   item,
   news,
+  yours = false,
 }: Asked & {
   /** What an agent reported since they read it, which they have to see before they approve it. */
   news: News | undefined;
+  /** It is the owner's to check by now (B138). */
+  yours?: boolean;
 }) {
   const id = useId();
   const [draft, update] = useDraft(project, alone(r));
@@ -976,20 +988,31 @@ export function WaitAnswer({
   const left = item.hold ? undefined : stillAsked(asked, draft);
   const reply = replyIn(asked, draft);
   const form = useRef<HTMLDivElement>(null);
-  // As in the owner's own check.
+  // As in the owner's own check, and on hold as well.
+  const inSheet = useInSheet();
+  const held = inSheet && !!item.hold;
   const stopped = news ? id : left && `${id}-asked`;
   const says = !item.hold && !stopped && `${id}-next`;
+  // From a check of the owner's before this one, and an agent's has no fields for it.
+  const more = keptWords({ bug: draft.bug, followUps: draft.followUps });
   if (under) return <InBar>{saving}</InBar>;
   return (
     <AnswerForm
       above={
-        <Bugs
-          project={project}
-          bugs={bugsLeft(project, r)}
-          draft={draft}
-          update={update}
-          failing={back}
-        />
+        <>
+          <Bugs
+            project={project}
+            bugs={bugsLeft(project, r)}
+            draft={draft}
+            update={update}
+            failing={back}
+          />
+          {more && (
+            <Section title="Your note">
+              <CopyText text={more} label="your note" />
+            </Section>
+          )}
+        </>
       }
       submit={() => {
         if (back) {
@@ -998,10 +1021,10 @@ export function WaitAnswer({
         else if (!item.hold && !news) give(replied(acceptAction(r), reply));
       }}
     >
-      {item.hold && (
+      {item.hold && !inSheet && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your answer to a question, so you can't approve it yet. Answer that first.`
+            ? `You need to answer a question about ${key} before you can approve it.`
             : `${key} is on hold, so you can't approve it. Take it off hold first.`}
         </p>
       )}
@@ -1044,17 +1067,19 @@ export function WaitAnswer({
         </>
       ) : (
         <div className="actions" ref={form}>
-          <button
-            type="submit"
-            className="soft"
-            data-answer={!left || undefined}
-            disabled={!!item.hold}
-            aria-disabled={!!stopped}
-            aria-describedby={stopped || says || undefined}
-            onClick={once}
-          >
-            {approveWords()}
-          </button>
+          {!held && (
+            <button
+              type="submit"
+              className={yours ? "primary" : "soft"}
+              data-answer={!left || undefined}
+              disabled={!!item.hold}
+              aria-disabled={!!stopped}
+              aria-describedby={stopped || says || undefined}
+              onClick={once}
+            >
+              {approveWords()}
+            </button>
+          )}
           <button
             type="button"
             className="soft"
@@ -1085,6 +1110,11 @@ export function keptOf(
     along: !!next && (!!whole || showsIn(p, r, next, ups)),
   };
 }
+/** Whether what they typed shows in its form: a question has the field for it once they picked something. */
+function formShows({ raise: { decide }, kind }: Request, draft: Draft | undefined) {
+  if (kind !== "decide" || !draft || draft.form) return !!draft?.form;
+  return !decide?.options.length || !!draft.other || draft.choice !== undefined;
+}
 /** The same below a request that ended while the owner read it, and that stays as they read it. */
 export function KeptNote({
   project,
@@ -1097,9 +1127,12 @@ export function KeptNote({
 }) {
   const whole = check?.requirements.length ? check : undefined;
   const { next } = stoppedBy(project, request, whole);
-  const { kept, along } = keptOf(useAnswerDesk(), project, request, whole, next);
+  const answers = useAnswerDesk();
+  const { kept, along } = keptOf(answers, project, request, whole, next);
+  // The page of an issue still has the form that it stands in.
+  const inForm = useInSheet() && formShows(request, answers.peek(request.id));
   // Along with the new one it is there to go on with.
-  if (!kept || along) return null;
+  if (!kept || along || inForm) return null;
   return (
     <Section title="Your note">
       <CopyText text={kept} label="your note" />
@@ -1132,6 +1165,8 @@ export function EndedPane({
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
   const heading = useRef<HTMLHeadingElement>(null);
+  const inSheet = useInSheet();
+  const question = r.raise.decide?.question;
   // The field that had focus is gone with its request.
   useEffect(() => {
     if (under) return;
@@ -1140,17 +1175,26 @@ export function EndedPane({
   }, [under]);
   return (
     <div className="req">
-      <h2 tabIndex={-1} ref={heading}>
-        <bdi>{r.raise.decide?.question ?? view?.record.title ?? item?.title}</bdi>
-      </h2>
-      {under ? (
-        saving
+      {!inSheet ? (
+        <h2 tabIndex={-1} ref={heading}>
+          <bdi>{question ?? view?.record.title ?? item?.title}</bdi>
+        </h2>
       ) : (
-        <p className="req-stopped">
-          <Said text={text} />
-          {kept && along ? " Your note is kept." : ""}
-        </p>
+        question && (
+          <h3 className="sheet-ask">
+            <bdi>{question}</bdi>
+          </h3>
+        )
       )}
+      {under
+        ? saving
+        : // Who closed the issue and when stands at its top.
+          !(inSheet && r.resolution?.why === "closed") && (
+            <p className="req-stopped">
+              <Said text={text} />
+              {kept && along ? " Hub kept your note." : ""}
+            </p>
+          )}
       {!under && next && (
         <div className="actions">
           <button
@@ -1162,7 +1206,8 @@ export function EndedPane({
           </button>
         </div>
       )}
-      {!under && kept && !along && (
+      {/* The page of an issue has it below, with the way to discard it. */}
+      {!under && kept && !along && (!inSheet || whole) && (
         <Section title="Your note">
           <CopyText text={kept} label="your note" />
         </Section>
@@ -1173,7 +1218,7 @@ export function EndedPane({
 
 /** Settled requests shown in an item's panel before Show all. */
 const settledShown = 5;
-const kindWords = { decide: "Question", verify: "Check", review: "Check by an agent" } as const;
+const kindWords = { decide: "Question", verify: "Review", review: "Review by an agent" } as const;
 /** A spot check has its own name, since it asks for nothing, and so has a plan (B63). */
 const kindName = (r: Request) =>
   isSpot(r) ? "Worth a look" : isPlan(r) ? "Plan" : kindWords[r.kind];
@@ -1224,6 +1269,8 @@ export function DecisionHold({
 const hasAnswer = (r: Request) => r.kind === "verify" || forCoordinator(r);
 /** As on its own page: why it came to the owner, before the buttons that settle it. */
 function ItemCheck({ project, request: r, item }: Asked) {
+  // A page about this issue has its answer first, also where it could be checked with others (B181).
+  const alongside = !useInSheet();
   const { concerns, news } = useConcerns(project, r);
   const spot = isSpot(r);
   if (forCoordinator(r))
@@ -1240,13 +1287,13 @@ function ItemCheck({ project, request: r, item }: Asked) {
       <AsksOf project={project} request={r} />
       <Handed project={project} request={r} />
       {concerns}
-      <PartOfLines project={project} check={alone(r)} main={!spot} />
+      <PartOfLines project={project} check={alone(r)} main={alongside && !spot} />
       <VerifyAnswer
         project={project}
         request={r}
         item={item}
         news={news}
-        aside={spot || !!wholeWith(project, alone(r))}
+        aside={spot || (alongside && !!wholeWith(project, alone(r)))}
       />
     </>
   );
@@ -1255,7 +1302,8 @@ function ItemCheck({ project, request: r, item }: Asked) {
 /**
  * The plans and checks on an item, in its panel: the open ones, with a way to
  * answer each, then how the last ones went. An open check is passed or failed
- * right here, by the same buttons and with the same Undo as on its own page. The
+ * right here, by the same buttons and with the same Undo as on its own page. In
+ * the Details of an issue it isn't, since the top has those buttons (B181). The
  * questions with choices are among the messages on the item (B150).
  */
 export function ItemRequests({
@@ -1263,12 +1311,15 @@ export function ItemRequests({
   item,
   now,
   told,
+  sheet = false,
 }: {
   project: Project;
   item: Item;
   now: number;
   /** That the issue waits for the owner stands above the title, with the way to its page. */
   told: boolean;
+  /** It is what an issue's Details show, below the answers. */
+  sheet?: boolean;
 }) {
   const answers = useAnswerDesk();
   const [all, setAll] = useState(false);
@@ -1363,7 +1414,7 @@ export function ItemRequests({
         </div>
         {r.resolution && isPlan(r) && <FoldedPlan request={r} />}
         <FoldedPictures project={project} request={r} />
-        {(!r.resolution || stop) && hasAnswer(r) && (
+        {!sheet && (!r.resolution || stop) && hasAnswer(r) && (
           <>
             <ItemCheck {...(stop?.had ?? { project, request: r, item })} />
             <StopLine
@@ -1387,15 +1438,15 @@ export function ItemRequests({
     );
   };
   return (
-    <section className="item-requests" aria-label="Questions and checks">
-      <h3>Questions and checks</h3>
+    <section className="item-requests" aria-label="Questions and reviews">
+      <h3>Questions and reviews</h3>
       <ul ref={list}>
         {open.map(row)}
         {(all ? settled : settled.slice(0, settledShown)).map(row)}
       </ul>
       {settled.length > settledShown && (
         <button type="button" className="text-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${settled.length} that are done`}
+          {all ? "Show fewer" : `Show all ${settled.length}`}
         </button>
       )}
     </section>

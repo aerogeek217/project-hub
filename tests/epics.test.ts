@@ -61,17 +61,17 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   expect(why({ to: "status", id: "Done" })).toEqual([
     undefined,
     "is with Builder",
-    "waits for your check",
-    "waits for your answer",
+    "is waiting for your review",
+    "is waiting for your answer",
     undefined,
     // It is so already, and there is nothing to save.
     undefined,
-    "isn't sorted yet",
+    "is new",
   ]);
   // What waits for the owner can matter more, and can go to another epic. That answers nothing.
   expect(why({ to: "priority", id: "High" }).slice(1)).toEqual([
     ...["is with Builder", undefined, undefined, undefined],
-    ...["is done", "isn't sorted yet"],
+    ...["is done", "is new"],
   ]);
   expect(why({ to: "epic", epic: box })).toEqual([
     ...[undefined, "is with Builder", undefined, undefined, undefined, "is done", undefined],
@@ -79,22 +79,24 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   expect(why({ to: "park" })).toEqual([
     undefined,
     "is with Builder",
-    "waits for your check",
-    "waits for your answer",
+    "is waiting for your review",
+    "is waiting for your answer",
     "has been started already",
     "is done",
     undefined,
   ]);
   expect(why({ to: "drop" })[4]).toBe("has been started already");
   expect(why({ to: "hold", reason: "Parts" }).slice(0, 3)).toEqual([
-    ...[undefined, undefined, "waits for your check"],
+    ...[undefined, undefined, "is waiting for your review"],
   ]);
   // How many it fits, and the others by name with the reason.
   const { fits, left } = fitsOf(d.p, all, { to: "drop" }, { now: now.getTime() });
   expect(fits).toEqual([knob, loose]);
-  expect(leftWords(d.p, left.slice(0, 2))).toBe("SY-4 is with Builder, SY-5 waits for your check.");
+  expect(leftWords(d.p, left.slice(0, 2))).toBe(
+    "SY-4 is with Builder, SY-5 is waiting for your review.",
+  );
   expect(leftWords(d.p, left)).toBe(
-    "SY-4 is with Builder, SY-5 waits for your check, SY-6 waits for your answer, and 2 more weren't changed.",
+    "SY-4 is with Builder, SY-5 is waiting for your review, SY-6 is waiting for your answer, and 2 more weren't changed.",
   );
   const same = [knob, held, started].map((id) => ({ id, why: "is with Builder" }));
   expect(leftWords(d.p, same)).toBe("SY-3, SY-4 and SY-7 are with Builder.");
@@ -113,10 +115,10 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
     left: [{ id: held, why: "is with Builder" }],
   });
   expect(titles(d, box)).toEqual(["Smooth the knob", "Sand the knob"]);
-  // The one that somebody has moved on since stays where that put it.
+  // The one that someone has moved on since stays where that put it.
   d.change(started, { parent: null }, 2);
   expect(await taken(moved)).toMatchObject({
-    text: "Undone. 1 of 2 is as it was before. SY-7 has changed since, so it stays as it is.",
+    text: "Undone. 1 of 2 is as it was before. SY-7 has changed since, so that can't be undone.",
   });
   expect(d.item(knob).parent).toBe(tune);
   expect(d.item(started).parent).toBeNull();
@@ -130,7 +132,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(d.item(knob).priority).toBeUndefined();
 
   const given = await change([paint], { to: "who", who: builder });
-  expect(given.text).toBe("Gave SY-10 to Builder.");
+  expect(given.text).toBe("Assigned SY-10 to Builder.");
   expect(d.item(paint).assignee).toEqual(builder);
   await taken(given);
   expect(d.item(paint).assignee).toBeNull();
@@ -158,12 +160,12 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(d.item(knob).hold).toBeUndefined();
 
   const doing = await change([knob, paint], { to: "status", id: "Doing" });
-  expect(doing.text).toBe("Moved 2 issues to Doing.");
+  expect(doing.text).toBe("Moved 2 issues to In progress.");
   await taken(doing);
   expect(d.item(knob).stage).toBe("To do");
 });
 
-test("when Hub can't save any more it stops and says where (B152)", async () => {
+test("when Hub can no longer save it stops and says where (B152)", async () => {
   const { d, tune, knob, started } = some();
   const [paint, glue] = [
     d.issue("Paint it", { parent: tune }),
@@ -185,7 +187,7 @@ test("when Hub can't save any more it stops and says where (B152)", async () => 
   expect(made.rest).toEqual([started, glue]);
   expect(made.text).toContain("Set the priority of 1 of 4 issues to High.");
   expect(made.text).toContain("SY-10 wasn't changed");
-  expect(made.text).toContain("Hub stopped there, so the 2 after it stay as before.");
+  expect(made.text).toContain("Hub stopped there, so the other 2 weren't changed.");
   d.down = 0;
   await undoMany(writes(d), d.p, made.changed, context);
   expect(d.item(knob).priority).toBeUndefined();
@@ -194,7 +196,7 @@ test("when Hub can't save any more it stops and says where (B152)", async () => 
   const two = await changeMany(writes(d), d.p, [knob, paint], to, context);
   d.down = 100;
   const lost = await undoMany(writes(d), d.p, two.changed, context);
-  expect(lost).toMatchObject({ ok: false, text: "Hub couldn't confirm that your Undo was saved." });
+  expect(lost).toMatchObject({ ok: false, text: "Hub couldn't confirm that this was undone." });
   expect(lost.rest?.map(({ id }) => id)).toEqual([knob, paint]);
   d.down = 0;
   expect(await undoMany(writes(d), d.p, lost.rest ?? [], context)).toMatchObject({
@@ -212,14 +214,14 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   expect(first).toMatchObject({
     first: [
       { id: held, why: "is with Builder" },
-      { id: sent, why: "waits for your check" },
-      { id: asked, why: "waits for your answer" },
+      { id: sent, why: "is waiting for your review" },
+      { id: asked, why: "is waiting for your answer" },
     ],
     unplanned: 1,
   });
   expect(await close({ to: "none" })).toMatchObject({
     ok: false,
-    text: "SY-4 is with Builder, SY-5 waits for your check and SY-6 waits for your answer, so “Play a tune” stays open.",
+    text: "SY-4 is with Builder, SY-5 is waiting for your review and SY-6 is waiting for your answer, so “Play a tune” stays open.",
   });
   d.act({ type: "release", id: held }, 1);
   for (const id of [sent, asked]) d.change(id, { parent: box }, 1);
@@ -229,7 +231,7 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   const late = d.issue("Wire the port", { parent: tune });
   expect(await close({ to: "epic", epic: box }, open)).toMatchObject({
     ok: false,
-    text: "SY-10 is open in “Play a tune” by now, so that stays open. Have a look first.",
+    text: "SY-10 is now open in “Play a tune”, so the epic stays open. Have a look first.",
   });
   expect(d.item(knob).parent).toBe(tune);
 
@@ -243,7 +245,7 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   const closed = await close({ to: "epic", epic: box });
   expect(closed).toMatchObject({
     ok: true,
-    text: "You closed “Play a tune”. The 4 open issues are in “Print the case” now.",
+    text: "You closed “Play a tune”. The 4 open issues are now in “Print the case”.",
   });
   expect(d.item(tune).stage).toBe("Done");
   expect(whenOf(d.item(tune), prefs.lanes)).not.toBe("Now");
@@ -267,7 +269,7 @@ test("with everything done an epic closes at once, and it can be opened again (B
   expect(titles(d, tune)).toEqual(["Trim it", "Warm it up"]);
 
   const again = await reopenEpic(writes(d), d.p, tune, "Next", { prefs });
-  expect(again).toMatchObject({ ok: true, text: "You opened SY-1 again, under Next." });
+  expect(again).toMatchObject({ ok: true, text: "You reopened SY-1 under Next." });
   expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Next" });
   if (!again.was) throw Error("Nothing to take back");
   const shut = await undoReopen(writes(d), d.p, tune, "Next", again.was, { prefs });

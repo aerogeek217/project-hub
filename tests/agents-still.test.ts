@@ -98,11 +98,11 @@ test("every row keeps its place, and says what has become of it (B141, W21)", ()
     ["The page opens at the bottom", "Fixer has started on it"],
     ...rest.map(says),
   ]);
-  expect(now().finished.map(says)[0]).toEqual(["Light the sun", "Moved to Doing"]);
+  expect(now().finished.map(says)[0]).toEqual(["Light the sun", "Moved to In progress"]);
   // A project that is gone takes its issues with it.
   const is = from(hub);
   const none = aboutNow(had, { ...is, stages, projects: [] });
-  expect(none.next[0]).toMatchObject({ gone: true, left: "This issue isn't in Hub any more" });
+  expect(none.next[0]).toMatchObject({ gone: true, left: "This issue is no longer in Hub" });
 });
 
 /** An epic with some issues, on which Tester worked last, so many minutes ago. */
@@ -161,7 +161,7 @@ test("work that has stopped keeps its line, and says what has become of it (B163
   const done = { ...epic, title: "Cables", stage: "Done" as const };
   hub.synth.act({ type: "edit", id: cables.epic, fields: done }, 0);
   const left = [
-    ["Songs", "Nothing in it is open any more"],
+    ["Songs", "No open issues left"],
     ["Sounds", "No longer stopped"],
     ["Knobs", "On hold now"],
     ["Shell", "Under Later now"],
@@ -195,7 +195,7 @@ test("such a line stays as it was, with what is over struck through (B163, W21)"
   // Two are new, which is news that the owner can have in its place.
   for (const title of ["Sixth", "Seventh"]) synth.issue(title, { parent: epic });
   expect(seenOf(had, overview())).not.toBe(seenOf(from(hub), overview()));
-  // One is dropped, and one isn't on hold any more.
+  // One is dropped, and one is no longer on hold.
   synth.act({ type: "dismiss", id: second }, 0);
   synth.act({ type: "unhold", id: fifth }, 0);
   const { groups, more } = was as NonNullable<typeof was>;

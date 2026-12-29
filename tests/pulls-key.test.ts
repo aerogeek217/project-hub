@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { contextFolder } from "../apps/desktop/context";
 import { discoverySession } from "../apps/desktop/discovery";
 import { githubKeys, type KeyVault } from "../apps/desktop/githubKeys";
 import { manageLocation } from "../apps/desktop/locations";
@@ -889,7 +888,7 @@ test("a key near its end says so, and one past it is not sent by itself", async 
   const soon = await status();
   expect(soon).toMatchObject({ key: { state: "soon", endsAt } });
   expect(keyWords(soon.key as never)).toBe(
-    "Your GitHub key for demo ends on 1 January 2027. Make a new one and save it.",
+    "Your GitHub key for demo expires on 1 January 2027. Make a new one and save it.",
   );
   clock.now = endsAt;
   pass(0);
@@ -898,7 +897,7 @@ test("a key near its end says so, and one past it is not sent by itself", async 
   expect(calls()).toEqual([]);
   // The last result stays, with its own date.
   expect(ended).toMatchObject({ key: { state: "ended" }, at: noon, rows: [{ number: 41 }] });
-  expect(keyWords(ended.key as never)).toMatch(/^Your GitHub key for demo has ended\./);
+  expect(keyWords(ended.key as never)).toMatch(/^Your GitHub key for demo has expired\./);
   // This computer's clock may be wrong, so Refresh still tries.
   await check(true);
   expect(calls()).toEqual(every);
@@ -1232,22 +1231,12 @@ test("the key is in nothing Hub shows, stores, logs, throws or hands to an agent
     expect(
       heard.map((one) => JSON.stringify(one) ?? "").filter((one) => one.includes(text)),
     ).toEqual([]);
-  // Backups, exports, the context folder, and every file of the profile.
+  // Backups, exports, and every file of the profile.
   const places = [d.profile, await saveBackup(join(d.profile, "catalog.sqlite"))];
   const out = join(temp(), "export");
   await exportCatalog(d.profile, out);
-  const pages = temp();
-  const context = contextFolder({
-    profile: d.profile,
-    home: temp(),
-    projects: () => list(d.store).projects,
-    fingerprint: () => "1",
-  });
-  await context.request({ type: "configure", enabled: true, folder: pages });
-  context.stop();
-  await context.sync(true);
   let files = 0;
-  for (const folder of [...places, out, pages])
+  for (const folder of [...places, out])
     for (const name of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
       const path = join(folder, name);
       if (!statSync(path).isFile()) continue;
@@ -1442,7 +1431,7 @@ test("the owner reads one notice at a time, with the way on", () => {
   expect(notice(problem("limited"))).toEqual({ text: problemWords.limited });
   const until = new Date(2026, 11, 22, 14, 20).getTime();
   expect(notice({ problem: { reason: "limited", at: noon, until } })).toEqual({
-    text: "GitHub's hourly limit is reached. Try again after 14:20.",
+    text: "GitHub's hourly limit has been reached. Try again after 14:20.",
   });
 });
 
@@ -1451,7 +1440,7 @@ test("a check never says it has no pull request while Hub couldn't look", () => 
   const say = (more: object) => noPulls(pullsResult.parse({ ...at, ...more }));
   expect(say({})).toBe("No pull request is linked.");
   expect(say({ elsewhere: true })).toBe(
-    "This links to another repository, which Hub didn't look at.",
+    "The linked pull request is in another repository, so Hub didn't look it up.",
   );
   expect(say({ rows: [{ number: 41 }] })).toBeUndefined();
   expect(say({ at: undefined })).toBe("Hub hasn't read this yet.");
@@ -1513,7 +1502,9 @@ test("turned off is off, even while the file can be neither replaced nor deleted
   expect(after).toMatchObject({ access: "off" });
   expect(after).not.toHaveProperty("clearing");
   expect(readFileSync(file, "utf8")).not.toMatch(/allowedAt|saved/);
-  expect(pullWords.clearing).toMatch(/^It's off now\..*closes before.*turn it off again/);
+  expect(pullWords.clearing).toMatch(
+    /^Pull requests are off, .*closes before.*turn them off again/,
+  );
   // With nothing on there is nothing to clear up.
   stuck.add(file);
   expect(await d.forget()).not.toHaveProperty("clearing");
@@ -1582,7 +1573,7 @@ test("a removed key is never sent again, even while no file can be changed", asy
   expect(await d.keyAsk({ type: "list" })).toEqual({ secure: true, keys: [] });
   expect(existsSync(d.keyFile)).toBe(false);
   expect(keyClearing).toMatch(
-    /^Hub no longer uses the key you removed\..*closes before.*Remove it again then\.$/,
+    /^Hub no longer uses the key you removed, .*closes before.*so remove it again then\.$/,
   );
   // The permission ends first, so a key that can't be deleted has nothing left to read.
   const e = await allowed();
@@ -1808,7 +1799,7 @@ test("GitHub turning sign-ins away has its own line, and holds the key back", as
     key: { state: "saved" },
     problem: { reason: "blocked", until: d.clock.now + pullLimits.blockedMs },
   });
-  expect(problemWords.blocked).toMatch(/turning sign-ins away/);
+  expect(problemWords.blocked).toMatch(/blocking sign-ins/);
   d.calls();
   d.clock.now += minute;
   await d.check(true);
@@ -1973,7 +1964,7 @@ test("a permission is for the link of that time, not another at the same revisio
 
 test("the prompts say what a link replaces, and what the key is for", () => {
   expect(linkPrompt(repo, "Radio").detail).toMatch(
-    /Another repository linked to the project now is replaced, and Hub stops reading it/,
+    /this one replaces it and Hub stops reading the old one/,
   );
   const save = savePrompt("demo").detail;
   expect(save).toMatch(/reads? pull requests and their checks/);
@@ -2090,7 +2081,7 @@ test("what could not be deleted is told of the permission or of the key, never o
     clearing: true,
   });
   expect(await f.status()).not.toHaveProperty("clearing");
-  expect(keyClearing).toMatch(/the key is back next time/);
+  expect(keyClearing).toMatch(/the key will be back next time/);
 });
 
 test("what was read shows and lasts for the session when the file can't be replaced", async () => {

@@ -44,6 +44,8 @@ export type Stop = {
   show?: (() => void) | undefined;
   /** What that is called, unless it is Show it. */
   label?: string;
+  /** The row of the Inbox that it leads to. */
+  next?: string;
 };
 /**
  * Why the buttons around it do nothing, and the way on. While there is a reason no button in its

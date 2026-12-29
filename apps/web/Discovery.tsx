@@ -19,6 +19,7 @@ import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover } from "./catalog";
 import { useKept } from "./DiscussionForm";
+import { failure } from "./discoveryWords";
 import { useFold } from "./Fold";
 import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
@@ -26,20 +27,6 @@ import { SureDialog } from "./SureDialog";
 import { saveFields } from "./saveFields";
 import { holdsUnsaved, showDialog } from "./showDialog";
 
-const messages = {
-  disabled: "Switch this on first, in Settings under AI providers.",
-  quota: "You've reached the limit for today. The next day starts at midnight UTC.",
-  provider:
-    "The AI provider refused this. Check your key, whether it can use this model, and your balance there.",
-  credential: "Copy the API key or a fine-grained GitHub token first, then try again.",
-  cancelled: "Nothing was changed.",
-  denied: "GitHub won't show this repository. Only public ones work here.",
-  limited: "Hub has asked GitHub too often. Try again later.",
-  offline: "Hub can't reach GitHub. Check your connection, then try again.",
-  unsafe: "Hub couldn't check or save this. Check the folder or file, then open this page again.",
-  changed: "This has changed in the meantime. Look through the folder or open the project again.",
-  invalid: "Hub can't use this. Check what you entered.",
-};
 /** How a folder with Git stands. */
 const stateWords: Record<Status["state"], string> = {
   Clean: "with no changes",
@@ -52,26 +39,11 @@ const resultWords = {
   "Out of sync": "Not the same as on GitHub",
   Unavailable: "GitHub didn't show this branch",
 } as const;
-function failure(result: DiscoveryResult) {
-  return result.kind === "error"
-    ? messages[result.reason]
-    : "That didn't work, and Hub can't tell why. Try again.";
-}
-export function DiscoveryView({
-  close,
-  add,
-  watched,
-}: {
-  watched?: string;
-  close: () => void;
-  add: (p: Project) => void;
-}) {
+export function DiscoveryView({ close, add }: { close: () => void; add: (p: Project) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const initialWatch = useRef(watched);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [report, setReport] = useState<Report>();
-  const [watchMode, setWatchMode] = useState(false);
   function imported(ids: Set<string>) {
     if (!report) return;
     setReport({
@@ -93,15 +65,7 @@ export function DiscoveryView({
       setReport(result.report);
       setSelected(undefined);
       setMessage(
-        cmd.action === "arrange"
-          ? ""
-          : cmd.action === "resetBoundaries"
-            ? "Hub has forgotten what it remembered here."
-            : cmd.action === "boundary" && cmd.remember
-              ? cmd.role === "Auto"
-                ? "Hub has forgotten what it remembered about this folder."
-                : "Hub will remember this on this computer."
-              : "The list is updated. Nothing is added until you say so.",
+        cmd.action === "arrange" ? "" : "The list is updated. Nothing is added until you say so.",
       );
       return result.report;
     } finally {
@@ -111,34 +75,26 @@ export function DiscoveryView({
   const [selected, setSelected] = useState<Candidate>();
   useEffect(() => {
     showDialog(ref.current);
-    if (initialWatch.current) void scan("watched");
     return () => {
       void discover({ action: "discard" });
     };
   }, []);
 
   const [asks, ask] = useState("");
-  /** Closes it, and asks first while projects are ticked or filled in and not added yet (B168). */
+  /** Closes it, and asks first while projects are selected or filled in and not added yet (B168). */
   function leave() {
     if (!holdsUnsaved(ref.current)) close();
     else if (ref.current?.querySelector("[data-unsaved=ticked]"))
-      ask("Close this without adding the projects you ticked?");
-    else ask("Close this without adding the project you changed?");
+      ask("The projects you selected aren't added yet. Discard changes?");
+    else ask("The project you changed isn't added yet. Discard changes?");
   }
-  async function scan(action: "scan" | "watched" = "scan") {
+  async function scan() {
     setBusy(true);
     setSelected(undefined);
-    setWatchMode(action !== "scan");
     setReport(undefined);
     setMessage("");
-    const result = await discover(
-      action === "watched" ? { action, id: initialWatch.current } : { action },
-    );
+    const result = await discover({ action: "scan" });
     if (result.kind === "scan") setReport(result.report);
-    else if (result.kind === "watch")
-      setMessage(
-        result.path ? "Hub can't open the watched folder." : "Choose a folder to watch first.",
-      );
     else setMessage(failure(result));
     setBusy(false);
   }
@@ -146,7 +102,7 @@ export function DiscoveryView({
     <dialog
       className="wide work studio discovery"
       ref={ref}
-      aria-label="Find projects on this computer"
+      aria-label="Import projects"
       onClose={(e) => e.target === e.currentTarget && close()}
       onCancel={(e) => {
         if (e.target !== e.currentTarget || (!busy && !holdsUnsaved(ref.current))) return;
@@ -162,7 +118,7 @@ export function DiscoveryView({
       }}
     >
       <div className="row studio-head">
-        <h2>Find projects on this computer</h2>
+        <h2>Import projects</h2>
         <button type="button" disabled={busy} className="soft" aria-label="Close" onClick={leave}>
           <X size={18} />
         </button>
@@ -174,17 +130,14 @@ export function DiscoveryView({
               (demo
                 ? "These folders are made up. Hub doesn't look at your own files here."
                 : "Choose a folder you trust on this computer. Hub reads the names of what's in it, up to ten levels deep, and follows no links.")}
-            {report?.skipped ? `. Hub skipped ${report.skipped}.` : ""}
+            {report?.skipped
+              ? `. Hub skipped ${report.skipped} ${report.skipped === 1 ? "thing" : "things"} in it, such as links and folders that are in Hub already.`
+              : ""}
           </small>
           <div className="actions">
             <button className="soft" type="button" onClick={() => scan()}>
-              <FolderSearch size={15} /> {demo ? "Look through sample folders" : "Choose a folder"}
+              <FolderSearch size={15} /> {demo ? "Scan sample folders" : "Choose a folder"}
             </button>
-            {watched && (
-              <button type="button" onClick={() => scan("watched")}>
-                Look through the watched folder again
-              </button>
-            )}
           </div>
         </div>
         <div className="scan-message" role="status">
@@ -194,13 +147,12 @@ export function DiscoveryView({
           <>
             {report.limited && (
               <p className="warning">
-                This folder has more in it than Hub can look through at once. Add the projects you
-                want from here, then choose a smaller folder.
+                This folder has more in it than Hub can scan at once. Add the projects you want from
+                here, then choose a smaller folder.
               </p>
             )}
             <Collection
               rows={report.directories ?? []}
-              watched={watchMode}
               update={adjust}
               items={report.items}
               focus={selected}
@@ -209,7 +161,7 @@ export function DiscoveryView({
                 projects.forEach(add);
                 imported(ids);
               }}
-              ai={(run) => <ProviderChoice run={run} label="Sort what you selected" />}
+              ai={(run) => <ProviderChoice run={run} label="Categorize selection" />}
               busy={setBusy}
               message={setMessage}
               review={(values, assign, checked, done) =>
@@ -253,7 +205,7 @@ export function DiscoveryView({
       {asks && (
         <SureDialog
           text={asks}
-          yes="Close without adding"
+          yes="Discard changes"
           no="Go back"
           answer={(sure) => {
             ask("");
@@ -338,7 +290,7 @@ function Review({
           type="button"
           onClick={() => suggest(display(prefs.categories, classify(item.signals)))}
         >
-          Suggest a category
+          Suggest category
         </button>
         {suggestion && (
           <button type="button" onClick={() => assign({ ...values, categories: suggestion })}>
@@ -411,7 +363,7 @@ export function Repository({
   /** Hub never reads a private repository without its key, so say where that is done. */
   const why = (result: DiscoveryResult) =>
     github && result.kind === "error" && result.reason === "denied"
-      ? "GitHub won't show this repository. If it's private, use a key: see Pull requests below."
+      ? "GitHub won't show this repository. If it's private, add a key under Pull requests below."
       : failure(result);
   async function request(cmd: Discovery) {
     setBusy(true);
@@ -433,8 +385,12 @@ export function Repository({
     setBusy(false);
   }
   const unlink = saved && (
-    <button type="button" onClick={() => request({ ...target, action: "unlink" })}>
-      Remove this link
+    <button
+      type="button"
+      aria-label={`Unlink ${saved.repo}`}
+      onClick={() => request({ ...target, action: "unlink" })}
+    >
+      Unlink
     </button>
   );
   return (
@@ -484,7 +440,7 @@ export function Repository({
                               })
                             }
                           >
-                            Compare with the token I copied
+                            Compare using token
                           </button>
                         )}
                       </span>
@@ -516,8 +472,12 @@ export function Repository({
             </small>
             {hidden && (
               <div className="actions">
-                <button type="button" onClick={() => void refreshPrivate(hidden)}>
-                  Read it again
+                <button
+                  type="button"
+                  aria-label={`Refresh ${hidden}`}
+                  onClick={() => void refreshPrivate(hidden)}
+                >
+                  Refresh
                 </button>
                 {unlink}
               </div>
@@ -544,8 +504,11 @@ export function Repository({
           </label>
           <small>Only the repository name is sent to GitHub, and you confirm it each time.</small>
           <div className="actions">
-            <button type="submit">
-              {saved?.repo === shown ? "Read it again" : "Link this repository"}
+            <button
+              type="submit"
+              aria-label={saved?.repo === shown ? `Refresh ${saved.repo}` : undefined}
+            >
+              {saved?.repo === shown ? "Refresh" : "Link this repository"}
             </button>
             {!hidden && unlink}
           </div>

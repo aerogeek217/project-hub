@@ -61,15 +61,13 @@ export function ConfirmOpen({
     if (!here.current) return;
     if (reply.reason === "changed" && reply.state) {
       setRead(reply.state);
-      setError("Something here has changed, so nothing is confirmed yet. This is the new list.");
+      setError("This list has just changed, so nothing is confirmed yet. Here's the new one.");
     } else setError(wentWrong(reply));
   }
   const rows = (name: string, some: readonly ToConfirm[] = []) =>
     some.length > 0 && (
       <section aria-labelledby={`${id}-${name}`}>
-        <h3 id={`${id}-${name}`}>
-          {name === "there" ? "What starts to count" : "What isn't here any more"}
-        </h3>
+        <h3 id={`${id}-${name}`}>{name === "there" ? "Added or changed" : "Removed"}</h3>
         <ul className="rule-confirm">
           {some.map(({ key, title, says, name, opens }) => (
             <li key={key}>
@@ -140,7 +138,7 @@ export function NotConfirmed({ says, confirm }: { says: string; confirm: () => v
       <p>{says}</p>
       <div className="actions">
         <button type="button" className="primary" onClick={firstClick(confirm)}>
-          See what to confirm
+          Show changes
         </button>
       </div>
     </div>
@@ -166,7 +164,7 @@ export function ConfirmInInbox({
       <InBar>
         <div className="actions">
           <button type="button" className="primary" data-answer onClick={firstClick(read)}>
-            See what to confirm
+            Show changes
           </button>
         </div>
       </InBar>

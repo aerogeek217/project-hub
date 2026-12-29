@@ -10,7 +10,7 @@ import {
   watching,
 } from "./discussionActions";
 import { groomFields } from "./groom";
-import { sessionPattern } from "./news";
+import { commandClient, sessionPattern, waitOutcomes } from "./news";
 import {
   concernList,
   helperNamed,
@@ -24,7 +24,15 @@ import {
 import { requirementFor } from "./requirements";
 import { readRules, suggestRules } from "./rules";
 import { type Run, runReport, type WorkflowSettings, workflowChange } from "./runs";
-import { candidate, resources, triageOutcomes } from "./work";
+import {
+  candidate,
+  keepsWaiting,
+  resources,
+  triageOutcomes,
+  waitBegan,
+  waitLimits,
+  wantsWaking,
+} from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
@@ -46,7 +54,7 @@ const messageAddress = z
 const alertName = z
   .string()
   .regex(
-    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|(?:ready|stopped)@\d{1,15})$/,
+    /^(?:(?:late|cutoff|deadline|reassess|look)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|(?:ready|stopped)@\d{1,15})$/,
   );
 /** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
 export const noticeName = z
@@ -163,7 +171,8 @@ export const operations = {
    * `note` is a kickoff note recorded with the claim (B73).
    */
   claim: z.strictObject({ ...write, resources: resources.optional(), note: note.optional() }),
-  progress: z.strictObject({ ...write, note }),
+  /** `wait` keeps the claim while a long test or the like runs, with no report in between (B182). */
+  progress: z.strictObject({ ...write, note, wait: keepsWaiting.optional() }),
   /**
    * `release` ends the claim in the same write (B73). `candidate` is the exact
    * commit or digest delivered, which retests of this issue are tied to (B74).
@@ -201,8 +210,23 @@ export const operations = {
     recipient: z.string().trim().min(1).max(80),
     kind: z.enum(["Agent", "Human"]),
   }),
-  /** `note` is a checkpoint recorded with the release (B73). */
-  release: z.strictObject({ ...write, note: note.optional() }),
+  /**
+   * `note` is a checkpoint recorded with the release (B73). `wait` says what has to be over before
+   * someone can go on, and who wakes an agent then (B182).
+   */
+  release: z.strictObject({ ...write, note: note.optional(), wait: wantsWaking.optional() }),
+  /**
+   * What some released work waits for is over (B182, ADR 0089), and with `outcome` how it came out.
+   * `since` is the one wait that is meant. The revision may be left out, since what else changed in
+   * the project doesn't matter here (B186).
+   */
+  endWait: z.strictObject({
+    id: ref,
+    expectedRevision: write.expectedRevision.optional(),
+    note: visible(waitLimits.note),
+    outcome: z.enum(waitOutcomes).optional(),
+    since: waitBegan.optional(),
+  }),
   /**
    * Planned work in the order of the backlog (B153), each with whether it can start and
    * what is in the way (B114). One project, or every project the grant reads. Read-only.
@@ -221,8 +245,8 @@ export const operations = {
     change: z
       .strictObject({
         field: z.enum(groomFields),
-        from: z.union([z.string(), ref.array().max(64), z.null()]),
-        to: z.union([z.string(), ref.array().max(64), z.null()]),
+        from: z.union([z.string(), ref.array().max(64), z.boolean(), z.null()]),
+        to: z.union([z.string(), ref.array().max(64), z.boolean(), z.null()]),
       })
       .optional(),
     note,
@@ -280,12 +304,14 @@ export const operations = {
   /**
    * Record that the caller has dealt with one event on an item (PH-7), or with
    * one alert, by its name (PH-8), or with one thing in a discussion, whose ID is
-   * then `id` (PH-15). It takes no project revision and changes nothing about the
-   * work or the discussion.
+   * then `id` (PH-15). `mentionsUntil`, alone, is every message up to that time that
+   * names the caller (B188). It takes no project revision and changes nothing about
+   * the work or the discussion.
    */
   acknowledge: z.strictObject({
-    id: ref,
-    event: z.union([z.int().positive(), alertName, noticeName]),
+    id: ref.optional(),
+    event: z.union([z.int().positive(), alertName, noticeName]).optional(),
+    mentionsUntil: z.iso.datetime().optional(),
   }),
   /**
    * The closing handoff of a work session that has ended (PH-9, ADR 0057): the
@@ -402,20 +428,19 @@ const method = z.enum([
   "plan",
   "work",
   "discover",
-  "destinations",
   "manageLocation",
   "checkLocations",
   "shortcut",
   "backup",
+  "publish",
 ]);
 export type Method = z.infer<typeof method>;
 /**
- * The desktop methods that can take minutes: they wait for the owner, look through a disk or move
- * a folder. A connection to Hub stays open for as long.
+ * The desktop methods that can take minutes: they wait for the owner or look through a disk. A
+ * connection to Hub stays open for as long.
  */
 export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "discover",
-  "destinations",
   "manageLocation",
   "shortcut",
   "backup",
@@ -469,7 +494,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 37;
+export const toolsLevel = 43;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
@@ -483,6 +508,9 @@ const runnerMark = "+runner";
 export const runnerClient = { version: `${release}${runnerMark}`, tools: toolsLevel };
 export const isRunner = (client: { version: string } | undefined) =>
   !!client?.version.endsWith(runnerMark);
+/** Whether a program calls with the command that ends a wait, and no agent with its connector (B186). */
+export const isCommand = (client: { version: string } | undefined) =>
+  client?.version === commandClient.version;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -527,7 +555,13 @@ export type Grant = {
   client: string;
   name?: string;
   full?: boolean;
+  /** It reads what is written in and on work though it can't write: a key in the cloud (B105). */
+  reads?: true;
   tools?: number;
+  /** A program calls and not the agent, so what only that would do or hear is left out (B186). */
+  command?: true;
+  /** When the access ends, in milliseconds, where it does. */
+  ends?: number;
 };
 export type SessionInfo = {
   id: string;

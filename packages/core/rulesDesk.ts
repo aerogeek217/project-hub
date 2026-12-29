@@ -98,7 +98,7 @@ function suggestedBy(view: RulesView, { versions, now }: RuleRecord): RuleShown[
 }
 /**
  * What has yet to be confirmed, all of it: each text and mark with its digest, or null for one that
- * isn't there any more. The owner's yes counts for exactly this.
+ * is no longer there. The owner's yes counts for exactly this.
  */
 export const seenIn = ({ texts, roles, missing }: RulesState) => [
   ...texts.flatMap(({ about, digest, waits }) => (waits ? [{ key: aboutKey(about), digest }] : [])),

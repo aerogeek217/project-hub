@@ -27,14 +27,14 @@ import { showDialog } from "./showDialog";
 const errors = {
   conflict: "This project keeps changing, so nothing was saved. Try again.",
   invalid:
-    "Check the date, the labels and the letters in front of the number. You can have up to 32 labels, each different and at most 80 characters long. The letters are 2 to 6 letters or digits, and the first one is a letter.",
-  taken: "Another project has those letters, or had them before. Choose different ones.",
+    "Check the date, the labels and the issue prefix. You can add up to 32 different labels of up to 80 characters each. An issue prefix has 2 to 6 letters or digits and starts with a letter.",
+  taken: "Another project uses this issue prefix or has used it before. Choose a different one.",
   storage:
-    "Nothing was saved. Check what you typed and that there's enough free disk space, then try again.",
-  gone: "This project isn't in Hub any more, so nothing was saved. What you typed is still here to copy.",
+    "Nothing was saved. Check what you typed and make sure there's enough free disk space, then try again.",
+  gone: "This project is no longer in Hub, so nothing was saved. You can still copy what you typed.",
 };
 const takenMaybeRemoved =
-  "Another project has those letters, or had them before. It may be one you removed. Choose different ones.";
+  "Another project uses this issue prefix or has used it before. It may be one you removed. Choose a different prefix.";
 /** What Hub fills in from a folder. Where it recognises nothing it suggests no category. */
 const nothingFilled = { title: "", category: "" };
 export function Editor({
@@ -55,7 +55,7 @@ export function Editor({
   openProject: (id: string) => void;
   /** Puts back the removed one that has it and opens that, unless Hub couldn't. */
   putBack: (id: string, title: string) => Promise<PutBack>;
-  /** Whether any project is out of Hub, which can have the letters the owner wants. */
+  /** Whether any project is out of Hub, which can have the prefix the owner wants. */
   removed: boolean;
 }) {
   const prefs = useContext(Config);
@@ -63,7 +63,7 @@ export function Editor({
   const [p] = useState(current);
   /** The same, or what is there by now where they were asked about it. */
   const [base, setBase] = useState(() => p && details(p));
-  /** What somebody else changed too, to something else. */
+  /** What someone else changed too, to something else. */
   const [clash, setClash] = useState<{ now: Fields; mine: Fields; names: FieldName[] }>();
   /** What the owner wants to go on with, while Hub asks whether what they typed may be lost. */
   const [asks, ask] = useState<{ then: () => void }>();
@@ -97,7 +97,7 @@ export function Editor({
       setCover(next.digest);
     } catch {
       setError(
-        "Hub can't use this picture. Choose a PNG, JPEG or WebP file of up to 8 MB, with at most 24 megapixels and 10,000 pixels on a side.",
+        "Hub can't use this picture. Choose a PNG, JPEG or WebP file of up to 8 MB and 24 megapixels, with no side longer than 10,000 pixels.",
       );
     } finally {
       setBusy(false);
@@ -292,12 +292,12 @@ export function Editor({
         ? started(await askProjects({ type: "start", folder: from.id, change: parsed.data, jpeg }))
         : await submit(parsed.data, jpeg);
       if (response?.ok) saved(response.project);
-      else if (response) setError(said(response.reason));
+      else if (response) setError(said(response));
     });
   }
-  /** Letters that no page shows can be those of a project they removed. */
-  const said = (reason: keyof typeof errors) =>
-    reason === "taken" && removed ? takenMaybeRemoved : errors[reason];
+  /** A prefix that no page shows can be that of a project they removed. */
+  const said = ({ reason, why }: { reason: keyof typeof errors; why?: string | undefined }) =>
+    why ?? (reason === "taken" && removed ? takenMaybeRemoved : errors[reason]);
   /** What came of a project that starts from a folder, unless that is about the folder itself. */
   function started(reply: ProjectsResult) {
     if (reply.type === "started") return reply.result;
@@ -309,7 +309,7 @@ export function Editor({
       // Another project got it in the meantime. What the owner typed stays, and so does the title.
       setFolder(reply.folder);
       setFresh(false);
-    } else setError(errors.storage);
+    } else setError((reply.type === "error" && reply.why) || errors.storage);
     return undefined;
   }
   async function saveChanges(opened: Fields, latest: Project, mine: Fields) {
@@ -325,7 +325,7 @@ export function Editor({
         changed.cover ? draft?.jpeg : undefined,
       );
       if (response.ok) return saved(response.project);
-      if (response.reason !== "clash") return setError(said(response.reason));
+      if (response.reason !== "clash") return setError(said(response));
       read.current = response.now;
       const now = details(response.now);
       // They have seen it now, so the next save writes over it.
@@ -435,7 +435,7 @@ export function Editor({
           />
         </label>
         <label>
-          Letters in front of the number
+          Issue prefix
           <input
             name="key"
             defaultValue={p?.key}
@@ -447,8 +447,8 @@ export function Editor({
             aria-describedby="key-help"
           />
           <small id="key-help">
-            Issues here are called {p?.key ?? "PS"}-12, for example. If you change the letters, the
-            old ones still work.
+            Issues here are called {p?.key ?? "PS"}-12, for example. If you change the prefix, the
+            old one still works.
           </small>
         </label>
         <div className="pair">
@@ -487,7 +487,7 @@ export function Editor({
           <Labels name="tags" label="Tags" rows={prefs.tags} value={tags} change={setTags} />
         </div>
         <label>
-          What it's for
+          Description
           <textarea name="brief" maxLength={16000} defaultValue={p?.brief} />
         </label>
         <label>
@@ -496,11 +496,11 @@ export function Editor({
         </label>
         <div className="pair">
           <label>
-            When to continue
+            Resume when
             <input name="resumeConditions" maxLength={2000} defaultValue={p?.resumeConditions} />
           </label>
           <label>
-            Come back to it on
+            Reminder date
             <input name="revisitDate" type="date" defaultValue={p?.revisitDate ?? ""} />
           </label>
         </div>
@@ -525,7 +525,7 @@ export function Editor({
               ))}
             </dl>
             <button type="button" className="soft" disabled={busy} onClick={takeTheirs}>
-              Take what's there now
+              Use latest version
             </button>
           </div>
         )}
@@ -547,7 +547,7 @@ export function Editor({
             {busy && !choosing
               ? "Saving…"
               : clash
-                ? "Save mine"
+                ? "Keep my version"
                 : p
                   ? "Save changes"
                   : "Create project"}
@@ -556,8 +556,8 @@ export function Editor({
       </form>
       {asks && (
         <SureDialog
-          text="Close this without saving what you changed?"
-          yes="Close without saving"
+          text="Discard unsaved changes?"
+          yes="Discard changes"
           no="Keep editing"
           answer={(sure) => {
             ask(undefined);

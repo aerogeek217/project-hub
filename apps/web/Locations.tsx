@@ -8,7 +8,6 @@ import {
   type LocationAction,
 } from "../../packages/contracts/locations";
 import { changeLocation, demo } from "./catalog";
-import { MoveDialog } from "./Moves";
 
 const states: Record<Availability, string> = {
   available: "available",
@@ -17,7 +16,7 @@ const states: Record<Availability, string> = {
   changed: "a different one is there now",
   inaccessible: "Hub can't open it",
   unsafe: "Hub can't use this path",
-  "invalid-git": "not a Git repository any more",
+  "invalid-git": "no longer a Git repository",
 };
 export const locationMessages = {
   available: "",
@@ -52,7 +51,6 @@ export function Locations({ project, update }: Props) {
   const [refresh, setRefresh] = useState(0);
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState<LocationAction>();
-  const [moving, move] = useState<string>();
   const [choice, setChoice] = useState("");
   const target = { projectId: project.id, expectedRevision: project.revision };
   const old =
@@ -99,7 +97,7 @@ export function Locations({ project, update }: Props) {
       if (result.ok) {
         update(result.project);
         setPending(undefined);
-      } else setError(locationMessages[result.reason]);
+      } else setError(result.why ?? locationMessages[result.reason]);
     } catch {
       setError("Hub couldn't confirm the change. Open the project again to see what's linked.");
     } finally {
@@ -133,14 +131,6 @@ export function Locations({ project, update }: Props) {
   }
   return (
     <div className="locations">
-      {moving && (
-        <MoveDialog
-          project={project}
-          locationId={moving}
-          update={update}
-          close={() => move(undefined)}
-        />
-      )}
       <div className="row">
         <p>
           Link the folders and Git repositories this project lives in. Your files stay where they
@@ -172,11 +162,6 @@ export function Locations({ project, update }: Props) {
               </small>
             </div>
             <div className="link-actions">
-              {!demo && (
-                <button type="button" disabled={busy || !!pending} onClick={() => move(r.id)}>
-                  Move
-                </button>
-              )}
               <button
                 type="button"
                 disabled={busy || !!pending}
@@ -189,7 +174,7 @@ export function Locations({ project, update }: Props) {
                 disabled={busy || !!pending}
                 onClick={() => begin({ ...target, action: "detach", locationId: r.id })}
               >
-                Remove link
+                Unlink
               </button>
             </div>
           </div>
@@ -199,7 +184,7 @@ export function Locations({ project, update }: Props) {
         <div className="sample-picker">
           <b>
             {pending.action === "detach"
-              ? "Remove this link?"
+              ? "Unlink this folder?"
               : pending.action === "relink"
                 ? "Link a different folder"
                 : "Link a sample folder"}
@@ -245,7 +230,7 @@ export function Locations({ project, update }: Props) {
               disabled={busy || (pending.action !== "detach" && !choice)}
               onClick={confirmSample}
             >
-              {pending.action === "detach" ? "Remove link" : "Link this folder"}
+              {pending.action === "detach" ? "Unlink" : "Link this folder"}
             </button>
           </footer>
         </div>

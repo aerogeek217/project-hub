@@ -5,6 +5,7 @@ import { display } from "../../packages/contracts/preferences";
 import { type Change, fitsOf, leftWords } from "../../packages/core/issueChanges";
 import { owner, people, personId } from "../../packages/core/issuePanel";
 import { facts } from "../../packages/core/rollup";
+import { moveSeveral } from "../../packages/core/statusMoves";
 import { otherEpics } from "./EpicAsk";
 import { Config } from "./Settings";
 import { usePopup } from "./usePopup";
@@ -44,7 +45,10 @@ export function EpicBar({
   const groups: Group[] = [
     {
       ...{ id: "status", name: "Status" },
-      choices: stages.map(({ id, name }) => ({ id, name, change: { to: "status", id } })),
+      choices: stages.map((to) => ({
+        ...{ id: to.id, name: moveSeveral(to) },
+        change: { to: "status", id: to.id },
+      })),
     },
     {
       ...{ id: "priority", name: "Priority" },
@@ -57,7 +61,7 @@ export function EpicBar({
       ],
     },
     {
-      ...{ id: "who", name: "Give to" },
+      ...{ id: "who", name: "Assignee" },
       choices: [
         { id: "you", name: "You", change: { to: "who", who: owner } },
         ...people(p).map(
@@ -72,7 +76,7 @@ export function EpicBar({
             change: { to: "who", who },
           }),
         ),
-        { id: "nobody", name: "Nobody", change: { to: "who", who: null } },
+        { id: "nobody", name: "Unassigned", change: { to: "who", who: null } },
       ],
     },
     {
@@ -107,16 +111,16 @@ export function EpicBar({
     />
   );
   return (
-    <section className="epic-several" aria-label="What is ticked">
+    <section className="epic-several" aria-label="Selected issues">
       <div>
-        <b role="status">{ids.length} ticked</b>
+        <b role="status">{ids.length} selected</b>
         {groups.map(({ id, name, choices }) => (
           <BarMenu key={id} name={name} wide={id !== "status"}>
             {(pick) => choices.map((choice) => draw(choice, pick))}
           </BarMenu>
         ))}
         <MoreOf groups={groups.slice(1)} more={more} draw={draw} />
-        <button type="button" className="epic-x" aria-label="Take off all ticks" onClick={clear}>
+        <button type="button" className="epic-x" aria-label="Clear selection" onClick={clear}>
           <X size={16} aria-hidden="true" />
         </button>
       </div>
@@ -258,7 +262,7 @@ function Fits({
       </button>
       {!fits.length && (
         <small id={id}>
-          {left.length > 3 ? "It fits none of them." : leftWords(project, left)}
+          {left.length > 3 ? "You can't do this for any of these." : leftWords(project, left)}
         </small>
       )}
     </li>

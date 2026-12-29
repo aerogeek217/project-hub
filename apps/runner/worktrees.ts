@@ -116,7 +116,7 @@ export function worktrees(state: string, make = true) {
         throw new WorktreeError(
           here
             ? `The worktree of ${key} is on another branch than ${branchOf(key)}.`
-            : `A folder that isn't a worktree of the project is in the place of ${key}.`,
+            : `A folder that isn't a worktree of the project is where the worktree of ${key} should be.`,
         );
       }
       if (all.some((w) => w.branch === branch && w !== here))
@@ -143,13 +143,13 @@ export function worktrees(state: string, make = true) {
       if (existsSync(path)) {
         const at = here && (await commitOf(path, "HEAD"));
         if (at) return { path, at };
-        throw new WorktreeError(`A folder is in the place of the check of ${key}.`);
+        throw new WorktreeError(`There's already a folder where the review of ${key} would go.`);
       }
       const at =
         (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
       if (!at) throw new WorktreeError(`The project's folder has no branch ${base}.`);
       const { ok } = await git(folder, ["worktree", "add", "--detach", "--", path, at]);
-      if (!ok) throw new WorktreeError(`Git can't make a worktree to check ${key}.`);
+      if (!ok) throw new WorktreeError(`Git can't make a worktree to review ${key}.`);
       return { path, at };
     },
     /**
@@ -172,7 +172,7 @@ export function worktrees(state: string, make = true) {
       const all = await listed(git, folder);
       if (!existsSync(path)) return true;
       const here = all.find((w) => same(w.path, path));
-      // Not what the runner made any more, so it isn't the runner's to remove.
+      // No longer what the runner made, so it isn't the runner's to remove.
       if (!here) return false;
       const now = await commitOf(path, "HEAD");
       if (!now || !(await clean(git, path))) return false;

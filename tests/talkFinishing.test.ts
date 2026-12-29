@@ -57,6 +57,7 @@ const kinds: Record<WorkInput["type"], boolean> = {
   ...{ keep: false, ownerCheck: false, scope: false, session: false, attach: false },
   ...{ document: false, snooze: false, requirement: false, requirementState: false },
   ...{ cite: false, groom: false, level: false, propose: false, settle: false, undo: false },
+  endWait: false,
 };
 
 /** Asks the owner something on some work, and tries a write of theirs. */
@@ -191,7 +192,7 @@ test("the owner's own report on an agent's step finishes it, so a question stops
     "Builder",
   );
   const review = { type: "review", id: step, note: "Ready", release: true } as WorkInput;
-  // The owner takes over once nobody works on it any more. Nobody checks a step after that.
+  // The owner takes over once nobody works on it now. Nobody checks a step after that.
   d.act({ type: "claim", id: step, worker: owner } as WorkInput, -1);
   expect(finishes(d.p, review)).toEqual([step]);
   d.act(review, 0);
@@ -235,12 +236,12 @@ test("a question that came a moment ago keeps work from Done in the panel too, a
       expect([sent.ok, d.item(knob).stage], `${how}, on ${on}`).toEqual([false, "To do"]);
       if (how === "with choices" && on === "a step")
         expect(sent).toMatchObject({
-          text: "SY-1 has SY-2 in it, which waits for your answer, so nothing was saved.",
+          text: "SY-1 has SY-2 in it, which is waiting for your answer, so nothing was saved.",
         });
     }
 });
 
-test("a requirement that isn't met accepts no piece that somebody just asked about (B150, W26, B62)", async () => {
+test("a requirement that isn't met accepts no piece that someone just asked about (B150, W26, B62)", async () => {
   for (const how of waysToAsk) {
     const d = new IdeaDesk(now);
     const need = d.need("The lid closes");
@@ -274,7 +275,7 @@ test("a requirement that isn't met accepts no piece that somebody just asked abo
     await outbox.flush();
     const [entry] = outbox.list();
     expect(entry, how).toMatchObject({ state: "refused", refusal: { reason: "asked" } });
-    if (entry) expect(answerWords(entry, d.p).text).toContain("asked you something about SY-1");
+    if (entry) expect(answerWords(entry, d.p).text).toContain("asked you a question about SY-1");
     expect([front, back].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
   }
 });

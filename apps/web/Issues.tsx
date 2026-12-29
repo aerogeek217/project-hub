@@ -79,6 +79,9 @@ type Props = {
   holds: ReadonlyMap<string, readonly SessionHold[]>;
   now: number;
   crumbs: ReactNode;
+  /** What is set for the project the page is about alone, and what isn't as usual with it. */
+  top: ReactNode;
+  line: ReactNode;
 };
 /**
  * The issues of the chosen projects (W21): the epics (B132, B152), a list, a board by status and the
@@ -92,12 +95,14 @@ export function Issues({
 }) {
   const { state } = props;
   if (state.view !== "picture") return <Views {...props} tab={state.view} desk={picture} />;
-  const { projects, choice, showAll, beside, openItem, crumbs } = props;
+  const { projects, choice, showAll, beside, openItem, crumbs, top, line } = props;
   return (
     <Picture
       {...picture}
       {...{ projects, choice, showAll, beside, openItem }}
-      head={(newer) => <IssuesHead {...{ crumbs, newer }} view={state.view} show={state.show} />}
+      head={(newer) => (
+        <IssuesHead {...{ crumbs, top, line, newer }} view={state.view} show={state.show} />
+      )}
     />
   );
 }
@@ -122,6 +127,8 @@ function Views({
   holds,
   now,
   crumbs,
+  top,
+  line,
 }: Props & {
   tab: Exclude<IssuesView, "picture">;
   /** What the column of ideas needs, and the ideas that belong to no project. */
@@ -258,12 +265,12 @@ function Views({
   return (
     <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
       <IssuesHead
-        crumbs={crumbs}
+        {...{ crumbs, top, line }}
         view={tab}
         show={state.show}
         hint={
           backlog &&
-          `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
+          `${several ? "In each project, agents" : "Agents"} start with the first issue that's ready. Drag issues to change the order, or use the arrows.`
         }
         pick={backlog && <EpicFilter {...{ projects, choice, filters }} set={state.filter} />}
         filters={
@@ -311,8 +318,7 @@ function Views({
           )}{" "}
           {(changed || from) && (
             <button type="button" className="text-link" onClick={() => focusRow(box, state.back)}>
-              Go back to{" "}
-              {changed || !from ? "your filters" : `the ${issueViews[from].toLowerCase()}`}
+              Back to {changed || !from ? "filters" : issueViews[from].toLowerCase()}
             </button>
           )}
         </p>
@@ -383,7 +389,7 @@ function Views({
         <p className="issue-loose dim">
           {looseWords(loose)}{" "}
           <button type="button" className="text-link" onClick={() => state.show("board")}>
-            Show on the board
+            Show on board
           </button>
         </p>
       )}
@@ -403,9 +409,14 @@ function Views({
             showNew();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
+          make={async ({ project, item }, move) => {
+            showNew();
+            await moves.make(latestOf(project), item.id, move);
+          }}
           toOlder={(status) => toList({ ...filters, type: boardType(filters.type, kinds), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}
+          now={now}
           asks={asks}
           idea={idea}
           work={(one) => openIdea(one, {})}

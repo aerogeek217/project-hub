@@ -106,7 +106,7 @@ test("what is begun goes on when its epic goes under Later", async () => {
 test("the page of an epic under Later says what agents still do there, and nothing else (B152)", async () => {
   const { get, p, add, change, epic, item, items, write } = await start();
   const says = (names = namesOf()) => alongWords(get(p), item(epic), items(), { now: nine, names });
-  const alone = "Agents leave these issues alone while the epic is under Later.";
+  const alone = "While the epic is under Later, agents won't work on these issues.";
   const lid = add("Draw the lid", { parent: epic });
   add("Measure it", { kind: "Subtask", parent: lid });
   const hinge = add("Fit a hinge", { parent: epic });
@@ -114,18 +114,17 @@ test("the page of an epic under Later says what agents still do there, and nothi
   add("Turn a pin", { parent: other, stage: "Doing" });
   expect(says()).toBe(alone);
   change(lid, { stage: "Doing" });
-  const words = "Agents finish what has been started here, and start nothing else while the epic";
-  expect(says()).toBe(`${words} is under Later.`);
-  expect(says(namesOf({ lanes: [{ id: "Later", name: "Someday" }] }))).toBe(
-    `${words} is under Someday.`,
-  );
+  const words = (lane: string) =>
+    `While the epic is under ${lane}, agents only finish work that's already started.`;
+  expect(says()).toBe(words("Later"));
+  expect(says(namesOf({ lanes: [{ id: "Later", name: "Someday" }] }))).toBe(words("Someday"));
   change(hinge, { assignee: { kind: "Agent", name: "Builder" } });
   expect(says()).toBe(
-    "Agents finish what has been started here and work on what you've given them. They start nothing else while the epic is under Later.",
+    "While the epic is under Later, agents only finish work that's already started and do what you've assigned to them.",
   );
   change(lid, { stage: "Done" });
   expect(says()).toBe(
-    "Agents work on what you've given them here, and on nothing else while the epic is under Later.",
+    "While the epic is under Later, agents only work on what you've assigned to them.",
   );
   change(hinge, { assignee: null });
   expect(says()).toBe(alone);
@@ -209,10 +208,10 @@ test("a yes to a plan under Later promises no start, and no agent or runner take
     return { button: planYes(says.starts), next: says.next, also: says.also };
   };
   const once =
-    "Builder can start on DE-2 once the epic “Print the case” is under This month or Soon, or you give DE-2 to Builder by name.";
+    "Builder can start on DE-2 once the epic “Print the case” is under This month or Soon, or you assign DE-2 to Builder.";
   expect(pane()).toEqual({
     button: "Approve the plan",
-    next: `If you approve, ${once} You check the result before it's done.`,
+    next: `If you approve, ${once} You'll still review the finished work.`,
     also: "Approving it also covers DE-3.",
   });
   // With something else in the way both are said.
@@ -225,7 +224,7 @@ test("a yes to a plan under Later promises no start, and no agent or runner take
     });
   waits([first]);
   expect(pane().next).toContain(
-    "once DE-4 is done, and the epic “Print the case” is under This month or Soon or you give DE-2 to Builder by name.",
+    "once DE-4 is done, and the epic “Print the case” is under This month or Soon or you assign DE-2 to Builder.",
   );
   waits([]);
 

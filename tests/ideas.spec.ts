@@ -7,9 +7,11 @@ import { at, desk, hears, open, openPicture, sideways } from "./fixtures/idea-pa
 import { pane as inboxPane, openRow } from "./fixtures/inbox";
 import {
   choose,
+  details,
   everyIssue,
   fold,
   goTo,
+  head,
   ideaIn,
   ideasColumn as ideas,
   issue,
@@ -91,7 +93,7 @@ test("every idea is beside the epics once, with its project or none yet (B65, B1
   await expect(what(page)).toContainText("You decided not to do this.");
   await fold(page, "Conversation");
   await expect(issue(page).getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
-  await button(what(page), "Put back").click();
+  await button(what(page), "Restore").click();
   await expect(issue(page).getByRole("heading", { name: "Old hook" })).toBeFocused();
   await expect(listed(page)).toHaveCount(6);
   await button(what(page), "Won't do").click();
@@ -159,7 +161,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
 
   // A message that comes while the owner makes a project of it shows above what they changed.
   const more = { type: "turn", ideaId: lamp, kind: "Note", source: "" } as const;
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await panel.getByLabel("Project title").fill("Bright lamp");
   await d.tell({ ...more, text: "It flickers" }, "You");
   await button(panel, "Create project").click();
@@ -187,17 +189,17 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(news).toContainText("It hums too");
   await button(panel, "Cancel").click();
   // Cancelled, it starts from the conversation again.
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await expect(panel.getByLabel("Project title")).toHaveValue("Desk lamp");
   await expect(news).toHaveCount(0);
   await button(panel, "Cancel").click();
 
-  const status = what(page).getByRole("status").filter({ hasText: "Agents that work in" });
+  const status = what(page).getByRole("status").filter({ hasText: "Agents working in" });
   await expect(status).toHaveText(
-    "Agents that work in that project can then read all of this, every message included. It can't be taken out again.",
+    "Agents working in that project will be able to read all of this, including every message. You can't take it back out.",
   );
   await project.selectOption("Synth");
-  await expect(status).toContainText("Agents that work in Synth can then read all of this");
+  await expect(status).toContainText("Agents working in Synth will be able to read all of this");
   await shot(page, "put");
   // An agent writes in it before the owner is done, and they read that first.
   await d.tell({ ...more, text: "It gets hot" }, "Scout");
@@ -207,13 +209,13 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   // Without a yes it is an idea there, and the panel goes on with it.
   await button(what(page), "More to do with this").click();
   await shot(page, "put-menu");
-  await button(what(page), "Put it there as an idea").click();
+  await button(what(page), "Add as idea").click();
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
-  await expect(panel.locator(".panel-head .key")).toHaveText("SY-1");
+  await expect(head(page).locator(".key")).toHaveText("SY-1");
   await expect(bar(page)).toContainText("You put this idea in Synth. It's SY-1 there.");
   await expect(row(page, "Desk lamp")).toContainText("Synth");
   await expect(what(page).getByRole("region", { name: "Work on this?" })).toBeVisible();
-  await fold(page, "Activity");
+  await fold(page, "History");
   await expect(panel).toContainText("In brass");
 });
 
@@ -242,9 +244,9 @@ test("words of an agent say whose they are when options are compared and in a ne
   await expect(options.last().getByRole("heading")).toHaveCount(0);
   await shot(page, "compared");
 
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await expect(panel).toContainText(
-    "Scout wrote the idea and messages 3 and 4. In the project all of this is recorded as yours, so read it first.",
+    "Scout wrote the idea and messages 3 and 4. The project will show all of this as yours, so read it first.",
   );
   await expect(panel.getByLabel("Prototype plan")).toHaveValue(
     "Message 2: In brass [Field notes]\n\nMessage 3, by the agent `Scout`:\n> # In oak\n> <b>Cheap</b> [Field notes]",
@@ -252,7 +254,7 @@ test("words of an agent say whose they are when options are compared and in a ne
   await expect(panel.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
     "Message 4, by the agent `Scout`:\n> Reads well at night [Field notes]",
   );
-  for (const part of ["Project brief", "Notes", "What it's for"])
+  for (const part of ["Project brief", "Notes", "Description"])
     await expect(panel.getByRole("textbox", { name: part, exact: true })).toHaveValue(
       part === "Notes" ? /^Message 2: In brass/ : "The idea, by the agent `Scout`:\n> Warm light",
     );
@@ -273,11 +275,9 @@ test("a message that isn't sent marks its idea, and is never cut (B91)", async (
   const send = button(panel, "Send message");
   await message.fill("x".repeat(4012));
   await expect(message).toHaveValue("x".repeat(4012));
-  const over = panel.getByText(
-    "That's 12 characters more than Hub can keep. Shorten it to send it.",
-  );
+  const over = panel.getByText("That's 12 characters too long. Shorten it to send it.");
   await expect(over).toBeVisible();
-  await expect(message).toHaveAccessibleDescription(/12 characters more/);
+  await expect(message).toHaveAccessibleDescription(/12 characters too long/);
   await shot(page, "too-long");
   await send.click();
   await expect(message).toBeFocused();
@@ -300,7 +300,7 @@ test("a message that isn't sent marks its idea, and is never cut (B91)", async (
   d.full = true;
   await send.press("Enter");
   await expect(panel.getByRole("alert")).toHaveText(
-    "The disk is full, so nothing was saved. Try again once there's more room on it.",
+    "The disk is full, so nothing was saved. Try again once there's more space.",
   );
   await expect(send).toBeFocused();
   await expect(message).toHaveValue("In brass");
@@ -317,7 +317,7 @@ test("a message that isn't sent marks its idea, and is never cut (B91)", async (
   const yes = button(what(page), "Add to backlog");
   await yes.press("Enter");
   await expect(yes).toBeFocused();
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   const create = button(panel, "Create project");
   await create.press("Enter");
   await expect(panel.getByRole("alert")).toContainText("The disk is full");
@@ -446,7 +446,7 @@ test("Hub asks before it ends while a new project has changes nobody saved (B91)
   await openPicture(page);
   await button(ideas(page), "Desk lamp").click();
   const panel = issue(page);
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   const mark = row(page, "Desk lamp").getByText("Project not created yet");
   await expect(mark).toHaveCount(0);
   expect(await held(page)).toEqual([lost({}), false]);
@@ -462,7 +462,7 @@ test("Hub asks before it ends while a new project has changes nobody saved (B91)
   await closes(page, true);
   await expect(asks).toContainText("Close Hub without creating the project?");
   await expect(asks).toContainText(
-    "You changed what “Desk lamp” would start with as a project. Hub keeps that only while it's open. The idea itself is saved, with every message in it.",
+    "The changes you made to turn “Desk lamp” into a project aren't saved. You'll lose that if you close Hub now. The idea itself is saved, with all the messages already in it.",
   );
   await expect.poll(() => held(page)).toEqual([lost({ typed: true, asks: true }), undefined]);
   await shot(page, "closing");
@@ -487,7 +487,7 @@ test("Hub asks nothing before it ends once the project is cancelled (B91)", asyn
   await open(page, d);
   await openPicture(page);
   await button(ideas(page), "Desk lamp").click();
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await issue(page).getByLabel("Milestone").fill("It glows");
   await expect.poll(() => held(page)).toEqual([lost({ typed: true }), undefined]);
   await button(issue(page), "Cancel").click();
@@ -515,7 +515,7 @@ test("a message that isn't sent keeps all of it, and Hub asks before it ends (B9
   await message.fill("In brass");
   await expect(mark).toBeVisible();
   await button(ideas(page), "Desk clock").click();
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await panel.getByLabel("Project title").fill("Loud clock");
   await button(ideas(page), "Desk lamp").click();
   await expect(kind).toHaveValue("Research");
@@ -529,7 +529,7 @@ test("a message that isn't sent keeps all of it, and Hub asks before it ends (B9
     "Close Hub without sending your message or creating the project?",
   );
   await expect(asks).toContainText(
-    "You haven't sent what you wrote about “Desk lamp”. You changed what “Desk clock” would start with as a project. Hub keeps that only while it's open. The ideas themselves are saved, with every message in them.",
+    "What you wrote about “Desk lamp” hasn't been sent. The changes you made to turn “Desk clock” into a project aren't saved. You'll lose that if you close Hub now. The ideas themselves are saved, with all the messages already in them.",
   );
   await shot(page, "closing-both");
   await narrow(page, asks, "closing-both");
@@ -654,7 +654,7 @@ test("a workflow and a source that are too long say by how much, and nothing is 
   const panel = issue(page);
   await fold(page, "Conversation");
   const over = (n: number, to: string) =>
-    `That's ${n} characters more than Hub can keep. Shorten it to ${to} it.`;
+    `That's ${n} characters too long. Shorten it to ${to} it.`;
   const field = (name: string) => panel.getByRole("textbox", { name, exact: true });
   const long = async (name: string, most: number, to: string) => {
     await field(name).fill("x".repeat(most + 7));
@@ -672,9 +672,9 @@ test("a workflow and a source that are too long say by how much, and nothing is 
   await button(panel, "Send message").click();
   await expect(field("Message")).toHaveValue("");
 
-  await button(what(page), "Make it a project…").click();
-  const steps = { "What it's for": 4000, "What to do in step 1": 4000 };
-  for (const [name, most] of Object.entries({ ...steps, "What shows that step 1 is done": 1000 })) {
+  await button(what(page), "Convert to project…").click();
+  const steps = { Description: 4000, "What to do in step 1": 4000 };
+  for (const [name, most] of Object.entries({ ...steps, "Done when, step 1": 1000 })) {
     await long(name, most, "save");
     await button(panel, "Create project").click();
     await expect(field(name)).toBeFocused();
@@ -714,12 +714,12 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await page.setViewportSize({ width: 1280, height: 900 });
   expect(d.sent).toEqual([]);
   const add = button(step, "Add to backlog");
-  await expect(add).toHaveAccessibleDescription(/Agents that work in Synth can then read all/);
+  await expect(add).toHaveAccessibleDescription(/Agents working in Synth will be able to read all/);
   await add.press("Enter");
   const panel = issue(page);
-  await expect(panel.locator(".panel-head .key")).toHaveText("SY-3");
+  await expect(head(page).locator(".key")).toHaveText("SY-3");
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
-  await expect(what(page)).toHaveCount(0);
+  await expect(what(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
   await expect(bar(page)).toContainText("You added SY-3 to “Light”.");
   expect(d.sent).toMatchObject([
     { type: "triage", outcome: "accept", under: light, priority: "Low" },
@@ -729,7 +729,7 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await expect(bar(page)).toContainText("SY-3 is an idea again.");
   await expect(what(page)).toBeVisible();
   // What was said about it went along.
-  await fold(page, "Activity");
+  await button(await fold(page, "History"), /^Show all/).click();
   await expect(panel).toContainText("In brass");
 
   // An epic is made the same way, and an agent's word meanwhile is read first.
@@ -740,14 +740,14 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
     "Scout",
   );
   await button(step, "More to do with this").click();
-  await expect(button(step, "Make it a requirement…")).toHaveCount(0);
-  await button(step, "Make it an epic…").click();
-  await button(step, "Make it an epic under Next").click();
+  await expect(button(step, "Convert to requirement…")).toHaveCount(0);
+  await button(step, "Convert to epic…").click();
+  await button(step, "Convert to epic under Next").click();
   await expect(panel.getByRole("alert")).toContainText("changed since you read it");
   await expect(panel.getByText("It ticks")).toBeVisible();
-  await button(step, "Make it an epic under Next").click();
+  await button(step, "Convert to epic under Next").click();
   await expect(bar(page)).toContainText("You made SY-4 an epic under Next.");
-  await expect(panel.locator(".panel-head .key")).toHaveText("SY-4");
+  await expect(head(page).locator(".key")).toHaveText("SY-4");
 });
 
 test("a long conversation has a height of its own, and shows its last message (B65, B132)", async ({
@@ -795,7 +795,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await said.fill("Desk lamp\nWarm light");
   await project.selectOption("No project yet");
   await expect(project).toHaveAccessibleDescription(
-    "It's kept under Ideas. You can put it in a project later, or make it one.",
+    "You'll find it under Ideas. You can put it in a project later, or turn it into one.",
   );
   await form(page).getByText("Category and opening question").click();
   await form(page).getByLabel("Start from").selectOption("Workshop");
@@ -806,7 +806,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   // A project has no place for either, and the form says what becomes of them.
   await project.selectOption("Synth");
   await expect(project).toHaveAccessibleDescription(
-    "It's kept under Ideas. No agent works on it until you plan it. The opening question goes into its description. The category “Workshop” isn't kept.",
+    "You'll find it under Ideas. Agents won't work on it until you plan it. The opening question goes into its description. The category “Workshop” won't be kept.",
   );
   await project.selectOption("No project yet");
   // Closed and opened again, it is all still there.
@@ -814,7 +814,9 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await add();
   await expect(said).toHaveValue("Desk lamp\nWarm light");
   await expect(project.locator("option:checked")).toHaveText("No project yet");
-  await expect(form(page)).toContainText("This is what you had before, for no project yet.");
+  await expect(form(page)).toContainText(
+    "This is your earlier draft, for an idea without a project.",
+  );
   await button(form(page), "Add idea").click();
   await expect(form(page)).toHaveCount(0);
   await expect(bar(page)).toContainText("Added “Desk lamp” to Ideas.");
@@ -922,7 +924,7 @@ test("the backlog has what is planned for later, and the page of the epics says 
   await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Synth");
   await expect(topBar(page)).toContainText("Only Synth");
   const note =
-    "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.";
+    "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later is now planned.";
   await expect(view(page)).toContainText(note);
   await expect(listed(page)).toHaveCount(2);
   await shot(page, "sorted");
@@ -945,7 +947,7 @@ test("the backlog has what is planned for later, and the page of the epics says 
   await everyIssue(page);
   await issueRow(page, "Tape echo").click();
   const panel = issue(page);
-  await fold(page, "Activity");
+  await fold(page, "History");
   await expect(panel).toContainText("Hub kept this as an idea during an update");
   await expect(panel).toContainText("Hub");
   await expect(panel).not.toContainText("Migration");
@@ -962,15 +964,15 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   const panel = issue(page);
   await issueRow(page, "Wire the jack").click();
   await expect(panel.getByRole("heading", { name: "Wire the jack" })).toBeVisible();
-  await fold(page, "Details");
-  await expect(button(panel, "Make it an idea")).toHaveCount(0);
+  await details(panel);
+  await expect(button(panel, "Convert to idea")).toHaveCount(0);
   await issueRow(page, "Order the case").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
-  await fold(page, "Details");
+  await details(panel);
   await shot(page, "make");
-  await button(panel, "Make it an idea").click();
+  await button(panel, "Convert to idea").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
-  await expect(button(panel, "Make it an idea")).toHaveCount(0);
+  await expect(button(panel, "Convert to idea")).toHaveCount(0);
   expect(d.sent).toMatchObject([{ type: "triage", outcome: "park" }]);
   await issuesView(page, "Backlog");
   await expect(issueRow(page, "Order the case")).toHaveCount(0);

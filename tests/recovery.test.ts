@@ -342,7 +342,7 @@ test.concurrent("an agent dies before it hears the reply, and no other session g
   w.at(3);
   builder = await w.agent("Builder", "one");
   expect(await again(builder, "claim", claiming)).toMatchObject({ claimedUntil: iso(30) });
-  // A program that comes back under another session ID is somebody else.
+  // A program that comes back under another session ID is someone else.
   const other = await w.agent("Builder", "two");
   const past = { ok: false, reason: "claimed", why: expect.stringContaining("not yours now") };
   expect(await other.call("claim", claiming)).toMatchObject(past);

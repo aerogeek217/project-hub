@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { letGo } from "./assignments";
+import { markedAt } from "./computerOnly";
 import { fold } from "./discussions";
 import { holderOf } from "./issuePanel";
 import { formatKey, itemKeys, itemNumbers, parseKey } from "./keys";
@@ -9,6 +10,7 @@ import { isInEpic } from "./picture";
 import { quoted } from "./requests";
 import { agentTasks, takenIn } from "./tiers";
 import { putAway } from "./undo";
+import { wakeWait } from "./wakeUps";
 import { claimsAbove, workspace } from "./work";
 
 /*
@@ -47,11 +49,14 @@ const plain = (text: string) => fold(text).replace(/[\s_-]+/g, "");
 
 export type Refusal = { reason: "invalid" | "unavailable"; why: string };
 type Test = (item: Item) => boolean;
+/** The owner's name for a stage with the one the tools take. */
+const bothNames = (name: string, id: string) => `${name} (${id})`;
 
 /**
- * The test for a stage, by Hub's name or the owner's own. The owner can call one like another, but
- * for a capital or a hyphen, or like one of Hub's. The name as it is written comes first, and where
- * several fit all of them count, so that no work is left out unseen.
+ * The test for a stage, by Hub's name or the owner's own, or by both as the refusal writes them. The
+ * owner can call one like another, but for a capital or a hyphen, or like one of Hub's. The name as
+ * it is written comes first, and where several fit all of them count, so that no work is left out
+ * unseen.
  */
 function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
   const all = [
@@ -59,7 +64,9 @@ function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
     ...own.map(({ id, name }) => ({ id, name })),
   ];
   const those = (fits: (text: string) => boolean) =>
-    all.filter(({ id, name }) => fits(name) || fits(id)).map(({ id }) => id);
+    all
+      .filter(({ id, name }) => fits(name) || fits(id) || fits(bothNames(name, id)))
+      .map(({ id }) => id);
   const exact = those((text) => text === asked);
   const found = new Set(exact.length ? exact : those((text) => plain(text) === plain(asked)));
   if (found.size)
@@ -67,7 +74,7 @@ function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
       takenIn(item) ? found.has(item.stage) || found.has(item.stageId ?? "") : found.has(triage);
   const names = namesOf({ stages: own });
   const said = new Set([
-    ...stages.map((id) => (names[id] === id ? id : `${names[id]} (${id})`)),
+    ...stages.map((id) => (names[id] === id ? id : bothNames(names[id], id))),
     ...own.filter(({ id }) => !stages.some((one) => one === id)).map(({ name }) => name),
   ]);
   said.delete(triage);
@@ -113,7 +120,7 @@ function inside(p: Project, item: Item, epic: string) {
   return false;
 }
 
-/** Nobody works on it any more. A step stays with whoever has the work above it. */
+/** Nobody works on it now. A step stays with whoever has the work above it. */
 const isFree = (p: Project, item: Item, now: Date) =>
   letGo(p, item, now.getTime()) &&
   !(agentTasks(p).has(item.id) && claimsAbove(item, workspace(p).items, now).length);
@@ -255,6 +262,7 @@ export function shortRow(p: Project, item: Item, now: Date) {
   const numbers = itemNumbers(p);
   const key = (id: string) => formatKey(p.key, numbers.get(id), id);
   const task = agentTasks(p).has(item.id) && item.parent;
+  const wait = wakeWait(item, now.getTime());
   return {
     key: key(item.id),
     // Without a prefix a key names nothing that a tool takes.
@@ -264,6 +272,9 @@ export function shortRow(p: Project, item: Item, now: Date) {
     who: holderOf(item)?.name ?? null,
     // It still says who had it, but others can take it up.
     ...(isFree(p, item, now) ? { free: true } : {}),
+    ...(markedAt(item, workspace(p).items) ? { computerOnly: true } : {}),
+    // What it waits for is in `inspect` (B182).
+    ...(wait ? { waits: wait.over ? "over" : "wake-up" } : {}),
     ...(task ? { taskOf: key(task) } : item.kind === "Issue" ? {} : { kind: item.kind }),
     ...(item.kind === "Epic" ? { lane: item.lane } : {}),
   };

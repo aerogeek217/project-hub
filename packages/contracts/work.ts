@@ -2,6 +2,7 @@ import { z } from "zod";
 import { allowance, assignment, assignmentTerms } from "./assignment";
 import { groomAction } from "./groom";
 import { levelAction } from "./levels";
+import { sincePattern, waitOutcomes } from "./news";
 import {
   agentNamed,
   check,
@@ -49,6 +50,16 @@ const title = z.string().trim().min(1).max(160);
 export const commentMost = 16_000;
 export const descriptionMost = 8000;
 const text = z.string().trim().min(1).max(commentMost);
+/**
+ * The start of a long note of an agent, as a project's saved state has it (B160, ADR 0091). `length`
+ * is how long the whole note is. That is in the history, which gives it by its revision, and nobody
+ * writes a note like this one.
+ */
+const cutNote = z.strictObject({ start: z.string(), length: z.int().positive() });
+export type CutNote = z.infer<typeof cutNote>;
+/** A note as the history has it. */
+export const wholeNote = text;
+export type Note = string | CutNote;
 const actor = z.strictObject({
   kind: z.enum(["Human", "Agent"]),
   name: z.string().trim().min(1).max(80),
@@ -123,6 +134,11 @@ export const workFields = z.strictObject({
    * not know the field cannot drop a reservation. `null` clears it to unknown.
    */
   resources: resources.nullable().optional(),
+  /**
+   * Only agents on the owner's computer take it (B191). An edit that leaves this out keeps it as it
+   * is, so a client that doesn't know the field can't open the work to others. `false` clears it.
+   */
+  computerOnly: z.boolean().optional(),
   lane: z.union([z.enum(lanes), id]).default("Now"),
   stage: z.enum(stages).default("To do"),
   start: z.iso.date().nullable().default(null),
@@ -139,6 +155,70 @@ const revision = z.number().int().positive();
 export const suggestions = ["open", "accepted", "dismissed", "parked"] as const;
 /** Where a merged report or idea went, or the requirement it became (B64). */
 const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
+/** What an agent may say of what it waits for, and for how long (B182). */
+export const waitLimits = {
+  /** Characters of what it waits for, and of the note that says it is over. */
+  text: 300,
+  note: 1000,
+  /** Minutes an agent keeps its claim for while it waits, each time it says so. */
+  hold: 240,
+  /** Minutes until whoever wakes it looks at the latest. */
+  look: 10_080,
+} as const;
+const waitsFor = visible(waitLimits.text);
+/** The time by which one wait is told from the next, as `release`, `queue` and `inspect` give it (B186). */
+export const waitBegan = z
+  .string()
+  .regex(sincePattern, "since takes the time a wait began, exactly as Hub gives it.");
+/** Whoever has to wake an agent, by the name it goes by, or the owner (B182). */
+const waker = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("Agent"), name: agentNamed }),
+  z.strictObject({ kind: z.literal("Owner") }),
+]);
+/**
+ * What work waits for (B182, ADR 0089). `claim`: whoever has it keeps it until then, without a sign
+ * of life in between. `wake`: it was let go of, and someone has to wake an agent once that is over.
+ * `by` is who. Left out, it is the coordinator the owner chose for the work, or else the owner, as it
+ * stands when someone reads it. `look` is when they look at the latest, `from` who let go of it, and
+ * `over` who said that the wait is over, and how it came out if they said that.
+ */
+const waiting = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("claim"),
+    for: waitsFor,
+    at: z.iso.datetime(),
+    until: z.iso.datetime(),
+  }),
+  z.strictObject({
+    kind: z.literal("wake"),
+    for: waitsFor,
+    at: z.iso.datetime(),
+    from: z.strictObject({ name: agentNamed, session: z.string().min(1).max(64).optional() }),
+    by: waker.optional(),
+    look: z.iso.datetime().optional(),
+    over: z
+      .strictObject({
+        at: z.iso.datetime(),
+        by: waker,
+        note: visible(waitLimits.note).optional(),
+        outcome: z.enum(waitOutcomes).optional(),
+        /** A program said it with the command, which the agent whose access it has may not know (B186). */
+        command: z.literal(true).optional(),
+      })
+      .optional(),
+  }),
+]);
+/** What a report says it waits for while it keeps the work (B182). */
+export const keepsWaiting = z.strictObject({
+  for: waitsFor,
+  minutes: z.int().min(1).max(waitLimits.hold),
+});
+/** What a release says it waits for, who wakes an agent, and when they look at the latest (B182). */
+export const wantsWaking = z.strictObject({
+  for: waitsFor,
+  wake: agentNamed.optional(),
+  minutes: z.int().min(1).max(waitLimits.look).optional(),
+});
 /** What can become of a report or an idea in triage, and `back`, which undoes that (B64). */
 export const triageOutcomes = ["accept", "merge", "park", "drop", "back"] as const;
 export type TriageOutcome = (typeof triageOutcomes)[number];
@@ -163,6 +243,7 @@ const reported = image.array().min(1).max(reportImages);
 const origin = z.enum(["report", "idea"]);
 const item = workFields.extend({
   resources: resources.optional(),
+  computerOnly: z.literal(true).optional(),
   id,
   revision,
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),
@@ -173,6 +254,8 @@ const item = workFields.extend({
   /** Whether it came in as a report or as an idea. Items from before B64 have none. */
   origin: origin.optional(),
   hold: hold.optional(),
+  /** What it waits for, while someone keeps it or until someone goes on with it (B182). */
+  wait: waiting.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
   /**
@@ -276,7 +359,12 @@ const action = z.discriminatedUnion("type", [
     resources: resources.optional(),
     note: text.optional(),
   }),
-  z.strictObject({ type: z.literal("progress"), id, note: text }),
+  /** With `wait` the claim stays until what it waits for is due, without a report in between (B182). */
+  z.strictObject({
+    ...{ type: z.literal("progress"), id, note: text },
+    // `ends` is when the access of the agent does. Hub says that, and never the agent (B182).
+    wait: keepsWaiting.extend({ ends: z.iso.datetime().optional() }).optional(),
+  }),
   /**
    * `release` ends the claim in the same write (B73). `candidate` is the commit
    * or digest this review delivers, which its retests are tied to (B74).
@@ -297,8 +385,28 @@ const action = z.discriminatedUnion("type", [
     images,
   }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
-  /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
-  z.strictObject({ type: z.literal("release"), id, note: text.optional() }),
+  /**
+   * `note` is a checkpoint recorded with the release. The stage does not move (B73). With `wait`
+   * someone has to wake an agent for it, "owner" or the agent of that name (B182).
+   */
+  z.strictObject({
+    type: z.literal("release"),
+    id,
+    note: text.optional(),
+    wait: wantsWaking.optional(),
+  }),
+  /**
+   * That what released work waits for is over, so that someone can continue it (B182). `since` is
+   * when the one wait began that this is about, and any other is left alone (B186).
+   */
+  z.strictObject({
+    type: z.literal("endWait"),
+    id,
+    note: visible(waitLimits.note).optional(),
+    outcome: z.enum(waitOutcomes).optional(),
+    since: waitBegan.optional(),
+    command: z.literal(true).optional().describe("Not for agents."),
+  }),
   /**
    * Move one retest of an item that has not started to another candidate. `was`
    * is the candidate the caller read, `null` for an ordinary prerequisite, and
@@ -396,7 +504,7 @@ const action = z.discriminatedUnion("type", [
     })
     .refine((a) => a.back?.every((r) => a.requests.includes(r)) ?? true)
     .refine((a) => (a.requirements.every((r) => r.met) ? !a.back?.length && !a.bug : !!a.note))
-    .describe("Only the owner checks a requirement."),
+    .describe("Only the owner reviews a requirement."),
   /**
    * What should become of a report or an idea in triage (B64). `into` is the item it is merged
    * into, and `under` the one it is accepted under. Core says what goes with what, and who may:
@@ -487,7 +595,7 @@ const action = z.discriminatedUnion("type", [
   citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
-  levelAction.describe("Only the owner sets how much they check, and who coordinates."),
+  levelAction.describe("Only the owner sets the review level, and who coordinates."),
   /** The owner starts, pauses, resumes, extends or finishes a work session (PH-2). */
   z.strictObject({ type: z.literal("session"), action: sessionAction }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
@@ -506,6 +614,54 @@ export const workCommand = z.strictObject({
   action,
   part: id.optional().describe("Not for agents."),
 });
+const itemEvent = {
+  item,
+  note: text.optional(),
+  attachment: attachment.optional(),
+  /** Opens a request on this item (B60). */
+  raise: raise.optional(),
+  /** Settles requests on this item (B60). */
+  resolve: resolution.array().min(1).max(requestLimits.resolves).optional(),
+  /** What the review reported, which sends it to the owner (B60). */
+  concerns: concernList.optional(),
+  /** Closed by the entry's agent, not checked by the owner (B60). */
+  unchecked: z.literal(true).optional(),
+  /**
+   * On a close the helper that did the work (B63), and on a `triage` entry the one that
+   * reported it (B64), both on the word of the entry's agent.
+   */
+  doneBy: helperNamed.optional(),
+  /** For `triage`: what was decided or advised (B64). */
+  triage: triaged.optional(),
+  /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
+  images: reported.optional(),
+  /** An image the owner kept from a request (B61). */
+  kept: kept.optional(),
+  /** For `retest`: the prerequisite, and its candidate before and after (B75). */
+  retest: z
+    .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
+    .optional(),
+  /** For `assign`: the minutes allowed before and after (PH-3). */
+  assigned: allowance.optional(),
+  /**
+   * Links an agent had made or brought back into play that the owner added
+   * again, which makes them the owner's (B62).
+   */
+  confirms: cited.optional(),
+};
+type ItemEvent = z.infer<z.ZodObject<typeof itemEvent>>;
+/** Whether an entry on an item has only what its type can have. */
+const sound = (e: Omit<ItemEvent, "note"> & { type: string }) =>
+  (e.type === "keep") === (e.kept !== undefined) &&
+  (!e.doneBy ||
+    (e.type === "close" && !!e.unchecked) ||
+    (e.type === "triage" && !e.triage?.advice)) &&
+  (e.type === "triage") === (e.triage !== undefined) &&
+  (!e.triage?.left || !!e.triage.advice) &&
+  (!e.triage || !!e.triage.left || e.triage.outcome !== undefined) &&
+  (!e.images || e.type === "create") &&
+  (!e.confirms || e.type === "cite") &&
+  (e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true);
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -525,13 +681,12 @@ export const workEvent = z.discriminatedUnion("type", [
   levelAction,
   z
     .strictObject({
+      ...itemEvent,
       type: z.enum([
         "accept",
         "dismiss",
         "create",
         "edit",
-        "claim",
-        "progress",
         "review",
         "handoff",
         "release",
@@ -540,6 +695,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "comment",
         "hold",
         "unhold",
+        "endWait",
         "unreserve",
         "attach",
         "ask",
@@ -552,57 +708,24 @@ export const workEvent = z.discriminatedUnion("type", [
         "cite",
         "triage",
       ]),
-      item,
-      note: text.optional(),
-      attachment: attachment.optional(),
-      /** Opens a request on this item (B60). */
-      raise: raise.optional(),
-      /** Settles requests on this item (B60). */
-      resolve: resolution.array().min(1).max(requestLimits.resolves).optional(),
-      /** What the review reported, which sends it to the owner (B60). */
-      concerns: concernList.optional(),
-      /** Closed by the entry's agent, not checked by the owner (B60). */
-      unchecked: z.literal(true).optional(),
-      /**
-       * On a close the helper that did the work (B63), and on a `triage` entry the one that
-       * reported it (B64), both on the word of the entry's agent.
-       */
-      doneBy: helperNamed.optional(),
-      /** For `triage`: what was decided or advised (B64). */
-      triage: triaged.optional(),
-      /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
-      images: reported.optional(),
-      /** An image the owner kept from a request (B61). */
-      kept: kept.optional(),
-      /** For `retest`: the prerequisite, and its candidate before and after (B75). */
-      retest: z
-        .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
-        .optional(),
-      /** For `assign`: the minutes allowed before and after (PH-3). */
-      assigned: allowance.optional(),
-      /**
-       * Links an agent had made or brought back into play that the owner added
-       * again, which makes them the owner's (B62).
-       */
-      confirms: cited.optional(),
     })
-    .refine((e) => (e.type === "keep") === (e.kept !== undefined))
-    .refine(
-      (e) =>
-        !e.doneBy ||
-        (e.type === "close" && !!e.unchecked) ||
-        (e.type === "triage" && !e.triage?.advice),
-    )
-    .refine((e) => (e.type === "triage") === (e.triage !== undefined))
-    .refine((e) => !e.triage?.left || !!e.triage.advice)
-    .refine((e) => !e.triage || !!e.triage.left || e.triage.outcome !== undefined)
-    .refine((e) => !e.images || e.type === "create")
-    .refine((e) => !e.confirms || e.type === "cite")
-    .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
+    .refine(sound),
+  /** Three quarters of a long history, so the saved state has only the start of a long note (B160). */
+  z
+    .strictObject({
+      ...itemEvent,
+      type: z.enum(["claim", "progress"]),
+      note: z.union([text, cutNote]).optional(),
+    })
+    .refine(sound),
 ]);
 export type WorkCommand = z.infer<typeof workCommand>;
 export type WorkInput = z.input<typeof action>;
 export type WorkEvent = z.infer<typeof workEvent>;
 export type Item = z.infer<typeof item>;
+/** What work waits for, as it is stored (B182). */
+export type Wait = NonNullable<Item["wait"]>;
+export type ClaimWait = Extract<Wait, { kind: "claim" }>;
+export type WakeWait = Extract<Wait, { kind: "wake" }>;
 export type DocumentEntry = z.infer<typeof document>;
 export type Participant = z.infer<typeof actor>;

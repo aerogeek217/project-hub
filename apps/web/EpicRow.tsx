@@ -3,11 +3,13 @@ import { type HTMLAttributes, type ReactNode, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
 import type { Participant } from "../../packages/contracts/work";
 import { addWords } from "../../packages/core/answerNames";
+import { hasNow } from "../../packages/core/assignments";
 import type { EpicRow } from "../../packages/core/epicPage";
 import { type Change, itWords, whyNot } from "../../packages/core/issueChanges";
-import { holderOf, owner, people, personId } from "../../packages/core/issuePanel";
+import { owner, people, personId } from "../../packages/core/issuePanel";
 import { goneWords, placeName, whoWords } from "../../packages/core/issuesPage";
 import type { NeedKind } from "../../packages/core/now";
+import { statusMoves } from "../../packages/core/statusMoves";
 import { goesInto } from "../../packages/core/triagePage";
 import { goWords } from "./Asks";
 import { keep } from "./DiscussionForm";
@@ -132,6 +134,7 @@ export function EpicLine({
   const into = row.unplanned ? goesInto(p, item, {}, now) : "backlog";
   const stage = moves.doing.get(row.id) ?? item.stageId ?? item.stage;
   const noStatus = item.stage === "Done" ? undefined : not({ to: "status", id: another });
+  const goes = statusMoves(p, item, { now, talk, prefs });
   const status: ReactNode =
     waits && !row.moved ? (
       <WaitsButton {...waits} of={`${key} ${item.title}`} />
@@ -144,7 +147,7 @@ export function EpicLine({
       >
         {addWords[into]}
       </button>
-    ) : out || noStatus ? (
+    ) : out || noStatus || !goes.length ? (
       <span title={out ? undefined : noStatus}>
         {row.gone ? "" : placeName(row, { stages, lanes })}
       </span>
@@ -154,14 +157,21 @@ export function EpicLine({
         says={display(stages, stage)}
         value={stage}
         choose={(id) => {
-          const to = stages.find((one) => one.id === id);
-          if (to)
+          const move = goes.find((one) => one.to.id === id);
+          if (move)
             act(row, ["[data-does=status] select", ".epic-go", ".pick"], () =>
-              moves.move(p, item.id, to, stage),
+              moves.make(p, item.id, move),
             );
         }}
       >
-        <Options rows={stages} />
+        <option value={stage}>{display(stages, stage)}</option>
+        {goes
+          .filter(({ to }) => to.id !== stage)
+          .map(({ to, name, not }) => (
+            <option key={to.id} value={to.id} disabled={!!not}>
+              {not ? `${name}: ${not}` : name}
+            </option>
+          ))}
       </Pick>
     );
 
@@ -169,7 +179,7 @@ export function EpicLine({
   const priority = own ?? p.priority;
   const noPriority = not({ to: "priority", id: another });
   const has = going?.to === "who" ? (going.who ?? undefined) : row.who;
-  const holder = going?.to === "who" ? (going.who ?? undefined) : holderOf(item);
+  const holder = going?.to === "who" ? (going.who ?? undefined) : hasNow(p, item);
   const noWho = not({ to: "who", who: { kind: "Human", name: another } });
 
   const epic: Change = { to: "epic", epic: another };
@@ -183,11 +193,11 @@ export function EpicLine({
       : []),
     {
       id: "epic",
-      name: "Move to another epic…",
+      name: "Change epic…",
       run: () => ask("epic", row),
       not: not(epic) ?? (others ? undefined : "There's no other open epic."),
     },
-    { id: "none", name: "Take out of this epic", run: () => make(none, "more"), not: not(none) },
+    { id: "none", name: "Remove from epic", run: () => make(none, "more"), not: not(none) },
     item.hold && !item.heldFor
       ? { id: "unhold", name: "Take off hold", run: () => make({ to: "unhold" }, "more") }
       : {
@@ -233,10 +243,10 @@ export function EpicLine({
         }}
       >
         {tick && (
-          <label className="epic-tick" title="Tick this (X)">
+          <label className="epic-tick" title="Select (X)">
             <input
               type="checkbox"
-              aria-label={`Tick ${key} ${item.title}`}
+              aria-label={`Select ${key} ${item.title}`}
               checked={tick.on}
               onChange={(e) => tick.press((e.nativeEvent as MouseEvent).shiftKey === true)}
             />
@@ -281,12 +291,12 @@ export function EpicLine({
             </span>
           ) : (
             <Pick
-              name={`Who has ${key}`}
+              name={`Assignee of ${key}`}
               says={<Who who={has} />}
               value={holder ? personId(holder) : ""}
               choose={(id) => {
                 if (id === other) {
-                  // The panel has the form for somebody Hub doesn't know yet.
+                  // The panel has the form for someone Hub doesn't know yet.
                   keep(`${item.id}:who`, true);
                   return opens.open(row);
                 }

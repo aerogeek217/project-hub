@@ -1,9 +1,11 @@
 node_modules/
 dist/
+dist-server/
 release/
 test-results/
 playwright-report/
 .env*
 *.sqlite*
+!tests/fixtures/format-*.sqlite
 *.log
 .DS_Store

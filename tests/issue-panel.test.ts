@@ -95,7 +95,7 @@ test("who has it is one person, and a live claim keeps its worker", () => {
   expect(claimed(d.item(id), now + 60 * 60_000)).toBe(false);
   expect(holderOf(d.item(id))?.name).toBe("Builder");
   expect(givenTo(d.item(id), owner, now)).toEqual({ assignee: owner });
-  // Run out, it is nobody's, and giving it to somebody replaces both.
+  // Run out, it is nobody's, and giving it to someone replaces both.
   expect(givenTo(d.item(id), owner, now + 60 * 60_000)).toEqual({ assignee: owner, worker: owner });
   expect(givenTo(d.item(id), null, now + 60 * 60_000)).toEqual({ assignee: null, worker: null });
   expect(people(d.p).map(personId)).toEqual(["Agent:Builder", "Human:Sam"]);

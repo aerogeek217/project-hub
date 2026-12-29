@@ -5,6 +5,7 @@ import type { Item, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
 import { assignmentClock, entriesOf, type Stint, stints } from "./assignments";
 import { author, clip } from "./index";
+import { uncut } from "./notes";
 import { isSpot, type Request, requests } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import { recheck, workspace } from "./work";
@@ -41,6 +42,8 @@ export type Entry = {
   by: string;
   type: WorkEvent["type"];
   late: boolean;
+  /** Written in the cloud (B106). */
+  cloud?: true;
 };
 /** What a review said of itself. A long text is cut: `inspect` has the whole note. */
 type Reported = { evidence?: string; checks?: string; remaining?: string };
@@ -66,6 +69,8 @@ export type Closing = {
   doneBy: string | null;
   /** The worker's words when they let go of it, or the reason it was sent back. */
   note: string | null;
+  /** Those words were written in the cloud (B106). */
+  noteCloud?: boolean;
   /** Questions and checks that still wait. */
   waits: Request[];
   /** Retests that passed on another candidate than was delivered. */
@@ -113,7 +118,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
   type Seen = {
     item: Item;
     assignment: Assignment | null;
-    /** Somebody held it when the session began, or worked on it since. */
+    /** Someone held it when the session began, or worked on it since. */
     worked: boolean;
     delivered: Closing["delivered"];
     accepted: Entry | null;
@@ -121,6 +126,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     /** An agent closed it, or nobody checked it. */
     unchecked: boolean;
     note: string | null;
+    noteCloud?: boolean;
     late: Entry[];
     last: Entry | null;
     movedOn: Entry | null;
@@ -139,7 +145,8 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     if (during && type === "create") filed.add(item.id);
     const row = seen.get(item.id);
     const before = row?.item;
-    const mark: Entry = { event: revision, at, by: author(entry), type, late };
+    const cloud = entry.key ? { cloud: true as const } : {};
+    const mark: Entry = { event: revision, at, by: author(entry), type, late, ...cloud };
     if (row?.movedOn) continue;
     if (row && late && takenUp(work, before)) {
       row.movedOn = mark;
@@ -185,9 +192,10 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
       now.unchecked = entry.actor === "Agent" || !!work.unchecked;
     }
     // The words that go with where it now stands, not with a routine note.
-    if (type === "release" || type === "handoff" || type === "return")
+    if (type === "release" || type === "handoff" || type === "return") {
       now.note = work.note ? masked(work.note) : null;
-    else if (type === "claim" || type === "review") now.note = null;
+      now.noteCloud = !!entry.key;
+    } else if (type === "claim" || type === "review") now.note = null;
   }
   const rows: Closing[] = [];
   const last: Entry[] = [];
@@ -249,7 +257,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
 const textLimit = 1000;
 /** The evidence, checks and remainder of a review: from its check, or from the note `review` writes. */
 function reported(work: Extract<WorkEvent, { item: Item }>): Reported {
-  const given = work.raise?.verify ?? inNote(work.note ?? "");
+  const given = work.raise?.verify ?? inNote(uncut(work.note) ?? "");
   return Object.fromEntries(
     (["evidence", "checks", "remaining"] as const).flatMap((part) => {
       const text = given[part];
@@ -295,7 +303,7 @@ function outcomeOf(item: Item, worker: Stint | null, unchecked: boolean): Outcom
       return "handedOff";
     case "ended":
       return "stopped";
-    // Delivered, and not in Review any more.
+    // Delivered, and no longer in Review.
     default:
       return "returned";
   }

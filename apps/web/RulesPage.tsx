@@ -250,8 +250,8 @@ function Page({
               onClick={() => openRow(suggestionRow(suggestions[0]?.id ?? ""), true)}
             >
               {suggestions.length === 1
-                ? "1 suggestion waits for you"
-                : `${suggestions.length} suggestions wait for you`}
+                ? "Show 1 suggestion"
+                : `Show ${suggestions.length} suggestions`}
             </button>
           </p>
         )}
@@ -285,7 +285,7 @@ function Page({
                   </>,
                 );
               })}
-              {projects.length > 0 && plain(addRow, "Add rules for a project…")}
+              {projects.length > 0 && plain(addRow, "Add project rules…")}
             </ul>
             <h2 id="rules-documents">Documents</h2>
             <ul aria-labelledby="rules-documents">
@@ -298,7 +298,7 @@ function Page({
           </>
         )}
         {running && (
-          <ul className="rule-running" aria-label="Running work">
+          <ul className="rule-running" aria-label="Running work with agents">
             {plain(
               runningRow,
               "Running work with agents",
@@ -355,7 +355,7 @@ function Page({
         )}
         {shelf.length > 0 && (
           <>
-            <h2 id="rules-away">Put away</h2>
+            <h2 id="rules-away">Archived</h2>
             <ul aria-labelledby="rules-away">{shelf.map(documentRow)}</ul>
           </>
         )}
@@ -415,7 +415,7 @@ function Page({
             const title = titleOf(about, now?.text);
             setTurn((n) => n + 1);
             aim.current = true;
-            return say(`Saved: ${title}.${left} Here's room for the next one.`);
+            return say(`Saved: ${title}.${left} You can write the next one now.`);
           }
           wrote(now ? rowOf(about) : "shared", `${n ? `Saved as version ${n}.` : "Saved."}${left}`);
         }}
@@ -503,8 +503,8 @@ function Page({
     )
       return (
         <>
-          <h2 tabIndex={-1}>This isn't here any more</h2>
-          <p>It was answered or put away in the meantime.</p>
+          <h2 tabIndex={-1}>No longer available</h2>
+          <p>This has been answered or archived.</p>
         </>
       );
     return (
@@ -581,7 +581,7 @@ function PickProject({
   return (
     <>
       <h2 tabIndex={-1}>Which project is it for?</h2>
-      <p className="ip-dim">Its rules add to the ones for every project.</p>
+      <p className="ip-dim">These rules come on top of your shared ones.</p>
       <ul className="rule-pick">
         {byTitle(projects).map((p) => {
           const about = { kind: "project", project: p.id } as const;
@@ -595,7 +595,7 @@ function PickProject({
               >
                 <ProjectDot id={p.id} /> <bdi>{p.title}</bdi>
               </button>
-              {has && <span className="ip-dim">has rules of its own</span>}
+              {has && <span className="ip-dim">already has rules</span>}
             </li>
           );
         })}
@@ -633,7 +633,7 @@ function Pane({
           {back && (
             <div className="ip-head">
               <button type="button" className="soft ip-back" onClick={back}>
-                <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+                <ArrowLeft size={16} aria-hidden="true" /> Back to list
               </button>
             </div>
           )}

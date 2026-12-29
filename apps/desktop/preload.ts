@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { Portfolio } from "../../packages/contracts";
 
 const api: Portfolio = {
-  destinations: (input) => ipcRenderer.invoke("portfolio:destinations", input),
   preferences: (input) => ipcRenderer.invoke("portfolio:preferences", input),
   shortcut: (input) => ipcRenderer.invoke("portfolio:shortcut", input),
   discover: (input) => ipcRenderer.invoke("portfolio:discover", input),
@@ -16,9 +15,10 @@ const api: Portfolio = {
   save: (input, jpeg) => ipcRenderer.invoke("portfolio:save", input, jpeg),
   cover: (id, key) => ipcRenderer.invoke("portfolio:cover", id, key),
   backup: () => ipcRenderer.invoke("portfolio:backup"),
+  states: (input) => ipcRenderer.invoke("portfolio:states", input),
+  notes: (input) => ipcRenderer.invoke("portfolio:notes", input),
   harness: (input) => ipcRenderer.invoke("portfolio:harness", input),
   inbox: (input) => ipcRenderer.invoke("portfolio:inbox", input),
-  context: (input) => ipcRenderer.invoke("portfolio:context", input),
   docs: (input) => ipcRenderer.invoke("portfolio:docs", input),
   discuss: (input) => ipcRenderer.invoke("portfolio:discuss", input),
   discussionsWaiting: (sure) => ipcRenderer.invoke("portfolio:discussions-waiting", sure),
@@ -28,6 +28,9 @@ const api: Portfolio = {
   commits: (input) => ipcRenderer.invoke("portfolio:commits", input),
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
   links: (input) => ipcRenderer.invoke("portfolio:links", input),
+  server: (input) => ipcRenderer.invoke("portfolio:server", input),
+  sync: (input) => ipcRenderer.invoke("portfolio:sync", input),
+  publishing: (input) => ipcRenderer.invoke("portfolio:publishing", input),
   projects: (input) => ipcRenderer.invoke("portfolio:projects", input),
   rules: (input) => ipcRenderer.invoke("portfolio:rules", input),
   holding: (...said) => ipcRenderer.invoke("portfolio:holding", ...said),

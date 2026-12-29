@@ -112,15 +112,15 @@ test("the quiet line says who sorts them, or that nobody has", () => {
     count: 1,
     says: "1 idea is waiting for your coordinator",
   });
-  expect(unsorted(d, false)?.says).toBe("1 idea isn't sorted yet");
+  expect(unsorted(d, false)?.says).toBe("1 idea is new");
   d.idea("Tape echo");
   d.bug("Hum", "", { in: d.other });
   expect(unsorted(d, true)?.says).toBe("2 ideas and 1 bug are waiting for your coordinator");
   // Without a coordinator the report is the owner's, since it may be a real fault.
-  expect(unsorted(d, false)?.says).toBe("2 ideas aren't sorted yet");
+  expect(unsorted(d, false)?.says).toBe("2 ideas are new");
   expect(told(d, false).menu).toBe(1);
   d.idea("Play in the rain");
-  expect(unsorted(d, false)?.says).toBe("3 ideas aren't sorted yet");
+  expect(unsorted(d, false)?.says).toBe("3 ideas are new");
   d.bug("Hiss");
   expect(unsorted(d, true)?.says).toBe("3 ideas and 2 bugs are waiting for your coordinator");
   // The choice of a project goes for the line as for the list.

@@ -69,22 +69,29 @@ function barred({ bars = [] }: NextRow) {
   const [first] = bars;
   if (!first) return "it isn't ready";
   const keys = (first.by ?? []).filter((key) => keyPattern.test(key)).join(", ");
-  if (first.reason === "blocked") return `it waits for ${keys || "other work"}`;
+  if (first.reason === "blocked") return `it is blocked by ${keys || "other work"}`;
   if (first.reason === "reserved") return `${keys || "other work"} writes the same files`;
   return Object.hasOwn(barWords, first.reason) ? (barWords[first.reason] ?? "") : "it isn't ready";
 }
 /** What keeps a row of the worker's `queue` from starting. */
 function rowBarred(row: QueueRow, now: number) {
-  if (row.triage) return "it waits in triage";
-  if (row.stage !== "To do" && row.stage !== "Doing") return "it is finished and waits for a check";
+  if (row.triage) return "it is new, and nobody has decided on it yet";
+  if (row.stage !== "To do" && row.stage !== "Doing")
+    return "it is finished and waits for a review";
   if (row.hold) return "it is on hold";
-  if (row.blocked) return "it waits for other work";
+  if (row.blocked) return "it is blocked by other work";
   if (row.timeGate) return "its time is over or paused";
   if (row.later) return "it belongs to an epic whose turn hasn't come";
   if (row.plan && row.plan !== "approved") return barWords.plan;
   if (live(row.claimedUntil, now)) return "someone is working on it";
+  if (waits(row)) return "what it waits for isn't over yet";
   return undefined;
 }
+/**
+ * Whether it was released to wait for something that isn't over (B182). The runner can't look at
+ * that, so it starts nothing on it until someone has said that it can go on.
+ */
+const waits = ({ wait }: Pick<QueueRow, "wait">) => !!wait?.from && !wait.over;
 
 /**
  * Everything that could start now, in the order to start it, and why the rest can't: work in
@@ -146,7 +153,7 @@ export function candidates(v: View): { can: Candidate[]; not: Refusal[] } {
   for (const row of v.checks) {
     if (!row.review || !v.reviewer) continue;
     const own = "the reviewer's name did this work itself. Give the reviewer a grant of its own";
-    const first = row.review.wait ? "another agent was asked to check it first" : undefined;
+    const first = row.review.wait ? "another agent was asked to review it first" : undefined;
     const bar = row.review.own ? own : row.hold ? "it is on hold" : first;
     consider(row, "reviewer", "check", bar, row.review.request);
   }
@@ -168,12 +175,14 @@ export type Verdict =
 /** The last look at an item before a start. `look` is as the new run's session sees it. */
 export function mayStart(role: Candidate["role"], look: Look | undefined, why: Why): Verdict {
   if (!look || look.triage) return "drop";
+  if (look.readOnly) return "wait";
   if (role === "reviewer") return look.stage !== "Review" ? "drop" : look.hold ? "wait" : "go";
   if (look.stage !== "To do" && look.stage !== "Doing") return "drop";
   if (look.taken) return "drop";
-  // What was handed to somebody isn't ready for anybody else. `next` knows its own name.
+  // What was handed to someone isn't ready for anybody else. `next` knows its own name.
   if (look.handedTo && why !== "next") return "drop";
   if (look.hold || look.blockedBy || look.reservedBy || look.timeGate || look.later) return "wait";
+  if (waits(look)) return "wait";
   return look.plan && look.plan !== "approved" ? "wait" : "go";
 }
 

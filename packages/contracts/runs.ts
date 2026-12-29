@@ -54,7 +54,7 @@ export const runSilentMs = 15 * 60 * 1000;
 
 /** The most times work may be sent back before it comes to the owner (B117). */
 export const returnsMost = 9;
-const returns = z.int().min(1).max(returnsMost);
+export const returns = z.int().min(1).max(returnsMost);
 /**
  * What the owner has switched on for working with agents, on this computer (B117, B118). All of
  * it is off until they choose it. Only the owner's window changes it.

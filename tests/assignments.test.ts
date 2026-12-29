@@ -48,7 +48,7 @@ test("an assignment waits unclaimed, apart from who claims it (PH-3)", async () 
   expect(ask(p, "Builder/one", "queue").items).toMatchObject([
     { id, assignment: { state: "scheduled" } },
   ]);
-  // Somebody else takes it: the dispatch and the claim are both shown.
+  // Someone else takes it: the dispatch and the claim are both shown.
   at(10);
   expect(ask(p, "Other/two", "claim", { id })).toMatchObject({
     ok: true,
@@ -143,7 +143,7 @@ test("renewing, releasing, replacing a worker or assigning again adds no time (P
   assign(id, session, { minutes: 150 }, { was: 110, who: "Builder/three" });
   assign(id, session, { minutes: 180 }, { was: 150, who: "", note: "Harder than it looked" });
   expect(seen(id)).toMatchObject({ started: iso(0), cutoff: iso(180) });
-  const { history } = historySince(get(p), get(p).revision - 1);
+  const { history } = historySince(get(p), get(p).revision - 1, store.notes);
   expect(history).toMatchObject([
     { type: "assign", note: "Harder than it looked", assigned: { from: 150, to: 180 } },
   ]);
@@ -308,7 +308,7 @@ test("the owner's history names who an assignment is for and its minutes (PH-3)"
     const now = get(p);
     return workSaid(now.history.at(-1) as Project["history"][number], workspace(now).items);
   };
-  expect(line()).toBe("Lead gave “Check” out in a work session, to Builder for 120 minutes");
+  expect(line()).toBe("Lead assigned “Check” in a work session, to Builder for 120 minutes");
   write(p, { type: "assign", id, to: null, was: 120, terms: null });
   expect(line()).toBe("You took “Check” out of the work session");
   store.close();
@@ -446,7 +446,7 @@ test("the feed says who an assignment waits for, and an ordinary item has none (
   ]);
   ask(p, "Other/one", "claim", { id });
   expect(feed().events).toEqual([]);
-  // New terms for work somebody already holds are routine.
+  // New terms for work someone already holds are routine.
   assign(id, session, { checkpoint: 20 }, { was: 120, to: "Other" });
   expect(feed().events).toEqual([]);
   const plain = ask(p, "Lead/one", "list").items[1];
@@ -479,7 +479,7 @@ test("a v28 catalog upgrades after a backup, and assignments survive a restart (
     const store = await openCatalog(path);
     expect(store.get(a.p)).toEqual(before);
     store.close();
-    expect(version(path)).toBe(42);
+    expect(version(path)).toBe(49);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -533,7 +533,7 @@ test("work the owner takes back leaves the agent's queue with its steps, and nob
   // A claim sent once more doesn't invite it to claim again either.
   expect(again()).toMatchObject(told);
 
-  // Given to somebody else, it's in their queue, and the steps are theirs to go on with.
+  // Given to someone else, it's in their queue, and the steps are theirs to go on with.
   ask(p, "Builder/a", "claim", { id });
   ask(p, "Builder/a", "claim", { id: held });
   write(p, { type: "handoff", id, worker: tester, note: "Go on here" });

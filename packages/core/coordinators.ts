@@ -3,7 +3,7 @@ import type { Concern } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
-import { author } from "./index";
+import { author, withKey } from "./index";
 import { itemKeys } from "./keys";
 import {
   asksFirst,
@@ -16,6 +16,7 @@ import {
   whoAt,
 } from "./levels";
 import { chosenChecker } from "./naming";
+import { closedSays as closedHere, closedTo } from "./reach";
 import {
   agentMayClose,
   agentsFirst,
@@ -24,6 +25,7 @@ import {
   concernText,
   deliveredNow,
   forCoordinator,
+  helperCounts,
   helperNameWrong,
   isAgent,
   isCheck,
@@ -44,6 +46,7 @@ import {
   reviewersIn,
   reviewsItself,
   sentIt,
+  sentWithKey,
   sessionsCount,
   stillTheirs,
   unanswered,
@@ -87,7 +90,7 @@ export function passesOn(p: Project, item: Item, who: Who, there: There | undefi
 /**
  * Whether the check an agent's review asks for waits for any coordinator, and not for the
  * owner. That is so in Delegated, and at Checkpoints where they chose who coordinates (B155), for
- * the owner's issues and subtasks, when somebody could settle it: an agent with full access is
+ * the owner's issues and subtasks, when someone could settle it: an agent with full access is
  * connected, and once this review is in it isn't only the owner who closes the work. Nor when the
  * owner still owes an answer on it: what is with them stays with them. Where they chose one agent (B138), it is that one that has to be
  * there, and what it did itself is the owner's, never another agent's. What was with the owner only
@@ -153,15 +156,15 @@ export function asksFor(
 }
 /** An agent that is there, once for each of its sessions, as the rules on some work see it. */
 const eachOf = (
-  { name: agent, sessions }: Present,
+  { name: agent, sessions, key = "" }: Present,
   ...where: [Project, Item, ReadonlyMap<string, Item>, Standard]
 ) =>
-  (sessions.length ? sessions : [""]).map((session) =>
-    whoAt(...where, { agent, client: session && `/${session}` }),
+  (sessions.length ? sessions.map((session) => `/${session}`) : [key]).map((client) =>
+    whoAt(...where, { agent, client }),
   );
 /**
  * Whether an agent settles a Review in the place of the one it names, where the owner chose no one
- * to close the work (B89): that one has no access any more or Hub hasn't heard from it for hours,
+ * to close the work (B89): that one no longer has access or Hub hasn't heard from it for hours,
  * and in Delegated this one may close the work and didn't ask for the Review itself. Nobody does
  * while it isn't known who is there. `item` is the work, and `who` the agent as `whoAt` has it.
  */
@@ -209,66 +212,66 @@ export function namedGoes(
 /** What each row in `queue` says to do, before `saysTo` adds to it. All under 200 characters. */
 export const waitsSays = {
   close:
-    "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or hand it to the owner with answer and approved when you can't tell.",
+    "Review this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or hand it to the owner with answer and approved when you can't tell.",
   handOver:
-    "Check this without claiming it. Only the owner closes it now. If it's right, hand it to them with answer and approved. If it isn't, return it with what to correct.",
+    "Review this without claiming it. Only the owner closes it now. If it's right, hand it to them with answer and approved. If it isn't, return it with what to correct.",
   /** At Checkpoints, for whoever looks before the owner does (B155). */
   small:
-    "Check this without claiming it. Close it with a note only if it's small, internal and tested. Hand features, visible changes, security and doubts to the owner with answer and approved, or return it.",
+    "Review this without claiming it. Close it with a note only if it's small, internal and tested. Hand features, visible changes, security and doubts to the owner with answer and approved, or return it.",
   first:
-    "This waits for the owner, and you may check it first, without claiming it. Close it with a note that says what you checked and how, return it, or leave it to them. Pass no request.",
+    "This waits for the owner, and you may review it first, without claiming it. Close it with a note that says what you checked and how, return it, or leave it to them. Pass no request.",
   firstSmall:
-    "This waits for the owner, and you may check it first, without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to them, or return it. Pass no request.",
+    "This waits for the owner, and you may review it first, without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to them, or return it. Pass no request.",
   /** For work that is in Review though nobody asked for a check of it. */
   unasked:
-    "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or leave it to the owner: take its reviewer off with edit. Pass no request.",
+    "Review this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or leave it to the owner: take its reviewer off with edit. Pass no request.",
   unaskedSmall:
-    "Check this without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to the owner: take its reviewer off with edit. Or return it. Pass no request.",
+    "Review this without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to the owner: take its reviewer off with edit. Or return it. Pass no request.",
   /** The same where the owner chose who checks it, for one that stands in while that agent is away (B155). */
   unaskedTheirs:
-    "Check this without claiming it. Close it with a note that says what you checked and how, or return it. If you can't tell, leave it for the agent it names or the owner. Pass no request.",
+    "Review this without claiming it. Close it with a note that says what you checked and how, or return it. If you can't tell, leave it for the agent it names or the owner. Pass no request.",
   /** The same for the agent it names, where the owner checks more or another agent closes it. */
   named:
-    "You're named to check this, without claiming it. If it's right, leave it to the owner: take its reviewer off with edit. If it isn't, return it with what to correct. Pass no request.",
+    "You're named to review this, without claiming it. If it's right, leave it to the owner: take its reviewer off with edit. If it isn't, return it with what to correct. Pass no request.",
   /** In a row of work this agent's session sent. The next is for what it only worked on. */
-  own: "You sent this. If a helper of yours did it, check it, then close it with a note and doneBy. If you did it yourself and no other agent will check it, hand it to the owner with answer and approved.",
+  own: "You sent this. If a helper of yours did it, review it, then close it with a note and doneBy. If you did it yourself and no other agent will review it, hand it to the owner with answer and approved.",
   ownElsewhere:
     "You worked on this yourself, so leave it to another agent, or hand it to the owner with answer and approved.",
   ownHandOver:
     "This is your own work, and only the owner closes it now, so hand it to them with answer and approved.",
   /** The same for the one agent the owner chose, which no other agent can check for (B138). */
   ownLead:
-    "You sent this. If a helper of yours did it, check it, then close it with a note and doneBy. If you did it yourself, hand it to the owner with answer and approved.",
+    "You sent this. If a helper of yours did it, review it, then close it with a note and doneBy. If you did it yourself, hand it to the owner with answer and approved.",
   ownWithOwner:
-    "You sent this, so it's with the owner. If a helper of yours did it, check it, then close it with a note and doneBy.",
+    "You sent this, so it's with the owner. If a helper of yours did it, review it, then close it with a note and doneBy.",
   /** For an agent that was asked to look first, where the owner chose who closes the work. */
   asked:
-    "You were asked to check this, without claiming it. If it's right, use answer with approved, which passes it on: you can't close it. If it isn't, return it with what to correct.",
+    "You were asked to review this, without claiming it. If it's right, use answer with approved, which passes it on: you can't close it. If it isn't, return it with what to correct.",
 } as const;
 /** What the agent the owner chose reads besides, or instead (B138). */
 export const leadSays = {
   /** For whoever may close it while Hub doesn't hear from those that were asked first (B89). */
   instead: (names: string[], there?: There) =>
-    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but ${awaySays(names, there)}.`,
-  /** The same where one has worked on it since, and so can't check it any more. */
+    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to review this, but ${awaySays(names, there)}.`,
+  /** The same where one has worked on it since, and so can no longer check it. */
   worked: (names: string[]) =>
-    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but worked on it since.`,
+    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to review this, but worked on it since.`,
   /**
    * Instead, while Hub hears from the separate checker, who looks first (B156). Hub doesn't refuse
    * an earlier close: the owner trusts the agent they chose.
    */
   wait: (names: string[]) =>
     names.length === 1
-      ? `${names[0]} was asked to check this first, so wait until that agent passes it on or returns it. If Hub hears nothing from it for four hours, this tells you to go on yourself.`
-      : `${listed(names)} were asked to check this first, so wait until they pass it on or return it. If Hub hears nothing from them for four hours, this tells you to go on yourself.`,
+      ? `${names[0]} was asked to review this first, so wait until that agent passes it on or returns it. If Hub hears nothing from it for four hours, this tells you to go on yourself.`
+      : `${listed(names)} were asked to review this first, so wait until they pass it on or return it. If Hub hears nothing from them for four hours, this tells you to go on yourself.`,
   /** What was reported before the review that waits now. */
   fixed: (problems: string[]) => `Before this, ${listed(problems)} here, so check that it's fixed.`,
   /** Instead: finished work with a problem is the owner's, unless it goes back to be fixed. */
   problem: (concerns: string) =>
-    `An agent reported ${concerns} here, so the owner checks it. If that has to be fixed first, return it with what to correct, and pass no request. If not, leave it to them.`,
+    `An agent reported ${concerns} here, so the owner reviews it. If that has to be fixed first, return it with what to correct, and pass no request. If not, leave it to them.`,
   /** Instead: an epic or a milestone with nothing open in it. */
   whole: (key: string) =>
-    `Everything under ${key} is done. Check it as a whole, then close it, or leave it to the owner. Close it with a note that says what you checked. To leave it, claim it and send it with review.`,
+    `Everything under ${key} is done. Review it as a whole, then close it, or leave it to the owner. Close it with a note that says what you checked. To leave it, claim it and send it with review.`,
   /** The same while other work has to be done before it. */
   later: (key: string, first: string[]) =>
     `Everything under ${key} is done, but it waits for ${listed(first)}. Close it once ${first.length === 1 ? "that is" : "those are"} done, and do nothing about it until then.`,
@@ -293,12 +296,12 @@ export const saysTo = (
   ].join(" ");
 /** What the reply to a close by an agent says of `unchecked`, whether or not Hub picked it for the owner. */
 export const closedSays =
-  "Closed on your check, which counts. unchecked only means that the owner hasn't looked at it.";
+  "Closed on your review, which counts. unchecked only means that the owner hasn't looked at it.";
 /** With these an agent hands on its own work, and has nothing to check. */
 const leaves = new Set<keyof typeof waitsSays>(["ownElsewhere", "ownHandOver"]);
 export function mergedSays([first, ...rest]: readonly string[]) {
   const what = rest.length ? `${first} and ${rest.length} more were` : `${first} was`;
-  return `${what} merged into this, so check that too: inspect gives the text under alsoReported.`;
+  return `${what} merged into this, so review that too: inspect gives the text under alsoReported.`;
 }
 /** What a return needs besides, or nobody could claim the work to correct it (PH-4). */
 export const lateSays = {
@@ -399,7 +402,7 @@ export function waitsFor(
   const late = timeLeft(p, item, new Date(now));
   const merged = mergedKeys(p, item, items);
   const r = open.find(forCoordinator) ?? (own ? undefined : open.find((r) => r.kind === "review"));
-  const helped = all && sentIt(p, item, who);
+  const helped = all && helperCounts(p, item, who) && sentIt(p, item, who);
   if (r) {
     const what = own
       ? owners || (lead && !helped)
@@ -415,7 +418,7 @@ export function waitsFor(
           ? "close"
           : "small";
     const row = { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}) };
-    // One that did some of it itself since can't settle its review any more.
+    // One that did some of it itself since can no longer settle its review.
     const worked = lead ? names.filter((name) => ledItself(p, item, name)) : [];
     const able = names.filter((name) => !worked.includes(name));
     const first = instead ? [] : able.filter((name) => !known || heard(known, name));
@@ -555,6 +558,13 @@ export function agentSays(
   reader: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
   const waits = reader.full ? waitsFor(p, item, items, standard, reader) : undefined;
+  if (reader.full && (waits || item.stage === "Review")) {
+    // Checking it means running it, so an agent here leaves what was handed out in the cloud (B106).
+    const { agent, client, now } = reader;
+    const own = ownWork(p, item, whoAt(p, item, items, standard, { agent, client }));
+    if (!own && closedTo(p, client, item, items, now) === "cloud")
+      return closedHere(p, client, item, items, now);
+  }
   const first = waits?.says ?? triageFirst(p, item, items, standard, reader);
   if (first !== undefined) return first;
   const says = levelSays(p, item, items, standard, reader);
@@ -603,21 +613,23 @@ export function lateWords(p: Project, item: Item, request: string | undefined, l
           : shut || s.outcome === "ended"
             ? "closed this"
             : "approved this";
-  return `${who} has already ${did}, so there is nothing left to check.`;
+  return `${who} has already ${did}, so there is nothing left to review.`;
 }
 
 /** Why an agent can't say in `doneBy` who did the work. */
 export const helperWords = {
   owner: "Only an agent says who did work for it. Leave doneBy out.",
   place:
-    "Hub takes your word for who did the work only where agents check each other's, on the owner's issues and subtasks. Leave doneBy out.",
+    "Hub takes your word for who did the work only where agents review each other's, on the owner's issues and subtasks. Leave doneBy out.",
+  /** With a key for the cloud, where Hub can't tell a helper from the agent itself (B105). */
+  key: "All that is done with your key counts as yours, a helper's work too, so doneBy changes nothing here. Leave it out: another agent or the owner reviews this.",
   known: "Hub already has who did this, and it wasn't you. Leave doneBy out.",
   others:
-    "doneBy is for what your own session sent. You worked on this and somebody else sent it, so leave it to another agent or to the owner.",
+    "doneBy is for what your own session sent. You worked on this and someone else sent it, so leave it to another agent or to the owner.",
   self: "doneBy names the helper that did this, not you. What you did yourself, another agent or the owner closes.",
   /** The last two where the owner chose who closes work, for that agent (B138). */
   othersLead:
-    "doneBy is for what your own session sent. You worked on this and somebody else sent it, so leave it to the owner.",
+    "doneBy is for what your own session sent. You worked on this and someone else sent it, so leave it to the owner.",
   selfLead:
     "doneBy names the helper that did this, not you. What you did yourself, only the owner closes.",
   taken:
@@ -630,8 +642,10 @@ export const helperWords = {
  * other, about work Hub would else count as the agent's own (B63).
  */
 export function helperWrong(p: Project, item: Item, who: Who, helper: string) {
+  if (withKey(who.client)) return helperWords.key;
   if (!sessionsCount(item, who) || agentTasks(p).has(item.id)) return helperWords.place;
   if (!ownWork(p, item, who)) return helperWords.known;
+  if (sentWithKey(p, item, who)) return helperWords.key;
   // Before anything was sent, the close itself says to send it with a review first.
   const lead = who.closer !== undefined;
   if (deliveredNow(p, item.id) && !sentIt(p, item, who))

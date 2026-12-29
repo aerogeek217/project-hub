@@ -1,12 +1,13 @@
 import type { Project } from "../contracts";
+import type { Item } from "../contracts/work";
 import { type ItemEntry, ofItem } from "./activity";
-import { type Check, sentBy, wentWords } from "./checks";
+import { type Check, requestRowId, sentBy, wentWords } from "./checks";
 import { isPlan } from "./plans";
-import { forCoordinator, isSpot, type Request, requests } from "./requests";
+import { forCoordinator, isCheck, isSpot, openOn, type Request, requests } from "./requests";
 import { endedCheck } from "./wholeCheck";
 
 /**
- * Why what the owner reads can't be answered any more, and the request that asks now, if there is
+ * Why what the owner reads can no longer be answered, and the request that asks now, if there is
  * one (B141, W21). An answer is for what was on the screen: what came after it is shown first.
  */
 export type Stopped = { text: string; next?: string };
@@ -46,4 +47,18 @@ export function changedBy(p: Project, item: string | undefined, read: number) {
   if (!last || last.revision <= read) return { text: "This has changed since you opened it." };
   const by = last.agent;
   return { text: `${by ?? "An agent"} changed this while you had it open.`, ...(by ? { by } : {}) };
+}
+/**
+ * The same for finished work that no request was about, such as what was moved to Review by hand:
+ * `next` is the row of the check that an agent has asked for since, and `by` the agent that wrote on
+ * it (B181).
+ */
+export function stoppedWork(p: Project, item: Item, read: number) {
+  const next = openOn(p, item).find((r) => isCheck(r) && !isSpot(r));
+  if (next) {
+    const by = sentBy(p, next) ?? undefined;
+    return { text: `${by ?? "An agent"} finished this again.`, by, next: requestRowId(p, next.id) };
+  }
+  const { text, by } = changedBy(p, item.id, read);
+  return { text: by ? text : "This is no longer waiting for you.", by };
 }

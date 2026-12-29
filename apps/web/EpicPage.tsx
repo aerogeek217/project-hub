@@ -68,6 +68,7 @@ import "./issues.css";
 import "./picture.css";
 import "./epic.css";
 import { useNames } from "./Settings";
+import { Connected } from "./Waiting";
 
 type Props = {
   project: Project;
@@ -116,14 +117,14 @@ export function EpicPage(props: Props) {
       {item ? (
         <p>
           {item.kind === "Epic"
-            ? "This epic isn't planned any more. "
-            : "This isn't an epic any more. "}
+            ? "This epic is no longer planned. "
+            : "This is no longer an epic. "}
           <button type="button" className="text-link" onClick={() => openItem(project, id)}>
             Open it
           </button>
         </p>
       ) : (
-        <p>This epic isn't in Hub any more.</p>
+        <p>This epic is no longer in Hub.</p>
       )}
     </section>
   );
@@ -156,6 +157,7 @@ function Epic({
   update,
 }: Props & { item: Item }) {
   const { lanes, stages, priorities, review } = useContext(Config);
+  const there = useContext(Connected);
   const names = useNames();
   const desk = useEpicsDesk();
   const asksId = useId();
@@ -166,11 +168,11 @@ function Epic({
       ...{ p, placing, agentWork, doing: moves.doing },
       view: epicView({
         ...{ project: p, epic: id, needs, triage, priorities, placing, now },
-        standard: review,
+        ...{ standard: review, there },
         steps: agentWork,
       }),
     }),
-    [p, id, needs, triage, priorities, placing, review, now, agentWork, moves.doing],
+    [p, id, needs, triage, priorities, placing, review, there, now, agentWork, moves.doing],
   );
   const going = useMemo(
     () =>
@@ -223,7 +225,8 @@ function Epic({
     item,
     needs,
     openNeed: (row) => openNeed(row.id),
-    now,
+    ...{ now, topics },
+    marked: () => box.current?.querySelector<HTMLElement>("[data-page-focus]")?.focus(),
   });
   const over = item.stage === "Done";
   /** The longest key, so that every title starts below the one above. */
@@ -347,7 +350,12 @@ function Epic({
     }
     if (!there && !line) return null;
     return (
-      <section key={name} className="epic-part" data-part={name} aria-label={partNames()[name]}>
+      <section
+        key={name}
+        className="epic-part"
+        data-part={name}
+        aria-label={partNames(names)[name]}
+      >
         {there > 0 && (
           <h2>
             <Head id={name} n={countOf(latest.view, name)} />
@@ -400,7 +408,7 @@ function Epic({
                 else close(p, id);
               }}
             >
-              {over ? "Open again" : "Close epic"}
+              {over ? "Reopen" : "Close epic"}
             </button>
             <MoreMenu
               label="More for this epic"
@@ -408,7 +416,7 @@ function Epic({
                 { id: "edit", name: "Edit", run: edit },
                 {
                   id: "steps",
-                  name: agentWork ? "Hide agents' own issues" : "Show agents' own issues",
+                  name: agentWork ? "Hide agent subtasks" : "Show agent subtasks",
                   run: () => showAgentWork(!agentWork),
                 },
               ]}
@@ -536,9 +544,10 @@ function Top({
   asks,
   is,
   ...props
-}: Omit<Parameters<typeof Troubles>[0], "send"> & {
+}: Omit<Parameters<typeof Troubles>[0], "send" | "asks" | "but"> & {
+  asks: Asks | undefined;
   update: (p: Project) => void;
-  /** What it is, in the words of the Inbox, also while it is nobody's turn or somebody else's. */
+  /** What it is, in the words of the Inbox, also while it is nobody's turn or someone else's. */
   is: Told | undefined;
   /** For what is described by it. */
   id: string;
@@ -625,8 +634,8 @@ function About({
             entry={undefined}
             page={
               asked.length > 0 && (
-                <section className="panel-part epic-asked" aria-label="What must be true">
-                  <h3>What must be true</h3>
+                <section className="panel-part epic-asked" aria-label="Requirements">
+                  <h3>Requirements</h3>
                   {asked.map((view) => (
                     <div key={view.record.id}>
                       <button

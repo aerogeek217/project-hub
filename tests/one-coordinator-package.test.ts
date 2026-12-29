@@ -171,7 +171,7 @@ test("the owner hands Planner an epic, walks away, and finds only what needs the
       ...{ id: mail, question: "Text or pictures?", default: "Text", blocks: true },
       options: [{ title: "Text" }, { title: "Pictures" }],
     });
-    // What failed is theirs to see until somebody goes on with it, which Planner does at once.
+    // What failed is theirs to see until someone goes on with it, which Planner does at once.
     expect(finds()).toEqual(["decide: Text or pictures?", "verify: Card"]);
     expect(told(lead).map(({ id }) => id)).toEqual([form, card]);
     check();
@@ -327,7 +327,7 @@ test("a separate checker looks first, and the coordinator is told to wait for it
       by: { agent: "Planner" },
     });
     expect(refusal(() => pass(b, last.id, last.request, third)).why).toBe(
-      "Planner has already closed this, so there is nothing left to check.",
+      "Planner has already closed this, so there is nothing left to review.",
     );
     expect([first, last].map(({ id }) => b.item(id).stage)).toEqual(["Done", "Done"]);
     expect(needs(b)).toEqual([]);
@@ -354,7 +354,7 @@ test("the coordinator goes on once a checker is silent or has worked on it, and 
       b.state.there = [...here("Planner"), ...there];
       expect(review()).toEqual({
         ...{ request, by: "Builder (agent, build)" },
-        says: `${close1} Third was asked to check this, but ${away}.`,
+        says: `${close1} Third was asked to review this, but ${away}.`,
       });
       expect(why(() => close(b, id, planner))).toContain("You needn't wait for it: close this");
     }
@@ -366,7 +366,7 @@ test("the coordinator goes on once a checker is silent or has worked on it, and 
     expect(review()).toMatchObject({ wait: true, says: leadSays.wait(["Third", "Scout"]) });
     expect(why(() => close(b, id, planner))).toContain("still open. Wait for them first. Only if");
   }
-  // One that worked on it since can't check it any more, so nobody waits for that.
+  // One that worked on it since can no longer check it, so nobody waits for that.
   const b = led();
   const id = b.act(issue("Trim", reviewer("Third")));
   const step = b.act(issue("Heat the iron", { kind: "Subtask", parent: id }), third);
@@ -377,7 +377,7 @@ test("the coordinator goes on once a checker is silent or has worked on it, and 
   expect(row(b, id, third)?.review).toBeUndefined();
   expect(row(b, id, planner)?.review).toEqual({
     ...{ request, by: "Builder (agent, build)" },
-    says: `${saysTo("close", request)} Third was asked to check this, but worked on it since.`,
+    says: `${saysTo("close", request)} Third was asked to review this, but worked on it since.`,
   });
   expect(why(() => close(b, id, planner))).toContain("You needn't wait for it: close this");
   close(b, id, planner, { request });
@@ -485,13 +485,13 @@ test("the coordinator closes an epic or a milestone once everything in it is don
       finish(second, planner);
       expect(row(b, whole, planner)).toBeUndefined();
       expect(why(() => close(b, whole, planner))).toBe(
-        "PS-4 is still open under this. Close it once everything there is done or put away.",
+        "PS-4 is still open under this. Close it once everything there is done or dropped.",
       );
       // What the owner puts away is out of it.
       b.act({ type: "dismiss", id: last });
       expect(row(b, whole, planner)?.review).toEqual({
         by: null,
-        says: "Everything under PS-1 is done. Check it as a whole, then close it, or leave it to the owner. Close it with a note that says what you checked. To leave it, claim it and send it with review.",
+        says: "Everything under PS-1 is done. Review it as a whole, then close it, or leave it to the owner. Close it with a note that says what you checked. To leave it, claim it and send it with review.",
       });
       const mine = queueFor([b.state.p], "Planner", planner.client, undefined, +b.state.now, {
         full: true,
@@ -551,7 +551,7 @@ test("an epic is the owner's when the coordinator did all of it, wants them to l
   // The hard limits hold for an epic like for anything else.
   b.act({ type: "ownerCheck", id: marked[0], on: true });
   close(b, marked[1], planner, { request: send(b, marked[1]) });
-  expect(why(() => close(b, marked[0], planner))).toMatch(/^The owner wants to check this item/);
+  expect(why(() => close(b, marked[0], planner))).toMatch(/^The owner wants to review this item/);
   expect(needs(b)).toEqual(["Docs"]);
 });
 
@@ -879,7 +879,7 @@ test("what the coordinator only filed or began it is told it may check once anot
     send(b, id, planner);
     // It waits for Third, and Planner isn't told that it could close it then.
     expect(says(planner)).toBe(ledWords.ownWaits("Third"));
-    expect(says(third)).toMatch(/^You were asked to check this/);
+    expect(says(third)).toMatch(/^You were asked to review this/);
     back(b, id, third);
     send(b, id, builder, { concerns: ["failed-tests"] });
     back(b, id, planner);
@@ -891,7 +891,7 @@ test("what the coordinator only filed or began it is told it may check once anot
     // In Delegated it is told what to look at, and at Checkpoints that it's still the owner's.
     if (level === "delegated")
       expect(says(planner)).toContain(leadSays.fixed(["Builder reported failed tests"]));
-    else expect(says(planner)).toMatch(/^This is with the owner to check/);
+    else expect(says(planner)).toMatch(/^This is with the owner for review/);
   }
 });
 
@@ -926,7 +926,7 @@ test("after a clock that jumped, list and the limit agree on whether the package
   c.store.close();
 });
 
-test("the owner is told in their own words that somebody is working on something, and not in the agents'", () => {
+test("the owner is told in their own words that someone is working on something, and not in the agents'", () => {
   const b = led();
   const id = b.act(issue("Trim the oscillator"));
   claim(b, id, builder);

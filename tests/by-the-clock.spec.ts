@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { coordinatorDesk, meanwhile, openShop } from "./fixtures/coordinator-page";
-import { expectNeedYou, openPart, openProject, view } from "./fixtures/nav";
+import { expectNeedYou, openPart, openProject, says, view } from "./fixtures/nav";
 
 /*
  * What changes without a write: whom finished work waits for goes by when Hub last heard from an
@@ -10,7 +10,7 @@ import { expectNeedYou, openPart, openProject, view } from "./fixtures/nav";
 const quiet = "Planner hasn't been heard from since 7:00 AM";
 const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
 const pane = (page: Page) => view(page).locator(".inbox-detail");
-const is = (page: Page) => pane(page).locator(".what-it-is");
+const is = (page: Page) => says(pane(page));
 const approve = (page: Page) =>
   pane(page).getByRole("button", { name: "Approve and close", exact: true });
 /** Where the pointer stands still on it, and that it is still there. */
@@ -41,14 +41,16 @@ test("a check that goes to the owner and back while it is open stays, says so an
   const row = rows(page).filter({ hasText: "Shorten the address form" });
   await expect(row).toContainText("Waiting for Planner");
   await row.click();
-  await expect(is(page)).toHaveText("Finished work from Builder. Planner will check it.");
+  await expect(is(page)).toHaveText(
+    "Planner will review what Builder finished, so there's nothing for you to do.",
+  );
   const stays = await restOn(page, "Shorten the address form");
 
   // Four hours without a word are over, and nobody wrote anything.
   d.who({ Planner: false, Scout: true });
   await page.clock.runFor(1200);
-  const comes = `Finished work from Builder to check. It comes to you because ${quiet}.`;
-  await expect(is(page)).toHaveText(comes);
+  await expect(is(page)).toHaveText("Builder finished this, and you have to review it.");
+  await expect(pane(page)).toContainText(`It comes to you because ${quiet}.`);
   await expect(row).toContainText(quiet);
   await expect(row).toHaveAttribute("aria-current", "true");
   await stays();
@@ -60,7 +62,9 @@ test("a check that goes to the owner and back while it is open stays, says so an
   // Hub hears from Planner again, which only reads.
   d.who({ Planner: true, Scout: true });
   await page.clock.runFor(1200);
-  await expect(is(page)).toHaveText("Finished work from Builder. Planner will check it.");
+  await expect(is(page)).toHaveText(
+    "Planner will review what Builder finished, so there's nothing for you to do.",
+  );
   await expect(row).toContainText("Waiting for Planner");
   await expect(row).toHaveAttribute("aria-current", "true");
   await stays();
@@ -70,6 +74,8 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await expect(pane(page)).toContainText("Show it");
   await expect(approve(page)).toHaveAttribute("aria-disabled", "true");
   await pane(page).getByRole("button", { name: "Show it" }).click();
+  // Read anew, it is Planner's to check.
+  await pane(page).getByRole("button", { name: "Review it myself" }).click();
   await approve(page).click();
   await page.clock.runFor(10_000);
   expect(d.stage(first)).toBe("Done");
@@ -101,7 +107,7 @@ test("a work session that ends while the owner reads it stays, and says that it 
   const was = (await row.boundingBox())?.y ?? -1;
   await page.clock.runFor(31_000);
   await expect(session.locator(".session-phase")).toHaveText(
-    "Ended at 12:00 PM. Show new changes says what came of it.",
+    "Ended at 12:00 PM. Press Show new changes to see how it went.",
   );
   await expect(session.getByRole("button", { name: "Pause" })).toHaveAttribute(
     "aria-disabled",

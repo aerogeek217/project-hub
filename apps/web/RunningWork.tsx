@@ -36,7 +36,7 @@ export type Running = {
  * Running work with agents (B121, ADR 0065), a part of the page "How agents work" (B156): how to let
  * agents go through the owner's list, by hand or with a runner. It is there to read. All it can
  * change are the two settings on it, which are off until the owner turns them on. What to tell a
- * coordinator, a worker and a checker are documents of the owner's, or else Hub's own texts.
+ * coordinator, a worker and a reviewer are documents of the owner's, or else Hub's default texts.
  */
 export function RunningWork({
   projects,
@@ -69,40 +69,39 @@ export function RunningWork({
     <section className="running-work" aria-label="Running work with agents">
       <h2 tabIndex={-1}>Running work with agents</h2>
       <p>
-        This is how to let agents work through your list one issue after another, with one checking
-        what another did. <b>It's optional.</b> Hub works the same without it, and nothing here
-        starts by itself.
+        Agents can work through your backlog one issue at a time and review each other's work.{" "}
+        <b>It's optional.</b> Hub works the same without it, and nothing starts until you start it.
       </p>
       <p>
-        Hub keeps the list, the order and the checks. It never starts an agent. You do that, in a
-        chat or with the runner in step 5.
+        Hub keeps track of the list, the order and the reviews, but it never starts an agent. You do
+        that, in a chat or with the runner in step 5.
       </p>
 
       <Step n={1} title="Start with a coordinator in a chat">
         <p>
-          A coordinator keeps your backlog in order. When work is finished, a separate checker tries
-          to break it, and passes it on or sends it back. Then the coordinator merges what passed,
-          runs the checks and closes it. Give an agent full access under {access}, name it
-          Coordinator, connect it, and tell it this:
+          A coordinator keeps your backlog in order. A separate reviewer tries to break finished
+          work, then passes it on or sends it back. The coordinator merges what passed, runs the
+          tests and closes the issue. Give an agent full access under {access}, name it Coordinator,
+          connect it, and tell it this:
         </p>
         {message("coordinator")}
         <Now seen={seen.coordinator} />
-        <p>Then open another chat for the work, with a name of its own, and tell that one this:</p>
+        <p>Then open another chat for the worker. Give it a different name, and tell it this:</p>
         {message("worker")}
         <p>
-          And open one for the checks, with full access and a name of its own as well, such as
-          Checker. Tell that one this:
+          Open a third chat for the reviewer, with full access and a name such as Reviewer, and tell
+          it this:
         </p>
         {message("checker")}
       </Step>
 
-      <Step n={2} title="Give each role its own name">
+      <Step n={2} title="Give each role a different name">
         <p>
-          Hub tells agents apart by name, and nobody can check or close their own work. So a worker,
-          a checker and a coordinator each need a name. The runner in step 5 calls the checker a
-          reviewer. Add one for each under {access}, and let it stay connected. In its setup, choose{" "}
-          <b>One folder</b> or <b>One run</b> when the same app has more than one of them. With{" "}
-          <b>This app</b>, every session of the app has that name.
+          Hub tells agents apart by name, and no agent can review or close its own work. So the
+          worker, the reviewer and the coordinator each need their own name. Add each one under{" "}
+          {access}, with permanent full access. If more than one runs in the same app, choose{" "}
+          <b>One folder</b> or <b>One run</b> in the setup. With <b>This app</b>, every session in
+          the app gets the same name.
         </p>
         <Now seen={seen.names} />
       </Step>
@@ -110,30 +109,27 @@ export function RunningWork({
       <Step n={3} title="Set the order">
         <p>
           Agents take the first issue in the <b>Backlog</b> that's ready. You set the order there,
-          under Issues, for each project, and the priority of a project says which one comes first.
-          Agents leave alone what's on hold, waits for something else, is given to somebody or
-          belongs to an epic that comes later.
+          under Issues, for each project, and each project's priority decides which project comes
+          first. Agents skip issues that are on hold, waiting for something, assigned to someone
+          else or part of an epic planned for later.
         </p>
         <p>
-          A coordinator may move issues in the backlog. It may also change an issue's priority, its
-          due date, what it belongs to and what it waits for, and when an epic comes. It gives a
-          reason for each change. You find the changes in the backlog, where <b>Put back</b> undoes
-          one. If you'd rather keep the order to yourself, tell the coordinator to leave it.
+          A coordinator can move issues in the backlog, change their priority, due date, parent and
+          blockers, and move epics on the roadmap. It gives a reason for each change. You'll find
+          the changes in the backlog, where <b>Undo</b> reverses a change. If you'd rather set the
+          order yourself, tell the coordinator to leave it alone.
         </p>
       </Step>
 
-      <Step n={4} title="Choose how much you check">
+      <Step n={4} title="Choose who approves finished work">
         <p>
-          That's <b>Your checks</b> at the top of each project. Choose your coordinator there too,
-          because then only that agent or you can close what others finish. The coordinator names
-          the checker on each issue. The checker looks first, and passes the work on or sends it
-          back.
+          You do that at the top of each project, beside <b>Approval</b>. If you let an agent
+          approve finished work, or just the small things, also choose which agent. Then only you or
+          that agent can approve what others finish. It has a separate reviewer look first.
         </p>
         <p>
-          On <b>Delegated</b> the coordinator then closes it. On <b>Checkpoints</b> it closes only
-          small things that nobody sees, and the rest comes to you. On <b>Hands-on</b> you check
-          everything. Questions, concerns, the last issue of a requirement and anything about
-          security or your data come to you at every level.
+          Questions, problems and anything about security or your data still come to you, whatever
+          you choose.
         </p>
         <Now seen={seen.levels} />
         <p>
@@ -145,28 +141,28 @@ export function RunningWork({
 
       <Step n={5} title="Or let the runner start the agents">
         <p>
-          The runner is a small program that comes with Hub. You start it in a terminal, and say
-          each time how long it may run. It starts one fresh session for each issue, in a separate
-          copy of the project's folder, so no session gets too long. It uses the Claude Code and
-          Codex programs you have signed in to, and your plans' limits. It merges and sends nothing.
+          The runner is a small program that comes with Hub. You start it in a terminal and set how
+          long it may run each time. It starts a fresh session for each issue, in a separate copy of
+          the project's folder, so no session gets too long. It uses the Claude Code and Codex
+          programs you're signed in to, and your plans' limits. It never merges or pushes anything.
         </p>
         <Runner projects={projects} state={state} />
         <Now seen={seen.runs} />
         <ul>
           <li>
-            <b>It stops when its time is up,</b> or as soon as the computer wakes if it was asleep
-            then. To stop it sooner, press Ctrl-C once. Either way it ends its sessions, and their
-            issues are free again.
-            <b> Pause all agents</b> on Agents keeps it from starting anything.
+            <b>It stops when its time is up,</b> or as soon as the computer wakes up if it was
+            asleep at the time. To stop it sooner, press Ctrl-C once. Either way, it ends its
+            sessions and other agents can take their issues.
+            <b> Pause all agents</b> on the Agents page keeps it from starting anything.
           </li>
           <li>
-            <b>At a usage limit</b> the agents on that service wait until it lifts. Those on the
-            other service go on.
+            <b>At a usage limit,</b> agents on that service wait until the limit resets. Agents on
+            the other one keep going.
           </li>
           <li>
-            <b>What an agent may do</b> is set in Claude Code and Codex. The runner refuses to start
-            one with its permissions switched off. Allow only what the work needs, because an issue
-            can hold text that somebody else wrote.
+            <b>What an agent may do</b> is set in Claude Code and Codex. The runner won't start an
+            agent that skips permission checks. Allow only what the work needs, because an issue can
+            contain text that someone else wrote.
           </li>
         </ul>
         <StayOpen state={state} update={update} />
@@ -175,28 +171,30 @@ export function RunningWork({
       <Step n={6} title="When something is stuck">
         <ul>
           <li>
-            <b>Nothing starts.</b> Look at the top of the backlog. It says why an issue can't start,
-            and so does the runner's dry run. Often it's on hold, it waits for another issue, or its
-            plan is waiting for you.
+            <b>Nothing starts.</b> The top of the backlog and the runner's dry run both tell you why
+            an issue can't start. Often it's on hold, blocked by another issue, or its plan is
+            waiting for you.
           </li>
           <li>
-            <b>Everything is waiting for you.</b> Look at the Inbox, and at step 4.
+            <b>Everything is waiting for you.</b> Go through your Inbox. To let agents approve more,
+            see step 4.
           </li>
           <li>
-            <b>An agent stopped reporting.</b> After 30 minutes without a word from it, another
-            agent can take its issue. You see the agent under Stuck on Agents.
+            <b>An agent stopped reporting.</b> If an agent goes quiet for 30 minutes, another agent
+            can take over its issue, unless the first one said it would be waiting longer. You'll
+            find agents that have gone quiet under Stuck on the Agents page.
           </li>
           <li>
             <b>Heavy jobs get in each other's way,</b> such as two full test runs at once. Put this
-            in front of the command, and they take turns:
+            in front of each command, and they'll take turns:
             {state.runtime && state.script && (
               <Copy
                 text={turnLine({ runtime: state.runtime, script: state.script })}
                 label="the command that makes jobs take turns"
               />
             )}
-            An agent in a sandbox needs to be allowed to write in <code>.project-hub</code> in your
-            home folder for this.
+            For this, an agent in a sandbox needs write access to <code>.project-hub</code> in your
+            home folder.
           </li>
         </ul>
       </Step>
@@ -236,6 +234,7 @@ function useChange(update: (next: AccessState) => void) {
   return { change, busy, alert };
 }
 
+const returnsSaid = (n: number) => (n === 1 ? "1 return" : `${n} returns`);
 /** After how many returns a project's work comes to the owner (B117). Off for every project at first. */
 function Returns({
   projects,
@@ -265,7 +264,7 @@ function Returns({
         </select>
       </label>
       <label>
-        Bring an issue to me after agents have sent it back
+        Escalate to me after:
         <select
           value={returns[id] ?? ""}
           disabled={busy}
@@ -276,7 +275,7 @@ function Returns({
           <option value="">Never</option>
           {Array.from({ length: returnsMost }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
-              {n === 1 ? "Once" : `${n} times`}
+              {returnsSaid(n)}
             </option>
           ))}
         </select>
@@ -284,10 +283,7 @@ function Returns({
       {set.length > 0 && (
         <p>
           Switched on for{" "}
-          {set
-            .map((p) => `${p.title} (${returns[p.id] === 1 ? "once" : `${returns[p.id]} times`})`)
-            .join(", ")}
-          .
+          {set.map((p) => `${p.title} (after ${returnsSaid(returns[p.id] ?? 0)})`).join(", ")}.
         </p>
       )}
       {alert}
@@ -308,7 +304,7 @@ function StayOpen({ state, update }: { state: AccessState; update: (next: Access
           disabled={busy}
           onChange={(e) => void change({ stayOpen: e.target.checked })}
         />
-        Keep Hub open when I close its window
+        Keep running in the background
       </label>
       <p>
         Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in
@@ -334,8 +330,8 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
     return (
       <p className="note">
         {projects.length
-          ? "First add a name for the worker that stays connected, in step 2. Then its settings file appears here."
-          : "Add a project first. Then its settings file appears here."}
+          ? "First add a worker with permanent full access, as in step 2. The runner's settings file will then appear here."
+          : "Add a project first. The runner's settings file will then appear here."}
       </p>
     );
   const chosen = projects.find((p) => p.id === project) ?? projects[0];
@@ -390,7 +386,7 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
   );
   return (
     <details className="running-runner">
-      <summary>Set up the runner</summary>
+      <summary>Set up runner</summary>
       <div className="running-setting">
         <label>
           Project for the runner
@@ -408,37 +404,37 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
       </div>
       {shared && (
         <p role="alert">
-          The worker has the same name as another role. Give each its own, or nobody can check the
-          work.
+          The worker has the same name as another role. Give each role its own name, or nobody can
+          review the work.
         </p>
       )}
       {worker.service === "codex" && (
         <p role="note">
-          Codex's documentation says that its sandbox can't commit in a folder like the runner's.
-          Claude Code as the worker and Codex as the reviewer should work.
+          According to its documentation, Codex can't commit from its sandbox in a folder like the
+          runner's. Claude Code as the worker and Codex as the reviewer should work.
         </p>
       )}
       <p>
-        Save this as <code>{file}</code>. It holds no secret, only where Hub keeps each name's
-        sign-in. Check the project's folder and the name of its main branch.
+        Save this as <code>{file}</code>. It contains no secrets, only the location of each agent's
+        sign-in. Check that the project's folder and main branch are right.
       </p>
       <Copy text={text} label="the settings file" />
       <p>
-        Nobody can answer a permission question in these sessions, so what isn't allowed is refused.
-        For Claude Code this file allows Hub's tools, edits and commits. Add the commands that build
-        and test your project, such as <code>"Bash(pnpm test *)"</code>.
+        Nobody can answer permission prompts in these sessions, so anything you haven't allowed is
+        refused. For Claude Code, this file allows Hub's tools, edits and commits. Add the commands
+        that build and test your project, such as <code>"Bash(pnpm test *)"</code>.
       </p>
-      <p>Do a dry run first. It says what would start, and starts nothing:</p>
+      <p>Do a dry run first to see what would start, without starting anything:</p>
       <Copy text={line(["--dry-run"])} label="the dry run" />
       <p>
-        Then start it. Leave that window open, because the time limit works only while the runner
-        does. This one stops after 3 hours:
+        Then start the runner. Keep the terminal window open, because the time limit only works
+        while the runner is running. With this command, it runs for 3 hours:
       </p>
       <Copy text={line(["--for", "3h"])} label="the command that starts the runner" />
       <p>
-        For another time, replace <code>--for 3h</code> with <code>--for 45m</code> or{" "}
-        <code>--until 23:30</code>, or with <code>--no-limit</code> to let it go on until you stop
-        it.
+        For a different time limit, replace <code>--for 3h</code> with <code>--for 45m</code> or{" "}
+        <code>--until 23:30</code>, or with <code>--no-limit</code> to keep it running until you
+        stop it.
       </p>
     </details>
   );

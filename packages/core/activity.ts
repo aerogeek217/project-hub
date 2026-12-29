@@ -9,10 +9,11 @@ import { quoted, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
 import { putAwayBy, putsAway, tookBack } from "./undo";
+import { outcomeWords } from "./wakeUps";
 
 /**
  * What the owner reads of the history of some work or of a project: a sentence for each entry that
- * says who did what, as "Coordinator closed this without your check" (W21, B64). Pure.
+ * says who did what, as "Coordinator closed this without your review" (W21, B64). Pure.
  */
 
 type Entry = Project["history"][number];
@@ -50,36 +51,33 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
         merge: `merging ${it}${to}`,
         park: `keeping ${it} for later`,
         drop: `not doing ${it}`,
-        back: `sorting ${it} again`,
+        back: `deciding on ${it} again`,
       }[outcome];
     if (left) return `left ${it} to you${what ? ` and suggests ${what.replace(it, "it")}` : ""}`;
-    return what ? `suggests ${what}` : `can't tell what to do with ${it}`;
+    return what ? `suggests ${what}` : `isn't sure what to do with ${it}`;
   }
-  if (!outcome) return `sorted ${it}`;
+  if (!outcome) return `decided on ${it}`;
   return {
     accept: `added ${it} to the plan${as}${to}`,
     merge: `merged ${it}${to}`,
     park: `kept ${it} for later`,
     drop: `marked ${it} as won't do`,
-    back:
-      item.suggestion === "parked"
-        ? `made ${it} an idea again`
-        : `put ${it} back with the new ones`,
+    back: item.suggestion === "parked" ? `made ${it} an idea again` : `moved ${it} back to New`,
   }[outcome];
 }
 
-/** What somebody asked or answered on some work (B60, B69). */
+/** What someone asked or answered on some work (B60, B69). */
 function asked({ work, actor }: ItemEntry, it: string) {
   if (work.type === "ask") {
-    if (work.raise?.kind === "review") return `asked for a check of ${it}`;
+    if (work.raise?.kind === "review") return `asked for a review of ${it}`;
     return work.raise?.decide?.plan ? `sent you a plan for ${it}` : `asked you about ${it}`;
   }
   const [said] = work.resolve ?? [];
   const { outcome, choice, decision } = said ?? {};
   if (outcome === "approved")
-    return actor === "Owner" ? `approved ${it}` : `checked ${it} and found it right`;
+    return actor === "Owner" ? `approved ${it}` : `reviewed ${it} and said it looks good`;
   // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
-  if (outcome === "ended") return `left the check of ${it} to you`;
+  if (outcome === "ended") return `left the review of ${it} to you`;
   if (outcome === "dismissed") return `dismissed the question about ${it}`;
   // The answer to every other question comes with a Decision document (ADR 0050).
   if (outcome === "answered" && !decision && choice !== undefined)
@@ -87,14 +85,16 @@ function asked({ work, actor }: ItemEntry, it: string) {
   return `answered the question about ${it}`;
 }
 
+/** Characters of what some work waits for, in a sentence about it (B182). */
+const waitMost = 120;
 /** The words after the name, with `it` for the work. */
 function did(entry: ItemEntry, it: string, name: (id: string) => string): string {
   const { work, actor } = entry;
   const { item } = work;
   if (work.unchecked)
     return work.type === "answer"
-      ? `checked ${it} and closed it without your check`
-      : `closed ${it} without your check`;
+      ? `reviewed ${it} and closed it without your review`
+      : `closed ${it} without your review`;
   switch (work.type) {
     case "create":
       if (item.origin === "idea") return `suggested ${it}`;
@@ -108,14 +108,24 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "claim":
       return `started on ${it}`;
     case "progress":
-      return `reported on ${it}`;
+      return item.wait
+        ? `kept ${it} while waiting for ${quoted(item.wait.for, waitMost)}`
+        : `reported on ${it}`;
     case "review":
-      return `finished ${it}, and it's ready to check`;
+      return `finished ${it}, and it's ready for review`;
     case "handoff":
-      return `gave ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
+      return `assigned ${it} to ${item.worker ? workerName(item.worker) : "someone else"}`;
     // The one who works on it, or the owner who takes it from them: it is free either way.
     case "release":
-      return `made ${it} free again`;
+      return item.wait
+        ? `set ${it} aside until ${quoted(item.wait.for, waitMost)} is over`
+        : `made ${it} free again`;
+    case "endWait": {
+      const over = item.wait?.kind === "wake" ? item.wait.over : undefined;
+      if (!over) return `ended an agent's wait on ${it}`;
+      const ended = outcomeWords(over);
+      return ended ? `said that the wait on ${it} ${ended}` : `said that ${it} can continue`;
+    }
     case "return":
       return `sent ${it} back`;
     case "close": {
@@ -129,7 +139,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "unhold":
       return `took ${it} off hold`;
     case "unreserve":
-      return `let others change the files of ${it}`;
+      return `released the files reserved for ${it}`;
     case "attach":
       return `attached a file to ${it}`;
     case "ask":
@@ -137,20 +147,20 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       return asked(entry, it);
     case "ownerCheck":
       return item.ownerCheck
-        ? `want to check ${it} yourself`
-        : `don't need to check ${it} yourself any more`;
+        ? `want to review ${it} yourself`
+        : `no longer need to review ${it} yourself`;
     case "keep":
-      return `kept a picture of ${it}`;
+      return `kept a picture from ${it}`;
     case "retest":
-      return `changed which version ${it} is about`;
+      return `changed the version to review for ${it}`;
     case "writes":
-      return `said which files ${it} changes`;
+      return `updated the affected files for ${it}`;
     case "assign":
       return item.assignment
-        ? `gave ${it} out in a work session`
+        ? `assigned ${it} in a work session`
         : `took ${it} out of ${actor === "Owner" ? "the" : "its"} work session`;
     case "cite":
-      return `changed which requirements ${it} is for`;
+      return `changed the requirements linked to ${it}`;
     case "triage":
       return sorted(entry, it, name);
   }
@@ -181,7 +191,7 @@ const acts = {
 function sessionDid({ act, session }: SessionEvent) {
   if (act !== "start" && act !== "extend") return acts[act];
   const timeZone = zoneOf(session.timeZone);
-  return `${acts[act]}, which runs until ${moment(session.end, { timeZone })} (${timeZone})`;
+  return `${acts[act]} until ${moment(session.end, { timeZone })} (${timeZone})`;
 }
 /** What was done to a requirement (B62). */
 function requirementDid({ act, requirement: r }: RequirementEvent) {
@@ -190,18 +200,19 @@ function requirementDid({ act, requirement: r }: RequirementEvent) {
     write: `wrote the requirement ${it}`,
     propose: `suggested ${r.pending ? "a change to " : ""}the requirement ${it}`,
     settle: `decided on the requirement ${it}`,
-    verify: `checked the requirement ${it}, and it's met`,
-    fail: `checked the requirement ${it}, and it isn't met`,
+    verify: `reviewed the requirement ${it}, and it's met`,
+    fail: `reviewed the requirement ${it}, and it isn't met`,
   }[act];
   const away = { deferred: "kept for later", dropped: "dropped" } as const;
   return r.state === "deferred" || r.state === "dropped"
     ? `${words}. It's ${away[r.state]}`
     : words;
 }
-const chose: Record<ReviewLevel, string> = {
-  "hands-on": "decided to check everything",
-  checkpoints: "decided to check finished work",
-  delegated: "left it to your coordinator to check finished work",
+/** What the owner did by choosing a level (B63). */
+export const chose: Record<ReviewLevel, string> = {
+  "hands-on": "decided to approve everything",
+  checkpoints: "decided to approve finished work",
+  delegated: "let an agent approve finished work",
 };
 /** How much the owner checks, for the project or an epic, which goes by its title now (B63). */
 function levelDid(
@@ -211,8 +222,8 @@ function levelDid(
   const epic = capability && title(capability);
   if (level) return `${chose[level]}${epic ? ` in ${epic}` : ""}`;
   return epic
-    ? `decided to check ${epic} like the rest of the project again`
-    : "decided to check this project like your others again";
+    ? `decided to treat ${epic} like the rest of the project again`
+    : "decided to treat this project like your others again";
 }
 /** The names in the sentence of an entry that stand outside quotation marks, for `Named`. */
 export function namesIn(entry: Entry): string[] {
@@ -235,7 +246,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
   };
   if (p && putsAway(p, one)) {
     const named = ofItem(entry) ? entry.work.item : work.type === "requirement" && work.requirement;
-    return `${who} put ${named ? quoted(named.title) : "something"} away with the answer it came from`;
+    return `${who} removed ${named ? quoted(named.title) : "something"} along with the answer it came from`;
   }
   if (ofItem(entry)) {
     const { item, type } = entry.work;
@@ -248,13 +259,13 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
     case "document":
       return `${who} saved ${quoted(work.document.title)} in Docs`;
     case "snooze":
-      return `${who} put this project off until ${dayOf(`${work.date}T00:00:00`)}`;
+      return `${who} snoozed this project until ${dayOf(`${work.date}T00:00:00`)}`;
     case "order":
       return `${who} changed the order of the backlog`;
     case "scope":
       return work.required
-        ? `${who} asked agents to say which files an issue changes before they start`
-        : `${who} let agents start without saying which files an issue changes`;
+        ? `${who} required agents to list an issue's affected files before starting`
+        : `${who} let agents start without listing an issue's affected files`;
     case "session":
       return `${who} ${sessionDid(work)}`;
     case "requirement":
@@ -264,7 +275,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
     case "undo": {
       const { ids: [id = ""] = [], words } = (p && tookBack(p, entry)) ?? {};
       const what = items.get(id)?.title ?? (p && requirements(p).get(id)?.record.title);
-      return `${who} took back that ${who === "You" ? "you" : "they"} ${words?.(quoted(what ?? "")) ?? "decided something"}`;
+      return `${who} undid this: ${who === "You" ? "you" : "they"} ${words?.(quoted(what ?? "")) ?? "decided something"}`;
     }
   }
 }

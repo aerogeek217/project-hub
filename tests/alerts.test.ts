@@ -263,7 +263,7 @@ test("work that something held back is alerted when it can start, once for each 
   const third = issue("Third", now);
   ask(p, "Builder/one", "claim", { id: third });
   write(p, { type: "hold", id: third, reason: "Wait" });
-  // Work somebody still holds is theirs to go on with.
+  // Work someone still holds is theirs to go on with.
   write(p, { type: "unhold", id: third });
   expect(names()).toEqual([]);
   write(p, { type: "hold", id: third, reason: "Wait" });
@@ -697,7 +697,7 @@ test("a v29 catalog upgrades after a backup, and what was dealt with is kept (PH
     expect(again.names()).toEqual([event]);
     again.deal(id, event);
     store.close();
-    expect(version(path)).toBe(42);
+    expect(version(path)).toBe(49);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));

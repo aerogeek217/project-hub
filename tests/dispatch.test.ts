@@ -20,6 +20,7 @@ import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 import { crewRow, titles } from "./fixtures/crew";
 import { asRead } from "./fixtures/reports";
+import { allThere } from "./fixtures/saved";
 
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
@@ -167,7 +168,7 @@ test("work waiting for a decision is never offered as next or for take over (B60
     write({ type: "release", id: first }, crypto.randomUUID());
     expect(() => act(p, { type: "claim", id: first, worker: owner })).toThrow("held");
     expect(refusalText(fresh(p), first, "held")).toBe(
-      "Nothing was saved, because FI-1 waits for your answer: “Which provider first?” Answer it, or take the issue off hold.".replace(
+      "Nothing was saved, because FI-1 is waiting for your answer: “Which provider first?” Answer it, or take the issue off hold.".replace(
         "FI-1",
         itemKeys(fresh(p)).get(first) ?? "",
       ),
@@ -307,6 +308,7 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
   const sessions = new Sessions(
     {
       get: () => undefined,
+      notes: allThere,
       work: () => {
         throw Error("unexpected");
       },
@@ -327,7 +329,7 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
 });
 
 test("Hub says when agents were paused last, so that nobody is silent for it (B35, B131)", () => {
-  const nothing = { get: () => undefined, all: () => [], preferences: () => ({}) };
+  const nothing = { get: () => undefined, notes: allThere, all: () => [], preferences: () => ({}) };
   let now = 1_000_000;
   const minute = 60_000;
   const work = () => {
@@ -403,14 +405,14 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     expect(reports(running, "Builder")).toEqual([
       "“Halfway”",
       "Started on it",
-      "You gave it to Builder",
+      "You assigned it to Builder",
     ]);
     expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
     expect(reports(sent, "Reviewer")).toEqual([
       "You asked for changes: “add a test”",
-      "Sent it to you to check: “Done”",
+      "Sent it to you for review: “Done”",
       "Started on it",
-      "You gave it to Reviewer",
+      "You assigned it to Reviewer",
     ]);
     // Long after, what it has to do is still there, and what it let go of says so.
     const later = crewRow([fresh(p)], "Builder", now + 7_200_000);

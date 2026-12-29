@@ -16,7 +16,7 @@ import { pullWords, repositoryNamed } from "../../packages/core/pulls";
 import { demo, githubKeys, load, pullsReady, readPulls } from "./catalog";
 import { CopyText } from "./Requests";
 
-const failed = "Hub couldn't finish that. Try again.";
+const failed = "Something went wrong. Try again.";
 const askingGitHub = "Asking GitHub…";
 /** The states of a key GitHub can still be asked with. */
 const saved = new Set<GithubKey["state"]>(["saved", "soon"]);
@@ -177,7 +177,7 @@ export function PullSettings({
     if (!now) return say(failed);
     if (now.access !== "on") return say(setupWords(now.stopped ?? "cancelled"));
     focus("off");
-    say("This is on now. Open a check or an issue to see its pull requests.");
+    say("Pull requests are on. Open a review or an issue to see them.");
   }
   async function turnOff() {
     if (busy) return;
@@ -188,7 +188,7 @@ export function PullSettings({
     say(
       now.clearing
         ? pullWords.clearing
-        : "This is off now, and what Hub read from GitHub is deleted.",
+        : "Pull requests are off, and Hub deleted what it read from GitHub.",
     );
   }
   async function removeKey(account: string) {
@@ -202,7 +202,7 @@ export function PullSettings({
     say(
       now.clearing
         ? keyClearing
-        : "The key is gone from Hub. Delete it on GitHub too, since it still works there.",
+        : "The key was removed from Hub, but it still works on GitHub. Delete it there too.",
     );
   }
   return (
@@ -215,14 +215,14 @@ export function PullSettings({
       )}
       {result?.access === "off" && (
         <p>
-          Hub can show the pull requests of <bdi>{result.repo}</bdi> and whether their checks
+          Hub can show the pull requests from <bdi>{result.repo}</bdi> and whether their checks
           passed. It never changes anything on GitHub.
         </p>
       )}
       {result?.access === "on" && (
         <p>
-          Hub shows the pull requests of <bdi>{result.repo}</bdi>. It asks GitHub when you open a
-          check or an issue, or press Refresh.
+          Hub shows the pull requests from <bdi>{result.repo}</bdi>. It gets them from GitHub when
+          you open a review or an issue, or press Refresh.
         </p>
       )}
       {notice ? notice.text && <p className="pulls-notice">{notice.text}</p> : null}
@@ -240,12 +240,12 @@ export function PullSettings({
               aria-disabled={busy}
               onClick={allow}
             >
-              Show pull requests from GitHub
+              Show pull requests
             </button>
           )}
           {notice && ["key", "renew", "private"].includes(notice.next ?? "") && (
             <button type="button" data-focus="key" onClick={() => begin(about(result))}>
-              {result.key ? "Save a new key" : "It's private, so use a key"}
+              {result.key && result.key.state !== "missing" ? "Replace key" : "Add key"}
             </button>
           )}
           {result.access === "on" && (
@@ -254,7 +254,7 @@ export function PullSettings({
             </button>
           )}
           <button type="button" data-focus="private" onClick={() => begin({ repo: "" })}>
-            Use a private repository…
+            Private repository…
           </button>
         </div>
       )}
@@ -269,7 +269,7 @@ export function PullSettings({
             say={say}
             saved={() =>
               result?.access === "off" && result.key?.account === open.account
-                ? close("The key is saved. One more step: let Hub show the pull requests.", "allow")
+                ? close("The key is saved. One last step: press Show pull requests.", "allow")
                 : close("The key is saved.", result?.access === "on" ? "off" : "private")
             }
             cancel={() => close("", "private")}
@@ -360,7 +360,7 @@ function KeySteps({
   }
   return (
     <>
-      <p>Hub needs a key from GitHub that can only read. This is how to make one:</p>
+      <p>Hub needs a read-only key from GitHub. Here's how to make one:</p>
       <ol>
         {keySteps(account).map((step, i) => (
           <li key={step}>
@@ -382,7 +382,7 @@ function KeySteps({
           aria-disabled={busy}
           onClick={() => void save()}
         >
-          Save key from clipboard
+          Paste key
         </button>
         {leave}
       </div>
@@ -443,10 +443,7 @@ function PrivateRepository({
     if (!now.stopped)
       return now.access === "on"
         ? close("The repository is linked.", "off")
-        : close(
-            "The repository is linked. One more step: let Hub show its pull requests.",
-            "allow",
-          );
+        : close("The repository is linked. One last step: press Show pull requests.", "allow");
     const step = setupStep(now.stopped);
     if (step === "key") {
       setAgain(true);
@@ -467,7 +464,7 @@ function PrivateRepository({
     turn.current = false;
     setAsking(false);
     if (wrong) say(wrong);
-    else close("The repository is linked. One more step: let Hub show its pull requests.", "allow");
+    else close("The repository is linked. One last step: press Show pull requests.", "allow");
   }
   return (
     <form
@@ -478,7 +475,7 @@ function PrivateRepository({
       }}
     >
       <h4 tabIndex={-1} data-focus="setup">
-        Use a private repository
+        Private repository
       </h4>
       <label>
         Private GitHub repository
@@ -498,7 +495,7 @@ function PrivateRepository({
           }}
         />
       </label>
-      <small id={hint}>As owner/name, such as acme/radio. Its address on GitHub works too.</small>
+      <small id={hint}>Enter owner/name, such as acme/radio, or the address on GitHub.</small>
       {valid && ready && (
         <p>
           Your GitHub key for <b>{account}</b> is saved.
@@ -527,7 +524,7 @@ function PrivateRepository({
               aria-disabled={busy}
               onClick={() => void withoutKey()}
             >
-              Link it without a key
+              Link without key
             </button>
           ) : (
             ready && (

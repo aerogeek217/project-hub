@@ -102,7 +102,7 @@ const notes = {
   gaveUp: (tries: number) =>
     `The runner tried this ${tries} times without finishing it, and leaves it alone until something about it changes. Look at the item's branch and at the runner's logs. Any change here, such as a note, lets it try again.`,
   gaveUpCheck: (tries: number) =>
-    `The runner tried to have this checked ${tries} times and it wasn't settled. It leaves the check alone until something about the item changes, so please look at it yourself.`,
+    `The runner tried to have this reviewed ${tries} times and it wasn't settled. It leaves the review alone until something about the item changes, so please look at it yourself.`,
 };
 /** Why the runner itself stops. The state doesn't say, since the build before couldn't read that. */
 type Why = "owner" | "time" | "file" | "error";
@@ -128,6 +128,8 @@ const refusals: Record<string, string> = {
 type Live = {
   run: RunState;
   program: Started;
+  /** Until when it said that it waits for something, during which it need not print anything (B182). */
+  waits?: number;
   /** When it last printed anything, and when Hub was last told. */
   life: number;
   told: number;
@@ -210,7 +212,7 @@ export class Runner {
   /** It couldn't write its file, or a program couldn't be ended. The owner has to look at that. */
   trouble = false;
   /** Why Hub didn't take the last release, when it answered. */
-  private refusal?: "paused" | "refused";
+  private refusal?: "paused" | "later" | "refused";
   /** When the clock was last looked at. */
   private looked: number;
   /** Cleared for `--once` after its one pass. */
@@ -506,7 +508,8 @@ export class Runner {
     for (const one of this.live.values()) {
       if (one.asked !== undefined) continue;
       if (one.limit?.hard) this.end(one, "limit");
-      else if (now() - one.life >= settings.silentMinutes * minute) this.end(one, "silent");
+      else if (now() - Math.max(one.life, one.waits ?? 0) >= settings.silentMinutes * minute)
+        this.end(one, "silent");
     }
   }
   /**
@@ -535,6 +538,9 @@ export class Runner {
       if (run.role === "coordinator" || !run.id || one.asked !== undefined) continue;
       const look = await this.hub.inspect(this.who(run), run.projectId, run.id);
       if (look?.mine && look.holderName) run.name = look.holderName;
+      // Once it has written that it goes on, its silence counts from then.
+      if (look?.mine)
+        one.waits = Date.parse(look.wait?.until ?? "") || Math.min(one.waits ?? 0, now());
       const why = mustStop(run.role, look);
       if (why) this.end(one, why);
       else if (run.role === "reviewer" && look?.stage !== "Review") {
@@ -558,7 +564,12 @@ export class Runner {
     const item = r.id && r.key && r.role !== "coordinator" ? { id: r.id, key: r.key } : undefined;
     const look = item && (await this.hub.inspect(who, r.projectId, item.id));
     const done = item ? await this.settled(r, look) : over.code === 0;
-    const asked = !!look?.asked;
+    // It let go of the work to wait for something, as Hub's guide says, or its question holds it.
+    // Neither is a failed try, and it comes again once that is over (B182). A wait that is over
+    // already is the one of a run before, since this one never got as far as a claim.
+    const wait = r.role === "worker" && !look?.mine ? look?.wait : undefined;
+    const waits = !!wait?.from && !wait.over;
+    const asked = !!look?.asked || waits;
     const ended = this.cameTo(r, look, done || asked);
     const until =
       ended === "limited" || over.limit?.hard ? restUntil(over.limit?.until, now()) : undefined;
@@ -607,7 +618,7 @@ export class Runner {
     if (r.role === "coordinator") await this.groomed(r);
     this.tidied = Number.NEGATIVE_INFINITY;
     this.save();
-    this.d.say(`${r.key ?? "The coordinator"}: ${endWords(r, ended, done, asked)}.`);
+    this.d.say(`${r.key ?? "The coordinator"}: ${endWords(r, ended, done, asked, waits)}.`);
     await this.sendReports();
   }
   private cameTo(r: RunState, look: Look | undefined, good: boolean): Exclude<Ended, "running"> {
@@ -729,7 +740,7 @@ export class Runner {
     return this.why === "time" ? notes.time : notes.owner;
   }
   private notTaken(how: Written["how"]) {
-    if (how !== "paused" && how !== "refused") return false;
+    if (how === "done" || how === "gone") return false;
     this.refusal = how;
     return true;
   }
@@ -748,14 +759,14 @@ export class Runner {
         const note = a.tell ? notes.open : this.stopNote;
         const { how } = await this.hub.release(who, a.projectId, a.id, note);
         // What Hub refuses for another reason is tried once more by the next pass or start.
-        if (this.notTaken(how) && (how === "paused" || this.stopping)) continue;
+        if (this.notTaken(how) && (how !== "refused" || this.stopping)) continue;
         delete a.owes;
         this.save();
       }
       if (!a.tell) continue;
       const note = a.role === "worker" ? notes.gaveUp(a.tries) : notes.gaveUpCheck(a.tries);
       const { how, revision } = await this.hub.comment(this.who(a), a.projectId, a.id, note);
-      if (how === "paused") continue;
+      if (how === "paused" || how === "later") continue;
       delete a.tell;
       a.left = revision;
       this.save();
@@ -847,7 +858,7 @@ export class Runner {
     const lists = await readLists(this.hub, settings, (rows) => usable(rows).length >= needed);
     this.tell("paused", lists.paused ? "Agents are paused in Hub. Nothing new starts." : undefined);
     if (lists.paused) return;
-    // A check that isn't in the list any more was settled by someone.
+    // A check that is no longer in the list was settled by someone.
     if (lists.checks.length < queueFull)
       for (const a of this.state.again) {
         if (a.role !== "reviewer" || a.owes || a.tell) continue;
@@ -1185,6 +1196,7 @@ export class Runner {
       }
     }
     this.save();
+    if (this.refusal === "later") return "its project can only be read in Hub for now";
     return this.refusal === "paused" ? "agents are paused in Hub" : "Hub refused to release it";
   }
   /** Names what a stop couldn't do. */
@@ -1252,8 +1264,9 @@ const unseen = ({ key, pid }: RunState, so?: string) =>
 /** Stands in for the end of a program until there is one. */
 const never = new Promise<{ code: number | null }>(() => {});
 
-function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean) {
+function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean, waits: boolean) {
   const what = roleWords[r.role];
+  if (ended === "finished" && waits) return `${what} released the work, which waits for something`;
   if (ended === "finished")
     return asked
       ? `${what} asked you something, and waits for your answer`
@@ -1263,7 +1276,7 @@ function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean) {
   if (ended === "limited") return `${what} met the usage limit. The item goes on when it lifts`;
   if (ended === "stopped")
     return r.stopped === "owner" && (done || asked)
-      ? `${what} was stopped, after it had ${done ? "done its part" : "asked you something"}`
+      ? `${what} was stopped, after it had ${done || waits ? "done its part" : "asked you something"}`
       : `${what} was stopped`;
   if (ended === "silent") return `${what} gave no sign of life and was stopped`;
   if (r.over?.failed) return `${what} couldn't be started`;
@@ -1311,7 +1324,7 @@ export async function preview(
     const reasons: Record<Candidate["why"], string> = {
       returned: "it was sent back for corrections",
       again: "an earlier run didn't finish it",
-      check: "it is finished and waits for a check",
+      check: "it is finished and waits for a review",
       answered: "you have answered its question",
       assigned: "it is assigned to the runner's agent",
       next: "it is next",

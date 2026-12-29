@@ -22,7 +22,7 @@ Accepted for B147, with W24, H19, H29, H32 and A04. It follows ADR 0035 for sess
 
 **Rejected.** Writing the entries for the owner, with a preview and a backup: ADR 0038 and H32 say that Hub changes no file of another app, and one exception would need the owner's decision for all three. Reading Antigravity's own folder or database: undocumented, and it holds the conversations. A hook on tools to see when a session waits: Hub would stand in the way of every tool, and a hook that asks can't tell what the owner did. A link to a conversation: none is documented. `timeoutSeconds` in the setup in place of 150 seconds: an older version may not know it. Letting later calls go ahead of a long one: writes change places, and one agent can use up every connection of its access.
 
-**Not tried.** Hub was built against Google's documentation of 24 December 2026, with a made-up client and made-up hooks on Linux. No installed Antigravity took part, on any system. That leaves open:
+**What was tried.** Hub was built against Google's documentation of 24 December 2026, with a made-up client and made-up hooks on Linux. Since then the owner has used it with an installed Antigravity, and its sessions show in Hub. That still leaves open:
 
 - that its app, its editor and `agy` all read these two files, and take their paths on Windows from `%USERPROFILE%`, which the documentation doesn't say,
 - that the hook's command runs in `cmd.exe` on Windows, where only its text was checked,

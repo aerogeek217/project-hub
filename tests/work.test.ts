@@ -241,7 +241,7 @@ test("the owner hears of a project from the day they chose, and seven days later
   const then = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 12);
   expect(revisit([later, future], then).map((r) => r.project.id)).toEqual(["future", "due"]);
 });
-test("the owner takes work back from an agent that is on it, or gives it to somebody else, and no other agent can (B151)", async () => {
+test("the owner takes work back from an agent that is on it, or gives it to someone else, and no other agent can (B151)", async () => {
   const store = await openCatalog(":memory:");
   try {
     let p = store.save({
@@ -274,7 +274,7 @@ test("the owner takes work back from an agent that is on it, or gives it to some
       stage: "Doing",
       worker: null,
     });
-    // The agent is told that its claim is over, and somebody else can go on.
+    // The agent is told that its claim is over, and someone else can go on.
     let told: unknown;
     try {
       act({ type: "progress", id, note: "Half" }, "grant/a", "Builder");
@@ -440,7 +440,7 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     expect(row("g/a", "DE-2")).toMatchObject({ expired: true, mine: false, holder: null });
 
     // History after a revision, one line per change, paged.
-    const since = historySince(store.get(p.id) as Project, 5, 2);
+    const since = historySince(store.get(p.id) as Project, 5, store.notes, 2);
     expect(since.history).toEqual([
       expect.objectContaining({
         revision: 6,
@@ -594,7 +594,7 @@ test("notes and history name the session that wrote them (B55)", async () => {
     expect(created).toMatchObject({ actor: "Agent", agent: "claude" });
     expect(created).not.toHaveProperty("session");
     expect(saved.history[0]).not.toHaveProperty("session");
-    expect(historySince(saved, 5).history.map((l) => l.session)).toEqual([
+    expect(historySince(saved, 5, store.notes).history.map((l) => l.session)).toEqual([
       a,
       a,
       "drill-b",

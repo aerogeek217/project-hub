@@ -6,7 +6,7 @@ import { ownersNow } from "../packages/core/coordinatorPage";
 import { type DetailsFrom, detailsPlaces } from "../packages/core/detailsPage";
 import { focus } from "../packages/core/focus";
 import { inboxRows } from "../packages/core/inboxPage";
-import { checksLabel } from "../packages/core/levelPage";
+import { exceptLine } from "../packages/core/levelPage";
 import { needsYou } from "../packages/core/now";
 import { openOn } from "../packages/core/requests";
 import {
@@ -78,7 +78,7 @@ test("the Inbox says why work that was an agent's to check is the owner's by now
   b.act({ type: "level", level: "hands-on" });
   expect(says(b)).toEqual([
     {
-      note: "Yours to check",
+      note: "Yours to review",
       says: "Only you can finish issues here.",
     },
   ]);
@@ -255,7 +255,7 @@ test("what is on hold is told of, and what is left is counted besides all that",
   );
   hold(whole, owner);
   expect(both()).toContain(", 1 thing waits for you, and 1 issue and 1 epic are on hold.");
-  // Once it isn't on hold any more, it waits for the owner again.
+  // Once it is no longer on hold, it waits for the owner again.
   for (const id of [own, whole]) b.act({ type: "unhold", id } as WorkInput);
   expect(both()).toBe(
     "Planner finished 1 issue, and 2 things wait for you. 2 open issues are left besides those.",
@@ -264,7 +264,7 @@ test("what is on hold is told of, and what is left is counted besides all that",
 
 test("the Details move only for what shows of it, and say what the session has of its own", () => {
   const { b, ids, start } = away();
-  const label = () => checksLabel(b.state.p, b.state.standard, +b.state.now);
+  const except = () => exceptLine(b.state.p, b.state.standard, +b.state.now);
   const seen = (more: Partial<DetailsFrom> = {}, sessions = true) =>
     detailsPlaces(
       {
@@ -274,18 +274,18 @@ test("the Details move only for what shows of it, and say what the session has o
       { view: undefined, requirements: false, sessions },
       b.state.standard,
     );
-  expect(label()).toBe("You check finished work");
+  expect(except()).toBeUndefined();
   start();
-  expect(label()).toBe("You check finished work, except in the work session");
+  expect(except()).toBe("except in the work session");
   b.act({ type: "level", level: "hands-on", capability: b.act(epic("Search")) });
-  expect(label()).toBe("You check finished work, except in 1 epic and in the work session");
+  expect(except()).toBe("except in 1 epic and in the work session");
   // It is no exception where the project says the same.
   b.act({ type: "level", level: "delegated" });
-  expect(label()).toBe("Your coordinator checks finished work, except in 1 epic");
+  expect(except()).toBe("except in 1 epic");
   b.act({ type: "level", level: null });
   send(b, ids[0] ?? "");
   b.state.now = later(5);
-  expect(label()).toBe("You check finished work, except in 1 epic");
+  expect(except()).toBe("except in 1 epic");
   // What waits is part of what the open fold shows, and of nothing while it is folded.
   expect(seen()).not.toBe(seen({ needs: [] }));
   expect(seen({}, false)).toBe(seen({ needs: [] }, false));

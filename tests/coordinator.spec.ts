@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { atTime, zoneName } from "../packages/core/dates";
 import {
   coordinatorDesk as desk,
@@ -6,22 +6,31 @@ import {
   openShop as open,
   shopTime,
 } from "./fixtures/coordinator-page";
-import { expectNeedYou, goTo, openPart, openProject, settingsButton, view } from "./fixtures/nav";
+import {
+  approvalOptions,
+  expectNeedYou,
+  goTo,
+  issue,
+  find as openByKey,
+  openPart,
+  openProject,
+  openSettings,
+  says,
+  view,
+} from "./fixtures/nav";
 import { awayZone } from "./fixtures/zones";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
    the rules every write follows, on a synthetic project. */
-const only = "Only Planner may finish what other agents did. What Planner did itself comes to you.";
+const only = "Planner can also publish this project.";
 const gone = "Planner isn't connected, so finished work comes to you.";
 /** With access, and silent since five hours before the page opens (B89). */
 const quiet = "Planner hasn't been heard from since 7:00 AM";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/coordinator-${name}.png` });
 
-const checks = (page: Page) => view(page).locator(".checks-button");
-const dialog = (page: Page) => page.getByRole("dialog", { name: "How much you check in Synth" });
-const starting = (page: Page) =>
-  page.getByRole("dialog", { name: "Start a work session in Synth" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Who approves finished work?" });
+const starting = (page: Page) => page.getByRole("dialog", { name: "Start work session in Synth" });
 
 const find = (page: Page) =>
   starting(page).getByRole("combobox", { name: /^Work in this session/ });
@@ -31,7 +40,7 @@ const found = (page: Page) =>
 async function begin(page: Page) {
   await openProject(page);
   await openPart(page, "Work sessions");
-  await view(page).getByRole("button", { name: "Start a work session" }).click();
+  await view(page).getByRole("button", { name: "Start work session" }).click();
   await expect(starting(page)).toBeVisible();
 }
 /** How many pixels of the form are out of sight, in it or below the window. */
@@ -49,24 +58,22 @@ test("the owner names who may finish work, for a project and for all of them (B1
   d.who({ Planner: true, Scout: true });
   await open(page, d);
   await openProject(page);
-  await checks(page).click();
-  const lead = dialog(page).getByRole("combobox", { name: "Coordinator" });
+  await approvalOptions(page);
+  const lead = dialog(page).getByRole("combobox", { name: "Which agent?" });
   await expect(lead.locator("option")).toHaveText([
-    "Same as my other projects (any agent with full access)",
+    "Same as my other projects (any agent)",
     "Planner",
     "Scout",
   ]);
   await lead.selectOption("Planner");
-  await expect(dialog(page)).toContainText(only);
+  // It publishes only where it approves all finished work, and not just small things.
+  await expect(dialog(page)).not.toContainText("publish");
   // Where only the owner finishes work there's nobody to choose.
-  await dialog(page)
-    .getByRole("radio", { name: /^You check everything/ })
-    .check();
+  await dialog(page).getByRole("radio", { name: "You, always", exact: true }).check();
   await expect(lead).toHaveCount(0);
-  await dialog(page)
-    .getByRole("radio", { name: /^Your coordinator checks/ })
-    .check();
+  await dialog(page).getByRole("radio", { name: "An agent", exact: true }).check();
   await expect(lead).toHaveValue("Planner");
+  await expect(dialog(page)).toContainText(only);
   await lead.scrollIntoViewIfNeeded();
   await shot(page, "check");
   await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
@@ -75,7 +82,7 @@ test("the owner names who may finish work, for a project and for all of them (B1
 
   // Its access ends: the choice stays and says what that means.
   await meanwhile(page, () => d.who({ Scout: true }));
-  await checks(page).click();
+  await approvalOptions(page);
   await expect(lead).toHaveValue("Planner");
   await expect(dialog(page)).toContainText(gone);
   // With access that it doesn't use, it says since when.
@@ -85,18 +92,16 @@ test("the owner names who may finish work, for a project and for all of them (B1
   await expect(dialog(page)).toContainText(gone);
   await page.keyboard.press("Escape");
 
-  await settingsButton(page).click();
-  const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "How much you check", exact: true }).click();
-  await expect(box).toContainText(/finished work, .?Planner.? coordinates/);
-  const every = box.getByRole("combobox", { name: "Coordinator" });
-  await expect(every.locator("option")).toHaveText(["Any agent with full access", "Scout"]);
+  const box = await openSettings(page, "Approvals");
+  await expect(box).toContainText(/finished work, the agent is .?Planner/);
+  const every = box.getByRole("combobox", { name: "Which agent?" });
+  await expect(every.locator("option")).toHaveText(["Any agent", "Scout"]);
   await every.selectOption("Scout");
   await shot(page, "settings");
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect(box).toHaveCount(0);
   expect(d.prefs.review).toEqual({ level: "checkpoints", coordinator: "Scout" });
-  await checks(page).click();
+  await approvalOptions(page);
   await expect(lead.locator("option").first()).toHaveText("Same as my other projects (Scout)");
 });
 
@@ -121,23 +126,23 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   await expect(lead).toHaveValue("Planner");
   // The box is gone with an epic picked, so the focus is on what comes next.
   await expect(lead).toBeFocused();
-  const level = start.getByRole("combobox", { name: "How much you check" });
-  await expect(level.locator("option:checked")).toHaveText("Planner checks finished work");
+  const level = start.getByRole("combobox", { name: "Who approves finished work?" });
+  await expect(level.locator("option:checked")).toHaveText("Planner");
   await start.getByRole("button", { name: "Start now" }).click();
-  await expect(start.getByRole("alert")).toHaveText("Say how long, or until when.");
+  await expect(start.getByRole("alert")).toHaveText("Set a duration or an end time.");
   await start.getByRole("button", { name: "8 hours" }).click();
   await expect(start.getByRole("alert")).toHaveCount(0);
   await expect(start.getByRole("region", { name: "What still comes to you" })).toContainText(
-    "SY-10, marked “I check this myself”",
+    "SY-10, marked “Require my review”",
   );
   const says = start.locator(".session-effect");
   await expect(says).toContainText(
-    "Until the session ends, only you and Planner can finish this work. The rest of the project stays as it is.",
+    "Until the session ends, only you and Planner can approve this work. Nothing changes for the rest of the project.",
   );
-  await expect(says).toContainText("That's 8 h from now.");
+  await expect(says).toContainText(", 8 h from now.");
   // Nothing of it has to be scrolled, also with the longest words there can be.
-  await level.selectOption("You check finished work");
-  await level.selectOption("Planner checks finished work");
+  await level.selectOption("You, except small things");
+  await level.selectOption("Planner");
   expect(await hidden(page)).toBe(0);
   await shot(page, "start");
   await start.getByRole("button", { name: "Start now" }).click();
@@ -151,7 +156,7 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   });
   const left = view(page).locator(".session-facts > div").filter({ hasText: "Work in this" });
   await expect(left.locator("dd")).toHaveText(
-    "Checkout redesign9 open issues. Planner checks finished work.",
+    "Checkout redesign9 open issues. Planner approves finished work.",
   );
   await expect(view(page).getByRole("heading", { name: "Work session" })).toBeFocused();
   await shot(page, "open");
@@ -177,14 +182,14 @@ test("a few issues are picked by number or name, and the start says what it chan
   await expect(found(page)).toHaveCount(0);
   await expect(start).toBeVisible();
   await find(page).fill("nothing like it");
-  await expect(start.getByRole("listbox")).toHaveText("Nothing open goes by that.");
+  await expect(start.getByRole("listbox")).toHaveText("Nothing open matches that.");
   await find(page).fill("2");
   await expect(found(page).first()).toContainText("SY-2 Shorten the address form");
   await find(page).press("Enter");
   await find(page).fill("sy-10");
   await found(page).first().click();
   await expect(find(page)).toBeFocused();
-  // An epic would take their place, so it isn't offered any more.
+  // An epic would take their place, so it is no longer offered.
   await find(page).fill("e");
   await expect(found(page).first()).not.toContainText("Epic");
   await find(page).press("Escape");
@@ -196,28 +201,28 @@ test("a few issues are picked by number or name, and the start says what it chan
   await expect(start.getByRole("alert")).toHaveText("Choose the agent that coordinates this work.");
   await lead.selectOption("Planner");
   await expect(start).toContainText(
-    "You check everything in Checkout redesign now. Until this session ends, Planner checks finished work, and agents start without a plan.",
+    "You currently approve everything in Checkout redesign. Until this session ends, Planner approves finished work, and agents start without asking you.",
   );
-  await expect(start).toContainText("SY-10, marked “I check this myself”");
+  await expect(start).toContainText("SY-10, marked “Require my review”");
   expect(await hidden(page)).toBe(0);
   await shot(page, "start-issues");
   // Closed to look elsewhere, it's as it was. With everything checked by the owner, it says so.
   await page.keyboard.press("Escape");
   await expect(start).toHaveCount(0);
-  await view(page).getByRole("button", { name: "Start a work session" }).click();
+  await view(page).getByRole("button", { name: "Start work session" }).click();
   await expect(start.getByRole("list", { name: "Picked for this session" })).toContainText("SY-10");
   await start
-    .getByRole("combobox", { name: "How much you check" })
-    .selectOption("You check everything");
-  await expect(start).toContainText("Until the session ends, only you can finish this work.");
-  await expect(start).not.toContainText("agents start without a plan");
+    .getByRole("combobox", { name: "Who approves finished work?" })
+    .selectOption("You, always");
+  await expect(start).toContainText("Until the session ends, only you can approve this work.");
+  await expect(start).not.toContainText("agents start without asking you");
   await start.getByRole("button", { name: "Start now" }).click();
   await expect(start).toHaveCount(0);
   expect(d.sent.at(-1)).toMatchObject({
     action: { package: { level: "hands-on", items: [ids[0], mine] } },
   });
   await expect(view(page).locator(".session-facts")).toContainText(
-    "2 issues2 open issues. You check everything.",
+    "2 issues2 open issues. You approve everything.",
   );
 });
 
@@ -229,8 +234,7 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await open(page, d, { width: 390, height: 844 });
   await begin(page);
   const start = starting(page);
-  const none =
-    "There's no agent to choose yet. Give one full access under Agent access, and its name shows here.";
+  const none = "There's no agent to choose yet. Give one full access in Settings, under Agents.";
   await expect(start).toContainText(none);
   await find(page).fill("sy-1");
   await find(page).press("Enter");
@@ -243,7 +247,7 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await shot(page, "start-narrow");
   expect(await start.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   await start.getByRole("button", { name: "Cancel" }).click();
-  await view(page).getByRole("button", { name: "Start a work session" }).click();
+  await view(page).getByRole("button", { name: "Start work session" }).click();
   await expect(start.getByRole("list", { name: "Picked for this session" })).toHaveCount(0);
 });
 
@@ -258,7 +262,7 @@ test("the buttons of a start stay in sight in a narrow or a low window (B138)", 
   const start = starting(page);
   await find(page).fill("sy-1");
   await find(page).press("Enter");
-  const level = start.getByRole("combobox", { name: "How much you check" });
+  const level = start.getByRole("combobox", { name: "Who approves finished work?" });
   await start.getByRole("button", { name: "Start now" }).click();
   const parts = [
     start.getByRole("button", { name: "Cancel" }),
@@ -288,7 +292,8 @@ test("the buttons of a start stay in sight in a narrow or a low window (B138)", 
 const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
 const pane = (page: Page) => view(page).locator(".inbox-detail");
 /** What is open and why it is there, and what the answer does that stands ready. */
-const is = (page: Page) => pane(page).locator(".what-it-is");
+const is = (page: Page) => says(pane(page));
+const why = (scope: Page | Locator) => scope.locator(".sheet-more");
 const next = (page: Page) => pane(page).locator(".next-step");
 
 test("the Inbox says whom finished work waits for, and counts it once it's yours (B138)", async ({
@@ -320,12 +325,15 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   const waits = rows(page).filter({ hasText: "Shorten the address form" });
   await expect(waits).toContainText("Waiting for Planner");
   await waits.click();
-  await expect(is(page)).toHaveText("Finished work from Builder. Planner will check it.");
+  await expect(is(page)).toHaveText(
+    "Planner will review what Builder finished, so there's nothing for you to do.",
+  );
+  await pane(page).getByRole("button", { name: "Review it myself" }).click();
   await expect(next(page)).toHaveText(
-    "If you approve, SY-2 is done, and Planner doesn't have to check it.",
+    "If you approve, SY-2 is done, and Planner doesn't have to review it.",
   );
   await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
-  await expect(next(page)).toHaveText("SY-2 goes back to Builder. Planner checks it next time.");
+  await expect(next(page)).toHaveText("SY-2 goes back to Builder. Planner reviews it next time.");
   await pane(page).getByRole("button", { name: "Cancel" }).click();
   await shot(page, "inbox");
 
@@ -340,26 +348,28 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expect(rows(page).filter({ hasText: "Keep the cart" })).toContainText(quiet);
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
   await expect(waits).toContainText(quiet);
-  const comes = (why: string) =>
-    `Finished work from Builder to check. It comes to you because ${why}.`;
-  await expect(is(page)).toHaveText(comes(quiet));
+  const yours = "Builder finished this, and you have to review it.";
+  const comes = (why: string) => `It comes to you because ${why}.`;
+  await expect(is(page)).toHaveText(yours);
+  await expect(why(pane(page))).toHaveText(comes(quiet));
   await expect(next(page)).toHaveText("If you approve, SY-2 is done.");
   await shot(page, "inbox-silent");
   await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
   await expect(next(page)).toHaveText(
-    "SY-2 goes back to Builder. Planner checks it next time if Hub has heard from it again by then. If not, it comes to you.",
+    "SY-2 goes back to Builder. Planner reviews it next time if Hub has heard from it again by then. If not, it comes to you.",
   );
   await pane(page).getByRole("button", { name: "Cancel" }).click();
   // The panel of the issue says the same.
-  await pane(page).getByRole("button", { name: "SY-2", exact: true }).click();
-  const panel = page.locator(".issue-panel .what-it-is");
+  await openByKey(page, "SY-2");
+  const panel = why(issue(page));
+  await expect(says(issue(page))).toHaveText(yours);
   await expect(panel).toHaveText(comes(quiet));
   // Once the owner takes its access away, it isn't connected, there and in the list.
   await meanwhile(page, () => d.who({ Scout: true }));
   await expect(panel).toHaveText(comes("Planner isn't connected"));
   await page.keyboard.press("Escape");
   await expect(waits).toContainText("Planner isn't connected");
-  await expect(is(page)).toHaveText(comes("Planner isn't connected"));
+  await expect(why(pane(page))).toHaveText(comes("Planner isn't connected"));
   await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
   await page.clock.runFor(10_000);
   await expectNeedYou(page, 3);
@@ -403,7 +413,7 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
 
   await view(page).getByText("Worth a look (1)").click();
   const waits = rows(page).filter({ hasText: "Gift wrap" });
-  await expect(waits).toContainText("Waiting for SY-14");
+  await expect(waits).toContainText("Blocked by SY-14");
   await waits.click();
   const later = "Everything in this epic is done. It can't be finished before SY-14 is.";
   await expect(is(page)).toHaveText(later);
@@ -426,9 +436,8 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
   const lost = rows(page).filter({ hasText: "Tidy the footer" });
   await expect(lost).toContainText("Flight isn't connected");
   await lost.click();
-  await expect(is(page)).toHaveText(
-    "Finished work from Scout to check. It comes to you because Flight isn't connected.",
-  );
+  await expect(is(page)).toHaveText("Scout finished this, and you have to review it.");
+  await expect(why(pane(page))).toHaveText("It comes to you because Flight isn't connected.");
   await shot(page, "inbox-hand");
 });
 
@@ -452,15 +461,14 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   // What came today and holds up work is on top, and not under what has waited for so long.
   await expect(rows(page).first()).toContainText("Show the total sooner");
   const list = view(page).locator(".ip-list");
-  await expect(list.getByText("Holding up work (1)")).toBeVisible();
+  await expect(list.getByText("Blocking work (1)")).toBeVisible();
   await expect(list.getByText("Can wait (40)")).toBeVisible();
   await expect(rows(page).filter({ hasText: "Flight isn't connected" })).toHaveCount(40);
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
   const first = rows(page).filter({ hasText: /Old fix 1(?!\d)/ });
   await first.click();
-  await expect(is(page)).toHaveText(
-    "Finished work from Builder to check. It comes to you because Flight isn't connected.",
-  );
+  await expect(is(page)).toHaveText("Builder finished this, and you have to review it.");
+  await expect(why(pane(page))).toHaveText("It comes to you because Flight isn't connected.");
   await expect(next(page)).toHaveText(/^If you approve, SY-\d+ is done\.$/);
   await shot(page, "inbox-forty");
   await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
@@ -472,7 +480,7 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   await meanwhile(page, () => d.who({ Scout: true, Flight: true }));
   await expectNeedYou(page, 1);
   await view(page).getByText("Worth a look (39)").click();
-  await expect(rows(page).filter({ hasText: "Flight is checking this" })).toHaveCount(39);
+  await expect(rows(page).filter({ hasText: "Flight is reviewing this" })).toHaveCount(39);
   // Where agents check each other's work, another has them while Flight is away.
   await meanwhile(page, () => {
     d.who({ Scout: true });
@@ -514,10 +522,10 @@ test("once a session ends, the Inbox leads to what was finished and what waits (
   await open(page, d);
   const line = view(page).getByRole("region", { name: "Work session in Synth" });
   await expect(line).toHaveText(
-    "The work session in Synth ended at 11:20 AM. Planner finished 7 issues, and 1 thing waits for you. See what Planner finished",
+    "The work session in Synth ended at 11:20 AM. Planner finished 7 issues, and 1 thing waits for you. Show finished work",
   );
   await shot(page, "inbox-ended");
-  await line.getByRole("button", { name: "See what Planner finished" }).click();
+  await line.getByRole("button", { name: "Show finished work" }).click();
   await expect(view(page)).toHaveAccessibleName("Synth");
   const came = view(page).locator(".session-came");
   await expect(came).toContainText(
@@ -533,8 +541,8 @@ test("once a session ends, the Inbox leads to what was finished and what waits (
     .getByRole("button", { name: "SY-9 Offer a receipt by email" })
     .click();
   await expect(pane(page)).toContainText("Offer a receipt by email");
-  const why = "Finished work from Planner to check. It comes to you because Planner did it itself.";
-  await expect(is(page)).toHaveText(why);
+  await expect(is(page)).toHaveText("Planner finished this, and you have to review it.");
+  await expect(why(pane(page))).toHaveText("It comes to you because Planner did it itself.");
   await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
   await expect(next(page)).toHaveText("SY-9 goes back to Planner, and Hub adds a bug for it.");
   await pane(page).getByRole("button", { name: "Cancel" }).click();

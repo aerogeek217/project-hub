@@ -60,7 +60,7 @@ test("an approval goes back, and the check is open again as it was", () => {
   const lines = b.state.p.history.map((one) => workSaid(one, items, b.state.p));
   expect(lines.slice(-2)).toEqual([
     "You approved “Tune the filter”",
-    "You took back that you approved “Tune the filter”",
+    "You undid this: you approved “Tune the filter”",
   ]);
 });
 
@@ -94,7 +94,7 @@ test("what an agent decided isn't the owner's to undo, and nor is who works on s
   expect(undoable(b.state.p, 9999)).toEqual({ why: undoWords.none });
 });
 
-test("it can't once somebody has built on it, and the words say who did what", () => {
+test("it can't once someone has built on it, and the words say who did what", () => {
   const cases: [string, (b: Bench, id: string) => unknown, string][] = [
     ["claim", (b, id) => claims(b, id), "Builder has already started on this."],
     [
@@ -151,15 +151,15 @@ test("work that only the answer let begin ends it, and other work doesn't", () =
   expect(ended()).toBeUndefined();
   claims(b, next);
   expect(ended()).toMatchObject({
-    text: "Builder has already started on PS-2, which was waiting for this.",
+    text: "Builder has already started on PS-2, which was blocked by this.",
     ...{ on: next, owner: false },
   });
   expect(why(() => undo(b, revision))?.words).toBe(
-    "Builder has already started on PS-2, which was waiting for PS-1.",
+    "Builder has already started on PS-2, which was blocked by PS-1.",
   );
 });
 
-test("follow-ups and a bug are put away, and one that somebody took up keeps the answer", () => {
+test("follow-ups and a bug are put away, and one that someone took up keeps the answer", () => {
   const b = bench();
   const { id, request } = finished(b);
   const [more, bug] = [uuid(), uuid()];
@@ -267,14 +267,15 @@ test("an agent that read the answer is told once what was taken back and what ho
   b.act({ type: "close", id, request });
   const seen = b.state.p.revision;
   undo(b);
-  const says = "The owner took back that they approved PS-1, so it waits for their check again.";
+  const says =
+    "The owner took back that they approved PS-1, so it's waiting for their review again.";
   const [heard, ...more] = undoneSince(b.state.p, seen);
   expect(heard && [heard.revision, undoHeard(b.state.p, heard)]).toEqual([seen + 1, says]);
   expect(more).toEqual([]);
   // It was there and gone again before this one looked.
   expect(undoneSince(b.state.p, read)).toEqual([]);
   expect(undoneSince(b.state.p, seen + 1)).toEqual([]);
-  expect(historySince(b.state.p, read).history).toMatchObject([
+  expect(historySince(b.state.p, read, b.notes).history).toMatchObject([
     { revision: seen, type: "close", undoneBy: seen + 1, key: "PS-1" },
     { revision: seen + 1, type: "undo", undid: seen, says },
   ]);

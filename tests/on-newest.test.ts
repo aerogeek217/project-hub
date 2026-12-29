@@ -94,7 +94,7 @@ describe("an edit", () => {
     expect(sent).toMatchObject({
       ok: false,
       clash: ["title"],
-      text: "Scout just set Title to “Sweep, slowly”, so nothing was saved. Choose again if you want it different.",
+      text: "Scout just set Title to “Sweep, slowly”, so nothing was saved. Choose again if you want something else.",
     });
     expect(d.sent).toHaveLength(length);
     // Each is named with what they set, and a comment sets nothing.
@@ -104,7 +104,7 @@ describe("an edit", () => {
     const both = await write(read, edit(read, { title: "Slow sweep", priority: "High" }), d.p);
     expect(both).toMatchObject({
       clash: ["title", "priority"],
-      text: "Scout just set Title to “Sweep, slowly” and Tester just set Priority to “Low”, so nothing was saved. Choose again if you want it different.",
+      text: "Scout just set Title to “Sweep, slowly” and Tester just set Priority to “Low”, so nothing was saved. Choose again if you want something else.",
     });
     // The agent is a moment faster than the write itself.
     const late = desk([(d) => agent2(d)]);
@@ -289,7 +289,7 @@ test("who works on it, and why it waits, is only changed as the owner read it", 
   const sent = await write(held, { type: "unhold", id: sweep }, d.p);
   expect(sent).toMatchObject({
     ok: false,
-    text: "Scout changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.",
+    text: "Scout just changed this, so nothing was saved. Take a look, and try again if you still want to.",
   });
   expect(item(d.p, sweep).hold).toBe("No power");
 });

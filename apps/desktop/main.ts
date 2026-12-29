@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { get } from "node:http";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -32,6 +32,8 @@ import {
   closingEvent,
   coverKey,
   held,
+  type NotesResult,
+  notesRequest,
   type Result,
   type WorkResult,
 } from "../../packages/contracts";
@@ -40,19 +42,20 @@ import { foldersFacts } from "../../packages/contracts/commits";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
-import { moveCommand } from "../../packages/contracts/moves";
+import { plainName } from "../../packages/contracts/keys";
 import type { PlanningResult } from "../../packages/contracts/planning";
-import { workCommand } from "../../packages/contracts/work";
 import { list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { linkPort } from "../../packages/core/issueLink";
+import { calledHere } from "../../packages/core/joined";
 import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
-import { listSince } from "../../packages/core/since";
+import { listSince, newOnly } from "../../packages/core/since";
+import { atOnce, closedToAgents, type Through } from "../../packages/core/syncing";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -77,23 +80,28 @@ import {
 import { approvalDesk } from "./approvals";
 import { background, trayPixels } from "./background";
 import { commitsSource } from "./commits";
-import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
+import { joinedDesk } from "./joined";
+import { leftMove } from "./leftMove";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
-import { moveSession } from "./moves";
 import { newsTo } from "./news";
 import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
 import { projectsDesk, saveReply } from "./projects";
+import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
+import { agentsHere, rulesFor } from "./sharing";
 import { bringDictionary, checkSpelling } from "./spelling";
+import { savedStates } from "./states";
+import { type SyncDesk, syncDesk } from "./sync";
+import { syncSwitch } from "./syncSwitch";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -135,8 +143,8 @@ app
     }
     const path = join(app.getPath("userData"), "catalog.sqlite");
     // Known once the agents' channels are open, further down (B63).
-    let coordinator = () => false;
-    let there: () => There = () => [];
+    let coordinator: (projectId: string) => boolean = () => false;
+    let there: (projectId?: string) => There = () => [];
     // Known once there is a window, further down (B141).
     let news = () => {};
     // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
@@ -148,13 +156,14 @@ app
     const store = await openCatalog(
       smoke ? ":memory:" : path,
       process.platform,
-      () => coordinator(),
+      (projectId) => coordinator(projectId),
       (projectId) => workflow.returnLimit(projectId),
-      () => there(),
+      (projectId) => there(projectId),
+      () => [ownHome],
     );
     if (!smoke) {
       const schedule = () =>
-        dailyBackup(path).catch(() =>
+        dailyBackup(path, store.doubt).catch(() =>
           dialog.showErrorBox(
             "Hub couldn't make today's backup",
             "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
@@ -209,22 +218,10 @@ app
         throw Error("Invalid caller");
     }
     const profile = app.getPath("userData");
-    const destinations = moveSession(store, profile);
-    let moving = false;
-    win.on("close", (event) => {
-      if (!moving) return;
-      event.preventDefault();
-      // A move held in the inbox ends as expired so the window can close once it unwinds.
-      if (!agents.gate.list().length) return;
-      agents.gate.close();
-      const retry = (left: number) =>
-        setTimeout(() => {
-          if (win.isDestroyed()) return;
-          if (!moving) win.close();
-          else if (left) retry(left - 1);
-        }, 50);
-      retry(40);
-    });
+    // What changes a project that syncs goes to the owner's server first (B106, ADR 0099). That part
+    // needs the computer's key and the agents, so it's made further down.
+    let syncing: SyncDesk | undefined;
+    const through: Through = (run) => (syncing ? syncing.through(run) : atOnce(run));
     // What the page has yet to save holds the window (B60), and closing it may leave Hub open, if
     // the owner chose that (B118). It hears of a close after the one above.
     let windowSeen = (_seen: boolean) => {};
@@ -275,11 +272,14 @@ app
       return state;
     });
     const commands = new Map<Method, Handler>();
+    /** What the window gets back of these is only what is new to it (B160). An agent's connector gets all. */
+    const writes: ReadonlySet<Method> = new Set(["work", "save", "manageLocation"]);
     function register(method: Method, run: Handler) {
       commands.set(method, run);
-      ipcMain.handle(`portfolio:${method}`, (event, ...args) => {
+      ipcMain.handle(`portfolio:${method}`, async (event, ...args) => {
         authorize(event);
-        return run({ authorize: () => authorize(event) }, ...args);
+        const reply = await run({ authorize: () => authorize(event) }, ...args);
+        return writes.has(method) ? newOnly(reply as object, args[0]) : reply;
       });
     }
     function prompt(ctx: Caller, message: string) {
@@ -289,7 +289,8 @@ app
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
       if (args.length > 1) throw Error("Invalid request");
-      return args[0] === undefined ? list(store) : listSince(store, args[0]);
+      if (args[0] === undefined) return list(store);
+      return { ...listSince(store, args[0]), checked: true };
     });
     // Agent requests for gated actions wait here, in memory only (ADR 0032).
     const gate = new Gate(Date.now, (request) => {
@@ -350,55 +351,6 @@ app
     harness.windowOpen(true);
     windowSeen = (visible) => harness.windowOpen(visible);
     win.on("closed", () => harness.stop());
-    // The shared context folder (ADR 0037): generated pages only, off by default.
-    const lists = () => {
-      const { stages, priorities, statuses } = store.preferences();
-      return { stages, priorities, statuses };
-    };
-    const context = contextFolder({
-      profile,
-      home,
-      name: title,
-      readOnly: smoke,
-      projects: () => list(store).projects,
-      lists,
-      // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
-      record: (projectId, action) => {
-        const p = list(store).projects.find((x) => x.id === projectId);
-        if (!p) throw Error("Unknown project");
-        const saved = store.work(
-          workCommand.parse({
-            projectId,
-            requestId: crypto.randomUUID(),
-            expectedRevision: p.revision,
-            action,
-          }),
-          "desktop-owner",
-        );
-        return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
-      },
-      fingerprint: () =>
-        JSON.stringify([
-          store
-            .all()
-            .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
-          lists(),
-        ]),
-      pick: async () => {
-        const chosen = await dialog.showOpenDialog(win, {
-          title: "Choose a folder for the context pages",
-          properties: ["openDirectory", "createDirectory"],
-        });
-        return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
-      },
-    });
-    context.start();
-    win.once("closed", () => context.stop());
-    ipcMain.handle("portfolio:context", (event, ...args) => {
-      authorize(event);
-      if (args.length !== 1) throw Error("Invalid request");
-      return context.request(args[0]);
-    });
     ipcMain.handle("portfolio:harness", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
@@ -426,7 +378,7 @@ app
     // whether the page is still there before it writes (B64). The cleanup runs while the window
     // is open, never in a smoke run.
     const hubRoot = evaluationRoot(home, title);
-    const pictures = pictureDesk({ root: hubRoot, catalog: store });
+    const pictures = pictureDesk({ root: hubRoot, catalog: store, through });
     if (!smoke) pictures.start();
     win.once("closed", () => pictures.stop());
     ipcMain.handle("portfolio:images", async (event, ...args) => {
@@ -473,7 +425,7 @@ app
       project: store.get,
       projects: () => list(store).projects,
       removed: store.isRemoved,
-      record: store.recordRemote,
+      record: (...of) => through(() => store.recordRemote(...of)),
       // Sealed as the AI keys are, and never given to the window (B67).
       keys: githubKeys({
         profile,
@@ -490,6 +442,107 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
+    // The server that this computer joins (B103, ADR 0095).
+    const joined = joinedDesk({
+      profile,
+      readOnly: smoke,
+      name: calledHere(hostname()),
+      vault: () => vault,
+      request: fetch,
+      title: (id) => store.get(id)?.title,
+      names: () => agents.status().grants.map((g) => g.name),
+      changed: () => news(),
+      trust: () => syncing?.trusts,
+    });
+    const synced = syncDesk({
+      ...{ profile, store, joined: joined.here, computers: joined.computers, request: fetch },
+      readOnly: smoke,
+      own: {
+        lists: store.preferences,
+        async takes(...lists) {
+          store.takeLists(...lists);
+        },
+        returns: () => workflow.settings().returns,
+        setReturns: (returns) => workflow.limits(returns),
+        paused: () => agents.isPaused,
+        setPaused: (on) => agents.pause(on),
+      },
+      agents: (ids) => agentsHere(agents.status().grants, ids, store.sync.aliasFor),
+      rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
+      backup: async () => void (await saveBackup(path, "manual", store.doubt)),
+      removed: joined.removed,
+      changed: () => news(),
+      failed: (error) => console.error(error),
+      isActive: () => win.isFocused() || agents.isUsed(),
+    });
+    syncing = synced;
+    const switches = syncSwitch({
+      ...{ store, desk: synced, joined: joined.here, computers: joined.computers },
+      returns: () => workflow.settings().returns,
+      changed: () => news(),
+      failed: (error) => console.error(error),
+    });
+    if (!smoke) {
+      synced.begins();
+      win.once("closed", synced.stop);
+      const lookNow = () => void joined.look().catch(() => {});
+      const soon = setTimeout(lookNow, 10_000);
+      const often = setInterval(lookNow, 15 * 60_000);
+      win.once("closed", () => {
+        for (const timer of [soon, often]) clearTimeout(timer);
+        joined.stop();
+      });
+    }
+    // Puts a project on the owner's own site (PH-113, ADR 0201). The window can only ask for it: the
+    // files are picked in the system's own window, and the key is sealed as the GitHub keys are.
+    const publishing = publishingDesk({
+      profile,
+      readOnly: smoke,
+      vault: () => vault,
+      clipboard: {
+        read: async () => clipboard.readText(),
+        clear: async () => clipboard.clear(),
+      },
+      project: store.get,
+      review: () => store.preferences().review,
+      request: smoke ? askGithub : fetch,
+    });
+    win.once("closed", () => publishing.close());
+    ipcMain.handle("portfolio:publishing", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const state = await publishing.request(args[0], {
+        authorize: () => authorize(event),
+        confirm: async ({ message, detail, yes }) => {
+          if (smoke) return false;
+          const answer = await dialog.showMessageBox(win, {
+            type: "question",
+            message,
+            detail,
+            buttons: ["Cancel", yes],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1;
+        },
+        choose: async (kind) => {
+          if (smoke) return undefined;
+          const picked = await dialog.showOpenDialog(win, {
+            title:
+              kind === "folder"
+                ? "Choose the folder with the finished pages or the installers"
+                : "Choose the HTML file",
+            properties: [kind === "folder" ? "openDirectory" : "openFile", "dontAddToRecent"],
+            ...(kind === "file"
+              ? { filters: [{ name: "HTML", extensions: ["html", "htm"] }] }
+              : {}),
+          });
+          return picked.canceled ? undefined : picked.filePaths[0];
+        },
+      });
+      authorize(event);
+      return state;
+    });
     // Whether finished work is in the main branch (ADR 0081, B164). A worker reads the linked Git
     // folders, without Git and without the network, when the page or an agent asks.
     const commits = commitsSource({
@@ -508,6 +561,7 @@ app
     for (const [channel, run] of [
       ["pulls", pulls.request],
       ["githubKeys", pulls.keys],
+      ["server", joined.request],
     ] as const)
       ipcMain.handle(`portfolio:${channel}`, async (event, ...args) => {
         authorize(event);
@@ -529,13 +583,28 @@ app
         return result;
       });
 
+    ipcMain.handle("portfolio:sync", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await switches.request(args[0], async ({ message, detail, answers }) => {
+        if (smoke) return undefined;
+        const answer = await dialog.showMessageBox(win, {
+          ...{ type: "question", message, detail },
+          ...{ buttons: ["Cancel", ...answers], defaultId: 0, cancelId: 0, noLink: true },
+        });
+        authorize(event);
+        return answer.response > 0 ? answer.response - 1 : undefined;
+      });
+      authorize(event);
+      return result;
+    });
     // Discussions (ADR 0052, PH-12). Renderer only, not a client method: agents
     // have tools of their own (PH-13).
     const discuss = discussionDesk(store);
     ipcMain.handle("portfolio:discuss", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
-      return discuss(args[0]);
+      return through(() => discuss(args[0]));
     });
     ipcMain.handle("portfolio:discussions-waiting", (event, ...args) => {
       authorize(event);
@@ -543,43 +612,6 @@ app
       if (args.length > 1 || (sure !== undefined && typeof sure !== "string"))
         throw Error("Invalid request");
       return waitingForOwner(store, store.discussedProjects(), sure);
-    });
-    register("destinations", async (event, ...args) => {
-      event.authorize();
-      const parsed = moveCommand.safeParse(args[0]);
-      if (smoke || args.length !== 1 || !parsed.success)
-        return { kind: "error", reason: "invalid" };
-      if (moving) return { kind: "error", reason: "busy" };
-      moving = parsed.data.action === "move";
-      try {
-        return await destinations(parsed.data, {
-          authorize: event.authorize,
-          async choose() {
-            const picked = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Choose the folder to keep projects in"),
-              properties: ["openDirectory", "dontAddToRecent"],
-            });
-            event.authorize();
-            return picked.canceled ? undefined : picked.filePaths[0];
-          },
-          async confirm(message, detail) {
-            return ask(agents.gate, event, message, detail, async () => {
-              const answer = await dialog.showMessageBox(win, {
-                type: "warning",
-                message: prompt(event, message),
-                detail,
-                buttons: ["Cancel", "Move folder"],
-                defaultId: 0,
-                cancelId: 0,
-              });
-              event.authorize();
-              return answer.response === 1;
-            });
-          },
-        });
-      } finally {
-        if (parsed.data.action === "move") moving = false;
-      }
     });
     const shortcuts = shortcutSession(app.getPath("userData"), store.get);
     register("shortcut", async (event, ...args) => {
@@ -647,6 +679,7 @@ app
               },
             },
         (id) => projects.folder(id, client),
+        through,
       );
     const scans = new Map<string, ReturnType<typeof makeScanner>>();
     let interacting = false;
@@ -667,7 +700,7 @@ app
           async choose() {
             if (smoke) return;
             const selected = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Choose a folder to look through, up to ten levels deep"),
+              title: prompt(event, "Choose a folder to scan, up to ten levels deep"),
               properties: ["openDirectory", "dontAddToRecent"],
             });
             event.authorize();
@@ -696,10 +729,13 @@ app
         if (!polling) interacting = false;
       }
     });
-    register("preferences", (event, ...args) => {
+    register("preferences", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
-      return definitionsReply(event, store, args[0]);
+      if (args[0] === undefined) return definitionsReply(event, store, undefined);
+      const reply = await through(() => definitionsReply(event, store, args[0]));
+      void syncing?.look();
+      return reply;
     });
     register("planning", (event, ...args) => {
       event.authorize();
@@ -709,18 +745,13 @@ app
     register("plan", async (event, ...args): Promise<PlanningResult> => {
       event.authorize();
       if (args.length !== 1) return { ok: false, reason: "invalid" };
-      return planReply(event, store, args[0]);
+      return planReply(event, store, args[0], through);
     });
     register("work", async (event, ...args): Promise<WorkResult> => {
       event.authorize();
-      const reply = workReply(store, event, ...args);
-      const { data } = workCommand.safeParse(args[0]);
-      // A note that was made an issue waits in the Inbox again once that is taken back (B166).
-      if (!reply.ok || data?.action.type !== "undo") return reply;
-      const note = await context.undone(data.projectId, data.action.event);
-      return note ? { ...reply, note } : reply;
+      return through(() => workReply(store, event, ...args));
     });
-    register("save", (event, ...args): Result => {
+    register("save", async (event, ...args): Promise<Result> => {
       event.authorize();
       const parsed = change.safeParse(args[0]);
       if (
@@ -730,7 +761,7 @@ app
       )
         return { ok: false, reason: "invalid" };
       const jpeg = args[1];
-      return saveReply(() => store.save(parsed.data, jpeg, agentName(event)));
+      return through(() => saveReply(() => store.save(parsed.data, jpeg, agentName(event))));
     });
     register("cover", (event, ...args) => {
       event.authorize();
@@ -743,12 +774,13 @@ app
       event.authorize();
       if (args.length || smoke) throw Error("Invalid request");
       try {
-        await saveBackup(path);
+        await saveBackup(path, "manual", store.doubt);
         return true;
       } catch {
         return false;
       }
     });
+    register("publish", publishAsked(publishing));
     register("checkLocations", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");
@@ -761,7 +793,7 @@ app
     register("manageLocation", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || smoke) throw Error("Invalid request");
-      return manageLocation(store, args[0], {
+      const prompts: Parameters<typeof manageLocation>[2] = {
         authorize: event.authorize,
         async choose(kind) {
           const picked = await dialog.showOpenDialog(win, {
@@ -785,10 +817,25 @@ app
             return result.response === 1;
           });
         },
-      });
+      };
+      return manageLocation(store, args[0], prompts, through);
     });
     let granting = false;
     const rules = rulesHere({ store, profile, readOnly: smoke });
+    // The owner's alone (B160). The first look waits until the page has its projects.
+    const states = savedStates(store);
+    ipcMain.handle("portfolio:notes", (event, ...args): NotesResult => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const { projectId, revisions } = notesRequest.parse(args[0]);
+      return [...store.notes(projectId, revisions)];
+    });
+    ipcMain.handle("portfolio:states", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return states.answer(args[0]);
+    });
+    setTimeout(() => void states.look().catch(() => {}), 10_000).unref();
     const clientScript = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
     const agents = new Sessions(
       store,
@@ -806,16 +853,15 @@ app
       new AgentRules(rules, store),
       commits,
       { runtime: process.execPath, script: clientScript },
+      through,
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
-    // Access to a removed project ends, and its context pages go at once and not at the next look.
-    // The notes that wait in the Inbox are read again, so those of a project that is back are there.
+    // Access to a removed project ends.
     const projects = projectsDesk({
       store,
       changed: (id, away) => {
         if (away) agents.leave(id);
-        void context.sync().then(context.scan);
       },
     });
     ipcMain.handle("portfolio:projects", async (event, ...args) => {
@@ -842,8 +888,13 @@ app
       if (args.length !== 1) throw Error("Invalid request");
       return rules.answer(args[0]);
     });
-    coordinator = () => agents.coordinator();
-    there = () => agents.there();
+    coordinator = (projectId) => agents.coordinator(projectId);
+    there = (projectId) => agents.there(projectId);
+    agents.elsewhere = (projectId) => synced.elsewhere(projectId);
+    agents.closed = (projectId) => {
+      const why = synced.shut(projectId);
+      return why && closedToAgents[why];
+    };
     // So that it knows of a computer that slept (B163).
     setInterval(() => agents.tick(), 60_000).unref();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
@@ -851,6 +902,8 @@ app
     if (!smoke)
       for (const r of remembered.restore())
         await agents.open({ type: "session", name: r.name }, remembered.kept(r)).catch(() => {});
+    // The access of all others ended with Hub, so nobody goes on with what they waited for (B182).
+    agents.endWaits();
     // Exit ends every held request; revocation ends a grant's own in Sessions.close.
     const endSessions = () => {
       agents.gate.close();
@@ -891,6 +944,7 @@ app
       // Pause never waits on a dialog, so it works while a grant prompt is open.
       if (action.type === "pause") {
         agents.pause(action.paused);
+        syncing?.wants({ paused: action.paused });
         return status();
       }
       // The owner's own switches: this is their window's channel, and agents have none (B117, B118).
@@ -898,12 +952,15 @@ app
         const { change } = action;
         if ("projectId" in change && !store.get(change.projectId)) throw Error("Unknown project");
         workflow.change(change);
+        if ("projectId" in change)
+          syncing?.wants({ returns: { [change.projectId]: change.returns } });
         stay.update();
         return status();
       }
       if (smoke || granting) throw Error("Unavailable");
       if (action.type === "revoke") {
         agents.close(action.id);
+        agents.endWaits();
         // Revoking a remembered app forgets it: its grant file goes and it stays off.
         workflow.forgetHeard(remembered.forget(action.id ? [action.id] : undefined));
         return status();
@@ -920,7 +977,8 @@ app
         );
         return status();
       }
-      if (agents.status().grants.some((g) => g.name.toLowerCase() === action.name.toLowerCase()))
+      const names = [...agents.status().grants.map((g) => g.name), ...joined.names()];
+      if (names.some((name) => plainName(name) === plainName(action.name)))
         throw Error("Use a different agent name");
       const p = action.type === "grant" ? store.get(action.projectId) : undefined;
       if (action.type === "grant" && !p) throw Error("Unknown project");
@@ -930,31 +988,31 @@ app
           type: "warning",
           message:
             action.type === "session"
-              ? `Give ${action.name} full access while Hub is open?`
+              ? `Give ${action.name} full access until you quit Hub?`
               : action.type === "remember"
-                ? `Give ${action.name} full access whenever Hub is open?`
+                ? `Give ${action.name} permanent full access?`
                 : action.write
-                  ? `Let ${action.name} work in ${titled(p?.title ?? "")} for one hour?`
+                  ? `Let ${action.name} edit ${titled(p?.title ?? "")} for one hour?`
                   : `Let ${action.name} read ${titled(p?.title ?? "")} for one hour?`,
           detail: [
             ...(action.type === "grant"
               ? [
                   action.write
-                    ? `${action.name} can read what the issues say, recent activity, requirements, the work session with its goals, where Hub's folder for pictures is, and discussions, including those another project shares with this one. It can add issues, take one to work on, report progress, send work to be checked, ask you questions, hand an issue over or give it back, suggest requirements and write in discussions.`
-                    : `${action.name} can read the project's title, its list of issues with what each one waits for, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one. It can't write in them.`,
+                    ? `${action.name} can read what the issues say, recent activity, requirements, the work session with its goals, where Hub's folder for pictures is, and discussions, including those another project shares with this one. It can add issues, take one to work on, report progress, send work for review, ask you questions, hand an issue over or give it back, suggest requirements and write in discussions.`
+                    : `${action.name} can read the project's title, its list of issues with what blocks each one, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one. It can't write in them.`,
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
-                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change how much you check. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is linked, a program is started or a paid request is sent.",
                   action.type === "session"
-                    ? "The access ends when you take it away or quit Hub."
-                    : "The access lasts until you take it away. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Taking the access away deletes the file.",
+                    ? "The access ends when you revoke it or quit Hub."
+                    : "The access lasts until you revoke it. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Revoking the access deletes the file.",
                 ]),
             action.type === "remember"
               ? "Only do this for an app you trust. What it reads may go to its AI model."
               : "Anyone who has the access key can use it, and the clipboard's history or sync may keep a copy. Only give it to an agent you trust on this computer. What it reads may go to its AI model.",
           ].join("\n\n"),
-          buttons: ["Cancel", action.type === "remember" ? "Give access" : "Copy access key"],
+          buttons: ["Cancel", action.type === "remember" ? "Add agent" : "Copy access key"],
           defaultId: 0,
           cancelId: 0,
         });
@@ -990,14 +1048,10 @@ app
     // One that comes while the page loads waits for it.
     await links.start();
     await win.loadFile(page);
-    if (!smoke && existsSync(join(profile, "pending-move-v1.json"))) {
-      await dialog.showMessageBox(win, {
-        type: "warning",
-        message: "A project folder wasn't moved completely",
-        detail:
-          "Open Settings, then Project locations, and compare the old folder with the new one before you move anything else. Hub deletes nothing by itself.",
-      });
-    }
+    if (!smoke)
+      await leftMove(profile, store.wasMade, (message, detail) =>
+        dialog.showMessageBox(win, { type: "warning", message, detail }),
+      );
     if (smoke) {
       const ok = await win.webContents.executeJavaScript(
         `(async()=>{for(let i=0;i<100;i++){if(document.querySelector('[data-empty="local"]')){
@@ -1012,7 +1066,6 @@ app
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
         const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
         const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
-        if((await window.portfolio.destinations({action:"move",path:"."})).reason!=="invalid")return false
         if((await window.portfolio.discover({action:"scan",root:"."})).reason!=="invalid")return false
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
@@ -1071,10 +1124,27 @@ app
         for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
           const r=await window.portfolio.githubKeys(input)
           if(r.secure||r.keys.length)return false}
+        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"},{type:"revokeKey",id:"x"},{type:"makeKey",name:"Night shift",level:"owner",projects:[projectId],until:"2027-01-01",connector:false}]
+        for(const input of badServer)if(await window.portfolio.server(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()}]){
+          const r=await window.portfolio.server(input)
+          if(r.secure||r.made||r.at.state!=="none")return false}
         const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );
       linkRepository();
+      // Publishing over the real channel (PH-113): no path, address or key comes from the window, and
+      // a smoke run has no key, so nothing is picked or sent.
+      const publishes = await win.webContents.executeJavaScript(
+        `(async()=>{const projectId=(await window.portfolio.list()).projects[0].id
+        const bad=[undefined,{type:"publish"},{type:"publish",projectId:"missing"},{type:"publish",projectId,path:"/"},{type:"choose",projectId,kind:"folder",name:"demo",path:"/"},{type:"choose",projectId,kind:"link",name:"demo"},{type:"saveKey",key:"x"},{type:"look",projectId,url:"https://example.com"}]
+        for(const input of bad)if(await window.portfolio.publishing(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"status"},{type:"look",projectId},{type:"saveKey"},{type:"choose",projectId,kind:"folder",name:"demo"},{type:"publish",projectId},{type:"stop",projectId},{type:"forget",projectId},{type:"removeKey"}]){
+          const r=await window.portfolio.publishing(input)
+          if(r.secure||r.domain!==null||r.place||r.online||r.sending)return false}
+        return true})()`,
+      );
+      if (!publishes) throw Error("Publishing smoke failed: a wrong call got through");
       // The owner's rules for agents over the real channel (B156): made-up ones, in the memory of
       // this run. A wrong call and an old version change nothing, and earlier versions stay.
       const ruled = await win.webContents.executeJavaScript(
@@ -1118,8 +1188,8 @@ app
         {
           client: synthetic.id,
           agent: "Smoke",
-          action: "destinations · move",
-          message: "Move folder?",
+          action: "manageLocation · relink",
+          message: "Link folder?",
           detail: "Synthetic",
         },
         async () => false,
@@ -2074,13 +2144,13 @@ app
           await new Promise(resolve=>setTimeout(resolve,50))}return null}
           const all=(css)=>[...document.querySelectorAll(css)]
           const asks=(el)=>el.textContent.includes(${JSON.stringify(question)})
-          const row=await find(()=>all('.inbox-row[data-word="Decide"]').find(asks))
+          const row=await find(()=>all('.inbox-row[data-word="Decision"]').find(asks))
           if(!row)return "the Inbox doesn't show the question"
           row.click()
-          const blue=await find(()=>all('.inbox-detail h2').some(asks)&&all('.ip-option input')[1])
+          const blue=await find(()=>all('.inbox-detail :is(h2,.sheet-ask)').some(asks)&&all('.ip-option input')[1])
           if(!blue)return "the question shows no choices"
           blue.click()
-          const answer=await find(()=>all('.ip-foot button[type=submit]').find(b=>!b.disabled))
+          const answer=await find(()=>all('.inbox-detail .ip-bar button[type=submit]').find(b=>!b.disabled))
           if(!answer)return "Answer stays off"
           answer.click()
           return await find(()=>all('.answer[data-state="waiting"]')[0])?"waiting":"no answer waits"})()`,

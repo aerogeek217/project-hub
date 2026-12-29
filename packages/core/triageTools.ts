@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { type Alike, alike } from "./alike";
 import { imagesNamed, picturesOn } from "./images";
-import { author, brief } from "./index";
+import { author, brief, withKey } from "./index";
 import { itemKeys } from "./keys";
 import { anyStandard, levelOf, type Standard } from "./levels";
 import { setAside } from "./tiers";
@@ -43,6 +43,9 @@ export const filedSays = {
   /** For an idea, which the owner doesn't see before another agent has sorted it (B129). */
   sorted:
     "Another agent with full access sorts this before the owner sees it, so don't start on it. If a helper of yours suggested it, you can sort it yourself with triage and doneBy. queue tells you under reports what became of it.",
+  /** The same for an agent with a key for the cloud (B105). */
+  sortedKey:
+    "Another agent sorts this before the owner sees it, so don't start on it. queue tells you under reports what became of it.",
   /** The same while no such agent is there. */
   unsorted:
     "No other agent with full access is there to sort this, so it waits and the owner isn't asked. Don't start on it. queue tells you under reports what became of it.",
@@ -57,6 +60,7 @@ export function filed(
   id: string,
   standard: Standard,
   there: There | undefined,
+  client: string,
 ): {
   suggestion: "open";
   decides: WaitsFor;
@@ -69,7 +73,7 @@ export function filed(
   const who = (item && decides(p, item, items, standard, there)) ?? "owner";
   const idea = !!item && originOf(item) === "idea";
   const waits = idea
-    ? filedSays[who === "nobody" ? "unsorted" : "sorted"]
+    ? filedSays[who === "nobody" ? "unsorted" : withKey(client) ? "sortedKey" : "sorted"]
     : [filedSays.waits, who === "coordinator" && filedSays.urgent].filter(Boolean).join(" ");
   return {
     suggestion: "open",
@@ -151,7 +155,7 @@ export function alsoReported(p: Project, item: Item) {
   };
 }
 
-/** The newest advice on an entry, and why it can't be done any more when that is so. */
+/** The newest advice on an entry, and why it can no longer be done when that is so. */
 export function adviceFor(p: Project, item: Item) {
   const advice = adviceOn(p, item, workspace(p).items);
   if (!advice) return {};

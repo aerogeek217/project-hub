@@ -12,7 +12,7 @@ export function useTicks(
   name: string,
   /** What there is to tick, in the order it stands in. */
   ids: readonly string[],
-  /** Everything on the page. What was ticked and can't be any more stays ticked, and is named then. */
+  /** Everything on the page. What was ticked and can no longer be stays ticked, and is named then. */
   there: ReadonlySet<string>,
 ) {
   const [all, set] = useKept<readonly string[]>(name, []);

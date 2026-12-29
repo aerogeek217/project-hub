@@ -3,6 +3,7 @@ import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
 import { rows as listed, title as opened, waits } from "./fixtures/inbox";
 import {
+  edit,
   entry,
   expectNeedYou,
   fold,
@@ -155,13 +156,13 @@ test("one project or several can be chosen, and each page says what it leaves ou
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
-  await expect(leftOut(page)).toContainText("1 more in another project, which is waiting for you");
+  await expect(leftOut(page)).toContainText("1 more in another project, waiting for you");
   await goTo(page, "Issues");
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
   await goTo(page, "Projects");
   await expect(leftOut(page)).toContainText(
-    "5 other projects aren't shown. 2 things there are waiting for you.",
+    "5 other projects aren't shown. 2 things are waiting for you there.",
   );
   await expect(projects(page).locator(".project-card")).toHaveCount(1);
   await goTo(page, "Messages");
@@ -312,7 +313,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
     "Messages",
     "Settings",
     "All projects",
-    expect.stringContaining("Find an issue, such as PH-"),
+    expect.stringContaining("Search…"),
     "New issue",
   ]);
   await goTo(page, "Projects");
@@ -400,7 +401,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
 
   // With a form open the page goes on: nothing typed is lost, and it saves on what came (B141).
   await rows.filter({ hasText: "Filter sweep" }).getByRole("button").first().click();
-  await issue(page).getByRole("button", { name: "Edit" }).click();
+  await edit(page);
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Filter sweep, slower");
   hub.report("Longer release");

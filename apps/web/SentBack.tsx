@@ -1,6 +1,7 @@
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { returnsToTell } from "../../packages/core/returns";
+import { useNotes } from "./useNotes";
 import "./running.css";
 
 /**
@@ -9,6 +10,7 @@ import "./running.css";
  */
 export function SentBack({ project, item }: { project: Project; item: Item }) {
   const returns = returnsToTell(project, item.id);
+  const noteOf = useNotes(project.id, returns);
   if (!returns.length) return null;
   return (
     <details className="sent-back">
@@ -20,7 +22,7 @@ export function SentBack({ project, item }: { project: Project; item: Item }) {
         {returns.map((r) => (
           <li key={r.revision}>
             <bdi>{r.agent}</bdi>
-            {r.note && <p>{r.note}</p>}
+            {r.note && <p>{noteOf(r)}</p>}
           </li>
         ))}
       </ol>

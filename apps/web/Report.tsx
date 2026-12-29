@@ -4,6 +4,7 @@ import {
   type DragEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -355,7 +356,7 @@ export function ReportDialog({
           {before && (
             <div className="report-before">
               <p>
-                Hub saved what was here before, as <Said text={before.name} />.
+                What you wrote here last time was saved as <Said text={before.name} />.
               </p>
               <button type="button" className="soft" onClick={() => show(before)}>
                 Open <Said text={before.name} />
@@ -363,7 +364,7 @@ export function ReportDialog({
             </div>
           )}
           <div>
-            {field("what", bug ? "What goes wrong?" : "What's the idea?", 3, {
+            {field("what", bug ? "What happened?" : "What's the idea?", 3, {
               ref: start,
               required: true,
               "aria-invalid": form.empty || undefined,
@@ -371,9 +372,7 @@ export function ReportDialog({
             })}
             <p className="hint" id={`${id}-first`}>
               {form.empty ? (
-                <span role="alert">
-                  {bug ? "Say what goes wrong first." : "Say what the idea is first."}
-                </span>
+                <span role="alert">{bug ? "Describe what happened." : "Describe your idea."}</span>
               ) : text.title?.trim() ? (
                 "All of this goes into the description."
               ) : (
@@ -400,12 +399,12 @@ export function ReportDialog({
           </div>
           {bug ? (
             <>
-              {field("should", "What should happen instead? (optional)", 2)}
-              {field("steps", "How can someone see it happen? (optional)", 3)}
+              {field("should", "Expected behavior (optional)", 2)}
+              {field("steps", "Steps to reproduce (optional)", 3)}
             </>
           ) : (
             <>
-              {field("more", "More about it (optional)", 4)}
+              {field("more", "More details (optional)", 4)}
               {projects.length > 0 && (
                 <label>
                   Project
@@ -449,9 +448,9 @@ export function ReportDialog({
           <p role="status">
             {overWords(long) ??
               (busy === "pictures"
-                ? "Nothing is sent until every picture is read. Remove one to go on without it."
+                ? "Nothing is sent until every picture is ready. Remove one to go on without it."
                 : form.paused &&
-                  `You changed something, so nothing is sent yet. Press ${saveLabel[kind]} when you're ready.`)}
+                  `You changed something, so nothing has been sent yet. Press ${saveLabel[kind]} when you're ready.`)}
           </p>
           {failed && (
             <div className="report-failed">
@@ -460,7 +459,7 @@ export function ReportDialog({
               </p>
               {failed.without && (
                 <button type="button" className="soft" onClick={firstClick(() => void save(true))}>
-                  Report it without the pictures
+                  Save without pictures
                 </button>
               )}
               {failed.earlier && (
@@ -496,7 +495,7 @@ export function ReportDialog({
               {busy === "answer"
                 ? "Saving…"
                 : busy === "pictures"
-                  ? "Waiting for a picture…"
+                  ? "Adding picture…"
                   : saveLabel[kind]}
             </button>
           </footer>
@@ -602,8 +601,9 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
   const full = pictures.length >= reportImages;
   const newest = pictures.at(-1)?.n ?? 0;
   const had = useRef(newest);
-  // After each change, since a file that waited can take the place of the one removed at once.
-  useEffect(() => {
+  // After each change, since a file that waited can take the place of the one removed at once. As
+  // part of drawing it: an effect that was still due would run before the picture is gone.
+  useLayoutEffect(() => {
     // One that is pasted into a field can land below what shows of the form.
     if (newest > had.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     had.current = newest;
@@ -676,8 +676,8 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
         </button>
         <p className="hint" id={`${id}-how`}>
           {full
-            ? `That's all ${reportImages}. Remove one to add another.`
-            : `Or paste it, or drop it here. Up to ${reportImages}.`}
+            ? `You can add up to ${reportImages}. Remove one to add another.`
+            : `You can also paste or drop pictures here, up to ${reportImages}.`}
         </p>
       </div>
       {smaller && <p className="hint">{smaller}</p>}
@@ -687,8 +687,8 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
         </p>
       )}
       <p className="hint" id={`${id}-who`}>
-        Agents working on this project can open your pictures. They aren't in backups unless you
-        keep them.
+        Agents working on this project can open your pictures. Backups only include the ones you
+        keep.
       </p>
       <p role="status" className="sr-only">
         {said}

@@ -152,17 +152,17 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
       }),
     );
   if (ticks?.all && words && ticks.to.join() === words)
-    return `What you ticked and wrote is with ${name([words])} now.`;
+    return `What you selected and wrote has moved to ${name([words])}.`;
   return [
     ...(ticks
-      ? [`${ticks.all ? "What" : "Some of what"} you ticked is with ${name(ticks.to)} now.`]
+      ? [`${ticks.all ? "What" : "Some of what"} you selected has moved to ${name(ticks.to)}.`]
       : []),
-    ...(words ? [`What you wrote is with ${name([words])} now.`] : []),
+    ...(words ? [`What you wrote has moved to ${name([words])}.`] : []),
   ].join(" ");
 }
 
 /**
- * What became of ticks and words that aren't in a check any more, a line each: what is cleared
+ * What became of ticks and words that are no longer in a check, a line each: what is cleared
  * and what went to another check. `wrote` says that the owner's words are here still. When some
  * ticks went and others are cleared, one line says both, or each would seem to tell of them all.
  */
@@ -171,18 +171,18 @@ export function goneWords(
   { cleared, went }: Pick<Draft, "cleared" | "went">,
   wrote = false,
 ): string[] {
-  const why = "since it was about something that changed.";
-  const kept = wrote ? " What you wrote is kept." : "";
+  const why = "because it was about something that has changed.";
+  const kept = wrote ? " What you wrote is still here." : "";
   const { ticks, words } = went ?? {};
   if (!cleared) return went ? [splitWords(p, went)] : [];
   if (!ticks)
     return [
-      `${cleared === "all" ? "What" : "Some of what"} you ticked is cleared, ${why}${kept}`,
+      `${cleared === "all" ? "What" : "Some of what"} you selected was cleared ${why}${kept}`,
       ...(words ? [splitWords(p, { words })] : []),
     ];
   const some = splitWords(p, { ticks: { ...ticks, all: false } }).replace(/\.$/, "");
   return [
-    `${some}${cleared === "all" ? ". The rest is cleared" : ", and some is cleared"}, ${why}${kept}`,
+    `${some}${cleared === "all" ? ". The rest was cleared" : ", and some was cleared"} ${why}${kept}`,
     ...(words ? [splitWords(p, { words })] : []),
   ];
 }
@@ -376,7 +376,7 @@ export class Drafts {
 
   /**
    * Where the words about a piece may be when it was asked in a check of whole requirements. One
-   * that is still asked whole keeps its own, also when this piece isn't part of it any more.
+   * that is still asked whole keeps its own, also when this piece is no longer part of it.
    */
   private wholesOf(p: Project, r: Request): string[] {
     const serves = [...requirements(p).values()].flatMap((view) =>

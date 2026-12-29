@@ -80,7 +80,7 @@ test("a folder is linked whatever agents write about issues meanwhile", async ()
 
 test("a folder isn't linked when its project's folders or name changed meanwhile", async () => {
   const seen = now().revision;
-  // Somebody else links one while the question is open.
+  // Someone else links one while the question is open.
   const late = await links("one", async () =>
     expect(await links("two", () => {})).toMatchObject({ ok: true }),
   );

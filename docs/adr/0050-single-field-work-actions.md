@@ -1,6 +1,6 @@
 # 0050 · Move a retest and set resources without resending the item
 
-Accepted. Implemented in B75. Covers W01 and W03. Amends [ADR 0047](0047-resource-reservations.md) and follows [ADR 0048](0048-one-write-transitions.md) and [ADR 0049](0049-retest-candidates.md). Requested by the AircraftMX coordinator on AI-14 at revision 368, after B72 to B74 were installed, and tightened on its review at revision 388.
+Accepted. Implemented in B75. Covers W01 and W03. Amends [ADR 0047](0047-resource-reservations.md) and follows [ADR 0048](0048-one-write-transitions.md) and [ADR 0049](0049-retest-candidates.md). Requested by the coordinator from [the coordination drill](../coordination-drill.md) after B72 to B74 were installed, and tightened on its review.
 
 **Problem.** Two changes a coordinator makes often still needed an edit, and an edit replaces every field of the item:
 

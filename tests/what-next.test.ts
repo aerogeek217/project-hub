@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
-import type { DroppedNote } from "../packages/contracts/context";
 import type { DiscussionsWaiting } from "../packages/contracts/discussions";
 import type { PendingRequest } from "../packages/contracts/inbox";
 import { defaults } from "../packages/contracts/preferences";
@@ -8,7 +7,6 @@ import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { answerAction, dismissAction, goAction, noAction } from "../packages/core/answers";
 import { backlogOf } from "../packages/core/backlog";
 import { checksOf, foundBugs } from "../packages/core/checks";
-import { noteWork } from "../packages/core/context";
 import { queueFor } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
@@ -34,7 +32,6 @@ import {
   decideNext,
   entryNext,
   handoffNext,
-  noteNext,
   otherAnswer,
   proposalNext,
   replyNext,
@@ -176,19 +173,9 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
   const dry = other.need("Stay dry");
   other.propose({ title: "Stay dry outside" }, "It rains", dry);
   other.p = { ...other.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
-  const drop: DroppedNote = {
-    id: "a".repeat(32),
-    projectId: d.p.id,
-    project: "Synth",
-    file: "solder.md",
-    text: "The joint is cold",
-    size: 17,
-    receivedAt: ms(-20),
-  };
   const got = lines(d, {
     pending: [approval],
     sessions: [session()],
-    drops: [drop],
     discussions: [
       talk(d.p.id, "question@4", "Which case fits?"),
       talk(d.p.id, "reply@5", "About the case"),
@@ -201,16 +188,15 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
     "Which case fits?": "A question from Planner in Messages.",
     "About the case": "A message from Planner.",
     "Plan: Swap the tuner": "A plan from Builder to approve. Nothing is built yet.",
-    "Quiet when idle": "A finished requirement to check, with 1 issue from Builder.",
-    "Trim the oscillator": "Finished work from Builder to check, with 2 pictures.",
-    "Check the dial": "Finished work to check.",
+    "Quiet when idle": "A finished requirement to review, with 1 issue from Builder.",
+    "Trim the oscillator": "Finished work from Builder to review, with 2 pictures.",
+    "Check the dial": "Finished work to review.",
     "New requirement: Play in the rain":
       "The wording of a new requirement, from Builder. Nobody works on it yet.",
     "Change to a requirement: Stay dry": "A change to a requirement, from Builder.",
     "Dead key": "A new bug you reported, not planned yet.",
     "Order the glass": "Work Builder handed to Alex.",
-    "Note: solder.md": "A note someone left for you. Hub doesn't know who wrote it.",
-    "Look at Radio again": "A reminder you set for December 20.",
+    "Revisit Radio": "A reminder you set for December 20.",
     "Warm up in the box": "Finished work from Builder. You can look, but you don't have to.",
     "Label the jack": "Already closed by Coordinator. You can look, but you don't have to.",
     "Loud hum": "A new bug from Builder, not planned yet.",
@@ -291,23 +277,23 @@ test("approving a plan lets its agent start, and sending it back doesn't (B139)"
     return got;
   };
   expect(said(first, planChoice.go)).toEqual([
-    "If you approve, Builder can start on SY-1. You check the result before it's done.",
+    "If you approve, Builder can start on SY-1. You'll still review the finished work.",
     false,
     true,
     "Builder can start on SY-1.",
   ]);
   // What it waits for first still has to be done, so approving alone starts nothing.
   expect(said(trim, planChoice.go)).toEqual([
-    "If you approve, Builder can start on SY-2 once SY-1 is done. You check the result before it's done.",
+    "If you approve, Builder can start on SY-2 once SY-1 is done. You'll still review the finished work.",
     false,
     false,
     "Builder can start on SY-2 once SY-1 is done.",
   ]);
   expect(said(first, planChoice.no)).toEqual([
-    "No agent starts on SY-1 until you've approved a new plan.",
+    "Agents can't start on SY-1 until you approve a new plan.",
     false,
     false,
-    "Builder gets your note.",
+    "Builder will get your note.",
   ]);
   // The result really does come to them.
   const r = asked(d, d.plan(first, "Use the smaller one", "Solder it in", tick()));
@@ -321,7 +307,7 @@ test("approving a plan lets its agent start, and sending it back doesn't (B139)"
   const late = asked(d, d.plan(jack, "Use a socket", "It fits", 10));
   d.act({ type: "level", level: "checkpoints" }, 11);
   expect([planPane(d.p, late, now(d, 11).standard)?.next, starts(d, jack)]).toEqual([
-    "You check less here now, so an agent may start without your answer.",
+    "You no longer have to approve plans here, so an agent may start without your answer.",
     true,
   ]);
 });
@@ -392,7 +378,7 @@ test("work that is done stays on the board for a week, and in the list after tha
   expect(checkNext(d.p, trim).text).toBe("If you approve, SY-1 is done.");
   does(d, { type: "close", id: trim, request });
   const done = { list: false, backlog: false, ideas: false };
-  const number = "SY-1 is done, so the filters leave it out.";
+  const number = "SY-1 is done, so the filters hide it.";
   expect(found(d, trim)).toEqual({ ...done, number, board: "Done" });
   const later = new Date(ms((doneDays + 1) * 24 * 60));
   expect(found(d, trim, later)).toEqual({ ...done, number, board: undefined });
@@ -454,7 +440,7 @@ test("approving a whole requirement does all that is said of it (B139)", () => {
   if (!check) throw Error("No check");
   const { opens } = read(d).find((r) => r.opens.pane === "verify") ?? {};
   expect(opens && whatItIs(opens, now(d)).text).toBe(
-    "A finished requirement to check, with 3 issues from Builder and Third.",
+    "A finished requirement to review, with 3 issues from Builder and Third.",
   );
   expect(wholeNext(d.p, check, closesWith(d.p, check, {})).text).toBe(
     "If you approve, SY-R1 is met and these 3 issues are done.",
@@ -475,7 +461,7 @@ test("a requirement that still has open work isn't said to be met (B139)", () =>
   // Something new is planned for it while they look.
   const more = d.piece("Fit a switch", [day]);
   expect(wholeNext(d.p, check, []).text).toBe(
-    "If you approve, SY-2 is done. SY-R1 isn't met yet, because SY-3 isn't done.",
+    "If you approve, SY-2 is done. SY-R1 isn't met yet because SY-3 isn't done.",
   );
   does(d, { type: "close", id: sleep, request: check.requests[0]?.id });
   expect([stage(d, sleep), stage(d, more)]).toEqual(["Done", "To do"]);
@@ -529,7 +515,7 @@ test("approving in a coordinator's place leaves the requirement to the owner (B1
   d.p = p;
   d.change(warm, { stage: "Done" }, tick());
   expect(checkNext(d.p, trim).text).toBe(
-    "If you approve, SY-1 is done. SY-R1 still needs your check after that.",
+    "If you approve, SY-1 is done. SY-R1 still needs your review after that.",
   );
   does(d, { type: "close", id: trim, request: r?.id });
   expect(stage(d, trim)).toBe("Done");
@@ -601,7 +587,7 @@ test("accepting a requirement or a change to one does what is said, and makes no
   expect(view(tune).status).toBe("verified");
   d.propose({ title: "Stay in tune for a day" }, "They play longer", tune, 8);
   expect(text()).toBe(
-    "If you approve it, SY-R3 changes as shown. You have to check it again then.",
+    "If you approve it, SY-R3 changes as shown. You have to review it again then.",
   );
   expect(proposalNext(d.p, view(tune), { same: true }).text).toBe(
     "If you approve it, SY-R3 changes as shown.",
@@ -613,7 +599,7 @@ test("accepting a requirement or a change to one does what is said, and makes no
   settle(tune, { same: true });
   expect(view(tune).status).toBe("verified");
   expect(proposalNext(p, view(tune), { nothing: true }).text).toBe(
-    "If you keep the old text, nothing about SY-R3 changes.",
+    "If you keep the current text, nothing about SY-R3 changes.",
   );
 });
 
@@ -699,7 +685,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   expect(found(d, id)).toEqual({
     ...{ list: false, board: undefined, backlog: false, ideas: true },
-    number: "SY-4 is an idea, so the filters leave it out.",
+    number: "SY-4 is an idea, so the filters hide it.",
   });
   const drop = give({ outcome: "drop" });
   expect(drop).toMatchObject({
@@ -709,7 +695,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   expect(found(d, id)).toEqual({
     ...{ list: false, board: undefined, backlog: false, ideas: false },
-    number: "SY-4 won't be done, so the filters leave it out.",
+    number: "SY-4 won't be done, so the filters hide it.",
   });
   // Into something that waits itself, nobody works on that yet either.
   const more = d.bug("Soft hiss", "", { minutes: -30 });
@@ -782,31 +768,14 @@ test("the button for an answer has its real name (B139)", () => {
   ]);
 });
 
-test("a note becomes a comment, or an issue of its own (B139)", () => {
-  const d = new TriageDesk(at);
-  const jack = d.issue("Wire the jack");
-  const note = { file: "solder.md", text: "The joint is cold" };
-  expect([noteNext({ key: "SY-1" }).text, noteNext({ key: undefined }).text]).toEqual([
-    "If you add it, the note becomes a comment on SY-1.",
-    "If you make it an issue, its title comes from the first line of the note.",
-  ]);
-  does(d, noteWork(note, jack));
-  const { work: last } = d.p.history.at(-1) ?? {};
-  expect(last).toMatchObject({ type: "comment", item: { id: jack } });
-  const made = does(d, noteWork(note));
-  expect(itemOf(d, made)).toMatchObject({ kind: "Issue", stage: "To do" });
-  // It is planned at once, not a suggestion to sort first.
-  expect(itemOf(d, made).suggestion).toBeUndefined();
-});
-
-test("work that was handed over leaves the Inbox once somebody works on it or changes it (B139)", () => {
+test("work that was handed over leaves the Inbox once someone works on it or changes it (B139)", () => {
   const d = new TriageDesk(at);
   const glass = d.issue("Order the glass");
   d.claim(glass, -48);
   d.act({ type: "handoff", id: glass, worker: alex, note: "Needs a card" }, -47, "Builder");
   const asks = () => read(d).filter(({ opens }) => opens.pane === "handoff").length;
   expect(handoffNext(d.p, glass).text).toBe(
-    "SY-1 leaves the Inbox once somebody works on it or changes it.",
+    "SY-1 leaves the Inbox once someone works on it or changes it.",
   );
   const { p } = d;
   expect(asks()).toBe(1);
@@ -838,8 +807,8 @@ test("what Hub can't do itself says who does, at awkward values too (B139)", () 
   ]);
   const places = [session(), session({ surface: "vscode", machine: "Studio" })];
   expect(places.map((one) => sessionNext(one).text)).toEqual([
-    "Answer in Claude Code. Once it continues, you won't see it here any more.",
-    "Answer in Claude Code, in VS Code on Studio. Once it continues, you won't see it here any more.",
+    "Answer in Claude Code. Once it continues, you will no longer see it here.",
+    "Answer in Claude Code, in VS Code on Studio. Once it continues, you will no longer see it here.",
   ]);
   expect(replyNext({ who: "Planner" }).text).toBe(
     "Planner gets your reply. A reply doesn't approve any work.",
@@ -847,7 +816,7 @@ test("what Hub can't do itself says who does, at awkward values too (B139)", () 
   const d = new TriageDesk(at);
   const jack = d.issue("Wire the jack");
   expect(reviewerNext(d.p, jack, "Tester").text).toBe(
-    "Tester is checking this. If that takes too long, open SY-1 and approve it or send it back yourself.",
+    "Tester is reviewing this. If that takes too long, open SY-1 and approve it or send it back yourself.",
   );
   // An agent that gave no name, and work nobody has in hand.
   d.claim(jack, -50);
@@ -869,7 +838,7 @@ test("many names and many pieces are counted, and a requirement that shares work
   const [check] = checksOf(d.p);
   if (!row || !check) throw Error("No check");
   expect(whatItIs(row.opens, now(d)).text).toBe(
-    "2 finished requirements to check, with 1 issue from Builder.",
+    "2 finished requirements to review, with 1 issue from Builder.",
   );
   expect(wholeNext(d.p, check, []).text).toBe(
     "If you approve, SY-R1 and SY-R2 are met and SY-1 is done.",
@@ -882,7 +851,7 @@ test("many names and many pieces are counted, and a requirement that shares work
   const { opens } = only ?? {};
   const said = opens && whatItIs(opens as Opens, now(three));
   expect(said).toEqual({
-    text: "A finished requirement to check, with 3 issues from 3 agents.",
+    text: "A finished requirement to review, with 3 issues from 3 agents.",
     names: [],
   });
 });
@@ -906,7 +875,7 @@ test("an issue's panel says of it what the Inbox says, and nothing when nothing 
   expect([filter, jack, lamp, ...hums].map(says)).toEqual([
     "A plan from Builder to approve. Nothing is built yet.",
     "A question from Builder.",
-    "Finished work from Builder to check, with 1 picture.",
+    "Finished work from Builder to review, with 1 picture.",
     ...hums.map(() => "A new bug from Builder, not planned yet."),
   ]);
   expect([calm, later].map(says)).toEqual([undefined, undefined]);
@@ -920,6 +889,6 @@ test("an issue's panel says of it what the Inbox says, and nothing when nothing 
   for (const piece of pieces) {
     const said = waitsOn(read(whole), piece.on, now(whole));
     expect(said).toEqual(requestIs(whole.p, piece, now(whole)));
-    expect(said?.text).toMatch(/^Finished work from (Builder|Third) to check\.$/);
+    expect(said?.text).toMatch(/^Finished work from (Builder|Third) to review\.$/);
   }
 });

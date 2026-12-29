@@ -3,13 +3,17 @@ import { openHub } from "./fixtures/hub-page";
 import { openRow, pane } from "./fixtures/inbox";
 import {
   entry,
-  fold,
   goTo,
   issue,
   issueRow,
   issuesView,
+  markDone,
+  move,
+  moveButton,
   needYou,
-  status,
+  says,
+  strip,
+  sureDone,
   view,
 } from "./fixtures/nav";
 
@@ -19,8 +23,11 @@ const soon = { timeout: 15_000 };
 type Hub = Awaited<ReturnType<typeof openHub>>;
 const grants = [{ name: "Builder" }, { name: "Nav" }];
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
-const thread = (page: Page, says: string) =>
-  issue(page).locator('details[data-fold="Messages"] .here-list > li').filter({ hasText: says });
+/** One entry of what can be done with the open issue. */
+const choice = (page: Page, name: string) =>
+  strip(issue(page)).getByRole("button", { name, exact: true });
+const thread = (page: Page, words: string) =>
+  issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
 const revision = (hub: Hub) => hub.list().projects[0]?.revision;
 const act = (hub: Hub, name: string, operation: string, id: string, more: object = {}) =>
   hub.agent(name, operation, { id, expectedRevision: revision(hub), ...more });
@@ -35,6 +42,7 @@ const stageOf = (hub: Hub, id: string) => hub.item(id)?.stage;
 const kinds = {
   "in the messages": {
     ask: (hub: Hub, _id: string, key: string, says: string) => writes(hub, key, says),
+    asked: "Nav asked you something here",
     opened: async (page: Page, says: string) => {
       const answer = thread(page, says).getByRole("form", { name: "Your answer" });
       await expect(answer.getByRole("textbox")).toBeFocused(soon);
@@ -46,14 +54,15 @@ const kinds = {
         ...{ question: says, why: "Both fit", default: "Brass", recommend: 0 },
         options: [{ title: "Brass" }, { title: "Steel" }],
       }),
+    asked: "Nav asked you a question, and you haven't answered it yet.",
     opened: async (page: Page, says: string) => {
-      await expect(view(page).getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible(soon);
+      await expect(view(page)).toHaveAccessibleName("Inbox", soon);
       await expect(pane(page)).toContainText(says);
     },
   },
 };
 
-for (const [how, { ask, opened }] of Object.entries(kinds)) {
+for (const [how, { ask, asked, opened }] of Object.entries(kinds)) {
   test(`Done in the panel and on the board opens a question ${how} instead (B150, W26)`, async ({
     page,
   }) => {
@@ -68,8 +77,17 @@ for (const [how, { ask, opened }] of Object.entries(kinds)) {
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
     await goTo(page, "Issues");
     await issueRow(page, "Rear cover").click();
-    await status(page).selectOption({ label: "Done" });
-    await opened(page, "Blue or green?");
+    // The page has the question at its top. One in the messages is in the way of nothing but Done.
+    if (how === "in the messages") {
+      await moveButton(page).click();
+      await expect(choice(page, "Mark as done")).toHaveAccessibleDescription(
+        "It's waiting for your answer.",
+      );
+      await expect(choice(page, "Start it myself")).toBeEnabled();
+    } else {
+      await expect(issue(page).getByRole("radio", { name: /^Brass/ })).toBeVisible(soon);
+      await expect(moveButton(page)).toHaveCount(0);
+    }
     expect(stageOf(hub, id)).toBe("To do");
 
     await goTo(page, "Issues");
@@ -101,31 +119,32 @@ for (const [how, { ask, opened }] of Object.entries(kinds)) {
     await view(page).getByRole("button", { name: "Cover", exact: true }).click();
     for (const name of ["RA-2 Rear cover", "RA-3 Front cover"])
       await view(page).getByRole("checkbox", { name }).check();
-    const ticked = page.getByRole("region", { name: "What is ticked" });
+    const ticked = page.getByRole("region", { name: "Selected issues" });
     await ticked.getByRole("button", { name: "Status", exact: true }).click();
-    const done = ticked.getByRole("button", { name: /^Done/ });
+    const done = ticked.getByRole("button", { name: /^Mark as done/ });
     await expect(done).toContainText("1 of 2");
     await done.click();
+    await sureDone(page);
     await expect(bar(page)).toContainText(
-      "You closed 1 of 2 issues. RA-2 waits for your answer.",
+      "You closed 1 of 2 issues. RA-2 is waiting for your answer.",
       soon,
     );
     expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "Done"]);
     await bar(page).getByRole("button", { name: "Open RA-2" }).click();
     await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
-    await expect(issue(page).locator(".panel-asks")).toContainText("A question from Nav");
+    await expect(says(issue(page))).toContainText(asked);
     await page.keyboard.press("Escape");
 
     // The epic says what comes first, for what is in it and for itself.
     await view(page).getByRole("button", { name: "Close epic", exact: true }).click();
     const closing = page.getByRole("dialog", { name: "Close “Cover”" });
     await expect(closing).toContainText("This has to be settled first.");
-    await expect(closing.getByRole("listitem")).toContainText("It waits for your answer.");
+    await expect(closing.getByRole("listitem")).toContainText("It's waiting for your answer.");
     await closing.getByRole("button", { name: "OK" }).click();
     ask(hub, epic, "RA-1", "Is the epic blue?");
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(2), soon);
     await view(page).getByRole("button", { name: "Close epic", exact: true }).click();
-    await expect(closing).toContainText("The epic itself waits for your answer.");
+    await expect(closing).toContainText("The epic itself is waiting for your answer.");
     expect(stageOf(hub, epic)).toBe("To do");
     hub.close();
   });
@@ -137,9 +156,9 @@ const failing = () => {
 };
 const never = (sure?: string) => (sure ? { unreadable: true as const } : []);
 const check = (key: string) =>
-  `Hub couldn't check whether an agent asked you something about ${key}, so nothing was changed.`;
+  `Hub couldn't check whether an agent has a question about ${key}, so nothing was changed.`;
 const blind = (key: string) =>
-  `Hub can't read the messages of “Radio”, so it can't tell whether somebody asked you something about ${key} first. Nothing was changed.`;
+  `Hub can't read the messages in “Radio”, so there may be a question about ${key} that you haven't seen. Nothing was changed.`;
 /** An issue that waits for the owner without a check: only they put it in Review. */
 const inReview = (hub: Hub) => hub.issue("Rear cover", undefined, { stage: "Review" });
 /** The ways to finish a single issue, and what the button is called that goes on anyway. */
@@ -149,7 +168,7 @@ const ways = {
     async press(page: Page) {
       await goTo(page, "Issues");
       await issueRow(page, "Rear cover").click();
-      await status(page).selectOption({ label: "Done" });
+      await markDone(page);
     },
     anyway: "Set to Done anyway",
   },
@@ -160,6 +179,7 @@ const ways = {
       await issuesView(page, "Board");
       const done = view(page).getByRole("region", { name: "Done", exact: true });
       await issueRow(page, "Rear cover").dragTo(done);
+      await sureDone(page);
     },
     anyway: "Set to Done anyway",
   },
@@ -177,7 +197,6 @@ const ways = {
     async press(page: Page) {
       await goTo(page, "Issues");
       await issueRow(page, "Rear cover").click();
-      await fold(page, "Activity");
       await issue(page).getByRole("button", { name: "Approve and close" }).click();
     },
     anyway: "Approve anyway",
@@ -201,10 +220,10 @@ for (const [how, { make, press, anyway }] of Object.entries(ways)) {
     writes(hub, "RA-1", "Blue or green?");
     const before = stageOf(hub, id);
     await press(page);
-    // The board only opens it, as when it knew before.
-    if (how !== "on the board")
+    // A move only opens it, as when it knew before.
+    if (how !== "on the board" && how !== "with its status")
       await expect(bar(page)).toContainText(
-        "Nav asked you something about RA-1, so nothing was changed. Answer that first.",
+        "Nav has a question for you about RA-1, so nothing was changed. Answer it first.",
         soon,
       );
     await expect(issue(page)).toBeVisible(soon);
@@ -268,9 +287,10 @@ test("several at once and an epic go on anyway too where the messages can't be r
   Object.assign(hub, { waiting: never });
   for (const name of ["RA-2 Rear cover", "RA-3 Front cover"])
     await view(page).getByRole("checkbox", { name }).check();
-  const ticked = page.getByRole("region", { name: "What is ticked" });
+  const ticked = page.getByRole("region", { name: "Selected issues" });
   await ticked.getByRole("button", { name: "Status", exact: true }).click();
-  await ticked.getByRole("button", { name: /^Done/ }).click();
+  await ticked.getByRole("button", { name: /^Mark as done/ }).click();
+  await sureDone(page);
   await expect(bar(page)).toContainText(blind("them"), soon);
   expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "To do"]);
   await bar(page).getByRole("button", { name: "Set to Done anyway" }).click();
@@ -300,12 +320,18 @@ test("a question in the messages holds back nothing but what finishes the work (
   await goTo(page, "Issues");
   await issuesView(page, "Board");
   await issueRow(page, "Rear cover").click();
-  for (const to of ["To do", "Doing", "Review"]) {
-    await status(page).selectOption({ label: to });
+  for (const [does, to] of [
+    ["Reopen", "To do"],
+    ["Start it myself", "Doing"],
+    ["Move to Review", "Review"],
+  ] as const) {
+    await move(page, does);
     await expect.poll(() => stageOf(hub, id), soon).toBe(to);
   }
-  await status(page).selectOption({ label: "Done" });
-  await kinds["in the messages"].opened(page, "It broke again. May I open this?");
+  await moveButton(page).click();
+  await expect(choice(page, "Mark as done")).toHaveAccessibleDescription(
+    "It's waiting for your answer.",
+  );
   expect(stageOf(hub, id)).toBe("Review");
   hub.close();
 });
@@ -331,7 +357,7 @@ test("an approval isn't saved when Hub can't look for questions, and goes on wit
   const was = hub.waiting;
   Object.assign(hub, { waiting: failing });
   await expect(bar(page)).toContainText(
-    "Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about RA-1.",
+    "Hub couldn't check whether an agent has a question about RA-1, so your answer wasn't saved.",
     soon,
   );
   expect(stageOf(hub, id)).toBe("Review");
@@ -339,7 +365,7 @@ test("an approval isn't saved when Hub can't look for questions, and goes on wit
   Object.assign(hub, { waiting: never });
   await bar(page).getByRole("button", { name: "Try again" }).click();
   await expect(bar(page)).toContainText(
-    "Your answer wasn't saved. Hub can't read the messages of “Radio”, so it can't tell whether somebody asked you something about RA-1 first.",
+    "Your answer wasn't saved. Hub can't read the messages in “Radio”, so there may be a question about RA-1 that you haven't seen.",
     soon,
   );
   await expect(bar(page).getByRole("button", { name: "Approve anyway" })).toBeVisible();
@@ -372,17 +398,19 @@ for (const where of ["closed", "on another issue"])
     await goTo(page, "Issues");
     await issueRow(page, "Rear cover").click();
     Object.assign(hub, { waiting: failing });
-    await status(page).selectOption({ label: "Done" });
+    await markDone(page);
     await expect(bar(page)).toContainText("Hub couldn't check", soon);
     await issue(page).getByRole("button", { name: "Close", exact: true }).click();
     if (where !== "closed") await issueRow(page, "Front cover").click();
-    // Meanwhile it goes to somewhere else, so it isn't what they pressed for any more.
+    // Meanwhile it goes to somewhere else, so it is no longer what they pressed for.
     act(hub, "Builder", "claim", id);
     await expect(issueRow(page, "Rear cover")).toContainText("Builder", soon);
     hub.waiting = was;
     await bar(page).getByRole("button", { name: "Try again" }).click();
-    await expect(bar(page)).toContainText("RA-1: Builder just set Status to “Doing”", soon);
-    await expect(bar(page)).toContainText("so nothing was saved");
+    await expect(bar(page)).toContainText(
+      "Someone already moved RA-1 to In progress, so Hub left it there.",
+      soon,
+    );
     expect(stageOf(hub, id)).toBe("Doing");
     if (where !== "closed") await expect(issue(page).getByRole("alert")).toHaveCount(0);
     await bar(page).getByRole("button", { name: "Open RA-1" }).click();
@@ -403,7 +431,7 @@ const approves = {
     await view(page).getByRole("button", { name: "Cover", exact: true }).click();
     const about = view(page).locator('[data-part="about"]');
     await about.locator("> summary").click();
-    await about.locator('details[data-fold="Activity"] > summary').click();
+    await about.locator('details[data-fold="History"] > summary').click();
     return about;
   },
 };
@@ -426,7 +454,7 @@ for (const [where, opened] of Object.entries(approves))
     wrote(hub, { type: "comment", id, note: "The lid is loose" });
     await bar(page).getByRole("button", { name: "Approve anyway" }).click();
     await expect(bar(page)).toContainText(
-      "RA-1: Nav changed this just now, so nothing was saved.",
+      "RA-1: Nav just changed this, so nothing was saved.",
       soon,
     );
     expect(stageOf(hub, id)).toBe("Review");
@@ -440,16 +468,14 @@ test("what the owner adds to a note while an approval waits is still there after
   const hub = await openHub(page, {
     before: (hub) => {
       hub.grants = grants;
-      id = hub.issue("Rear cover", undefined, { stage: "Review" });
+      id = hub.issue("Cover", undefined, { kind: "Epic", stage: "Review" });
     },
   });
-  await goTo(page, "Issues");
-  await issueRow(page, "Rear cover").click();
-  await fold(page, "Activity");
-  const box = issue(page).getByRole("textbox", { name: /^Note/ });
+  const about = await approves["the page of an epic"](page);
+  const box = about.getByRole("textbox", { name: /^Note/ });
   await box.fill("Fine");
   Object.assign(hub, { waiting: never });
-  await issue(page).getByRole("button", { name: "Approve and close" }).click();
+  await about.getByRole("button", { name: "Approve and close" }).click();
   await expect(bar(page)).toContainText("Hub can't read the messages", soon);
   await box.fill("Fine, but file the edge down next time");
   await bar(page).getByRole("button", { name: "Approve anyway" }).click();

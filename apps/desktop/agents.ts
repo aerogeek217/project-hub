@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { change, coverKey, type Project, type WorkResult } from "../../packages/contracts";
+import { change, coverKey, type WorkResult } from "../../packages/contracts";
 import {
   type Access,
   type AccessState,
   type Activity,
   type AgentPause,
   agentEnvelope,
+  isCommand,
   isRunner,
   longMethods,
   type Method,
@@ -22,7 +23,6 @@ import {
 import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery } from "../../packages/contracts/discovery";
 import { locationAction } from "../../packages/contracts/locations";
-import { moveCommand } from "../../packages/contracts/moves";
 import type { WaitReply } from "../../packages/contracts/news";
 import {
   type PlanningEntry,
@@ -30,49 +30,46 @@ import {
   planningCommand,
 } from "../../packages/contracts/planning";
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
+import { publishCall } from "../../packages/contracts/publishing";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { waitCall } from "../../packages/contracts/wait";
-import { type ReviewSetting, workCommand } from "../../packages/contracts/work";
+import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../packages/core";
 import {
-  changeAt,
-  claimLost,
   dispatch,
   hiddenIn,
-  historySince,
-  keyForId,
-  keyOf,
-  namesImages,
   type Owner,
   type PictureSource,
   type Pictures,
   picturesFor,
   type Reach,
   refusalWords,
-  whyNot,
 } from "../../packages/core/clients";
-import { closedSays } from "../../packages/core/coordinators";
 import { crewIn, saidBy } from "../../packages/core/crew";
-import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
+import { type Colleague, reachOf, thereOf } from "../../packages/core/elsewhere";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { type HeardBack, hearsBack, takenBackIn } from "../../packages/core/hearsBack";
 import { HowOften } from "../../packages/core/howOften";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
-import { shortHistory } from "../../packages/core/known";
 import { InvalidPlan, journalFor } from "../../packages/core/planning";
-import { isSpot, requestRef, requests } from "../../packages/core/requests";
-import { requirements } from "../../packages/core/requirements";
-import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
+import { noChange, projectRow, projectSaid } from "../../packages/core/projectTool";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
-import { thereIn, withAsker } from "../../packages/core/trail";
-import { stageSaid, triageReply } from "../../packages/core/triageTools";
-import { waitCommand, waitingGuide } from "../../packages/core/waiting";
+import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
+import { type There, thereIn } from "../../packages/core/trail";
+import { endCommand, waitCommand, waitingGuide } from "../../packages/core/waiting";
 import { waitReply } from "../../packages/core/waitNews";
 import { thereMs } from "../../packages/core/waits";
-import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
+import {
+  agentWork,
+  compact,
+  lookUp,
+  workFailure,
+  workSaid,
+  workWrong,
+} from "../../packages/core/workTool";
 import { wrongInput } from "../../packages/core/wrongInput";
 import { listen } from "../../packages/platform/channel";
 import type { AgentRules } from "./agentRules";
@@ -126,25 +123,19 @@ export type Caller = {
   project?: { id: string | null; title: string | null };
   /** True while the owner has paused agents; gated requests then fail at once. */
   paused?: () => boolean;
+  /**
+   * Whether an agent still has its access and isn't paused. Unlike `authorize`, it can be asked after
+   * the call was answered, for what goes on by itself (PH-113).
+   */
+  live?: () => boolean;
   /** Set when a held request ends without approval; the agent gets this reason. */
   held?: { decision: "denied" | "expired" | "paused"; comment?: string };
 };
+export { workFailure };
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
 /** The agent a desktop write is attributed to; the owner's own calls have none (B47). */
 export function agentName(caller: Caller) {
   return caller.client ? (caller.name ?? "Agent") : undefined;
-}
-/**
- * The desktop's reply to a work write that failed: the reason, and why in plain
- * words where the reason alone doesn't say what to do. They reach an agent through
- * `desktop` as they reach it through the issue tools (B60). The owner's window has
- * words of its own for a reason that comes without.
- */
-export function workFailure(e: unknown, agent = true): WorkResult {
-  if (e instanceof Conflict) return { ok: false, reason: "conflict" };
-  if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e) };
-  const why = agent ? whyNot(e.reason, e.why) : e.why;
-  return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }
 /** Where the definitions are kept, as far as `definitionsReply` needs to know. */
 type Definitions = {
@@ -180,6 +171,7 @@ type Plans = {
     agent: string | undefined,
     authorize: () => void,
     session: string | undefined,
+    through?: Through,
   ) => Promise<PlanningEntry>;
 };
 /**
@@ -190,26 +182,27 @@ export async function planReply(
   caller: Caller,
   store: Plans,
   input: unknown,
+  through?: Through,
 ): Promise<PlanningResult> {
   const parsed = planningCommand.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
   // The session comes from the connection, as for any write, and never from what was sent (B65).
   const session = caller.holder && holderSession(caller.holder);
   try {
-    const entry = await store.plan(parsed.data, agentName(caller), caller.authorize, session);
+    const { authorize } = caller;
+    const entry = await store.plan(parsed.data, agentName(caller), authorize, session, through);
     return { ok: true, entry };
   } catch (e) {
     if (e instanceof WorkError && e.reason === "forbidden" && e.why)
       return { ok: false, reason: "forbidden", why: e.why };
     if (e instanceof Conflict) return { ok: false, reason: "conflict" };
     if (e instanceof InvalidPlan) return { ok: false, reason: "invalid" };
-    return { ok: false, reason: "storage", ...storageWhy(e) };
+    return { ok: false, reason: "storage", ...storageWhy(e, agentName(caller) !== undefined) };
   }
 }
 /**
- * The desktop's reply to a work write, from the owner's window or from an agent
- * with full access. An agent whose claim is not its own any more is told so, as
- * by the `claim` tool, though the write that made it stands (PH-6).
+ * The desktop's reply to a work write, from the owner's window or from an agent with full access:
+ * see `agentWork`, which says the rest.
  */
 export function workReply(
   store: Pick<Owner, "get" | "work">,
@@ -218,80 +211,8 @@ export function workReply(
 ): WorkResult {
   const input = workCommand.safeParse(args[0]);
   if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
-  const by = caller.holder ?? caller.client ?? "desktop-owner";
-  try {
-    // An agent comes here only with full access, which settling something in triage needs (B64).
-    const agent = agentName(caller);
-    const full = agent !== undefined;
-    const project = store.work(input.data, by, agent, undefined, undefined, full);
-    const { action, projectId } = input.data;
-    const lost =
-      caller.client && action.type === "claim"
-        ? claimLost(store.get(projectId) ?? project, action.id, by)
-        : null;
-    return lost ? { ok: false, ...lost } : { ok: true, project };
-  } catch (e) {
-    // A refusal an agent can't act on from its reason alone says why (B60).
-    return workFailure(e, !!caller.client);
-  }
-}
-/**
- * An agent gets a summary of the project it changed and the item it touched,
- * not the whole project and its history; `project` reads the rest (B47). A
- * work write also says which request it opened, whether it closed the owner's
- * work without the owner's check (B60), what requirements the item serves,
- * which requirement it proposed or would change, and that a review with
- * `criteria` closed the item without a check, so nobody reads them (B62).
- * `more` is what else a write came to: an answer in triage (B64), and who checks work that was
- * filed, claimed or changed (B155).
- */
-function compact(
-  result: unknown,
-  itemId?: string,
-  requestId?: string,
-  criteria = false,
-  more?: (changed: Project) => object | undefined,
-) {
-  const p = field(result, "project");
-  if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
-  const changed = p as Project;
-  const item = itemId ? workspace(changed).items.get(itemId) : undefined;
-  const raised = requestId ? requests(changed).get(requestId) : undefined;
-  // It isn't told that Hub picked its close for the owner to look at. `requests` shows it (B63).
-  const opened = raised && !isSpot(raised) ? raised : undefined;
-  const last = changed.history.at(-1)?.work;
-  const about =
-    requestId && last?.type === "requirement"
-      ? requirements(changed).get(last.requirement.id)
-      : undefined;
-  return {
-    ...(result as object),
-    project: {
-      id: changed.id,
-      title: changed.title,
-      key: changed.key,
-      revision: changed.revision,
-    },
-    ...(item && itemId
-      ? {
-          item: {
-            id: itemId,
-            key: keyOf(changed, itemId),
-            title: item.title,
-            ...stageSaid(item),
-            ...(item.kind === "Epic" ? { lane: item.lane } : {}),
-            ...citedKeys(changed, item),
-          },
-        }
-      : {}),
-    // An agent only proposes, so what it touched waits for the owner.
-    ...(about ? { requirement: proposedReply(changed, about) } : {}),
-    ...(opened ? { request: requestRef(opened) } : {}),
-    // Closed by this agent, not checked by the owner. That its own check counts it is told too.
-    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true, says: closedSays } : {}),
-    ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
-    ...more?.(changed),
-  };
+  const holder = caller.holder ?? caller.client ?? "desktop-owner";
+  return agentWork(store, { holder, name: agentName(caller) }, input.data);
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
@@ -307,11 +228,11 @@ export const inputs = {
   plan: planningCommand,
   work: workCommand,
   discover: discovery,
-  destinations: moveCommand,
   manageLocation: locationAction,
   checkLocations: z.string().min(1),
   shortcut,
   backup: empty,
+  publish: publishCall,
 } satisfies Record<Method, z.ZodType>;
 
 /** Desktop methods that change nothing and spend nothing; answered while paused. */
@@ -322,9 +243,6 @@ const desktopReads = new Set<Method>(["planning", "cover", "checkLocations"]);
  * channel holds 16 connections, and the rest stays free for reads and issues, whatever waits.
  */
 const longMost = 12;
-/** Said with what is wrong in the input of a desktop method. */
-const lookUp = "schema gives all that this method takes.";
-
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
     ? Reflect.get(value, key)
@@ -344,8 +262,6 @@ function outcome(value: unknown) {
     return field(value, "reason") ?? status ?? "unavailable";
   }
 }
-/** How many of the owner's last levels for all projects Hub keeps, for whoever waits. */
-const levelsMost = 10;
 /** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
 const heardMost = 20;
 /** Hub looks at the clock each minute, so after a gap this long the computer slept (B163). */
@@ -367,6 +283,10 @@ export class Sessions {
       Catalog & {
         /** Whether the owner took a project out of Hub (B145). */
         isRemoved?(id: string): boolean;
+        /** Ends what agents keep their work for while they wait, by who holds it (B182). */
+        endWaits?(whose: (client: string) => boolean, projectId?: string): void;
+        /** The projects that sync where one does, each of which has to be ended by itself (B106). */
+        syncedWaits?(): string[];
       },
     private invoke: Invoke,
     private now = Date.now,
@@ -395,6 +315,8 @@ export class Sessions {
     private commits?: Pick<CommitsSource, "list">,
     /** The program that runs the client, for the command that waits (B180). */
     private client?: { runtime: string; script: string },
+    /** Sends what changes a project that syncs to the server first (B106). */
+    private through: Through = atOnce,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -436,17 +358,27 @@ export class Sessions {
   private changed(project: unknown) {
     this.changedIn.set(typeof project === "string" ? project : "", ++this.changes);
   }
+  /** Who else works in a project that syncs, on other computers and in the cloud (B106). */
+  elsewhere: (projectId: string) => readonly Colleague[] = () => [];
+  /** Why agents can only read a project now, in words for them (B106). */
+  closed: (projectId: string) => string | undefined = () => undefined;
   /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
-  coordinator() {
-    return [...this.active.values()].some(({ info }) => !info.scope);
+  coordinator(projectId?: string) {
+    return (
+      [...this.active.values()].some(({ info }) => !info.scope) ||
+      (projectId !== undefined &&
+        this.elsewhere(projectId).some(({ level }) => level === "coordinate"))
+    );
   }
   /**
    * Who with access Hub has heard from lately, for what waits to be sorted (B129) or checked (B138).
    * A remembered app is open from the start, and counts by when Hub heard from it last, also before
-   * that start (B89).
+   * that start (B89). For a project that syncs, those elsewhere are in it too.
    */
-  there() {
-    return thereIn(this.infos());
+  there(projectId?: string): There {
+    const here = thereIn(this.infos());
+    const others = projectId === undefined ? [] : this.elsewhere(projectId);
+    return others.length ? [...here, ...thereOf(others, projectId ?? "", this.now())] : here;
   }
   /**
    * When Hub last heard from each session of a grant, and under "" a call that named none, or the
@@ -477,10 +409,37 @@ export class Sessions {
       }
     return at;
   }
-  /** Looks at the clock, which `main` has it do each minute. */
+  /** Looks at the clock, which `main` has it do each minute, and at which access is over by then. */
   tick() {
     this.clock();
+    if (this.endsLater) this.endWaits();
+    for (const { info } of this.active.values())
+      if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
   }
+  /**
+   * An agent that said it waits keeps its work for up to four hours, but not once it is paused or its
+   * access is gone, also from before Hub started. Then its claim lasts as long as any other (B182).
+   */
+  endWaits() {
+    const over = (client: string) =>
+      this.paused || !this.active.has(client.split("/")[0] ?? client);
+    this.endsLater = false;
+    // Agents are paused, and access is taken away, all the same. The claims run out by themselves.
+    // Where only the server can't be reached, Hub tries again (B106).
+    const ends = (projectId?: string) =>
+      this.through(() => this.db.endWaits?.(over, projectId)).catch((error) => {
+        if (error instanceof SyncClosed) this.endsLater = true;
+      });
+    void ends();
+    // Each one that syncs waits for the server alone, and keeps no other from it.
+    try {
+      for (const id of this.db.syncedWaits?.() ?? []) void ends(id);
+    } catch {
+      // The file is busy or damaged, and the next minute's look finds out more.
+      this.endsLater = true;
+    }
+  }
+  private endsLater = false;
   /**
    * Since when agents could work: without a break Hub ran, the computer was awake and they weren't
    * paused (B163). It isn't kept, so half an hour in which nobody works counts from Hub's start.
@@ -489,25 +448,11 @@ export class Sessions {
     this.clock();
     return this.paused ? Number.POSITIVE_INFINITY : this.free;
   }
-  /** What the owner's level for all projects was, and since when, as calls came in (B180). */
-  private levels: { at: number; review: ReviewSetting | undefined }[] = [];
-  private noteLevel(at: number) {
-    const { review } = this.db.preferences();
-    const last = this.levels.at(-1);
-    const same = (key: keyof ReviewSetting) => last?.review?.[key] === review?.[key];
-    if (last && same("level") && same("coordinator")) return;
-    this.levels = [...this.levels.slice(1 - levelsMost), { at, review }];
-  }
-  /** As it was at a time, or the first that Hub knows of since it started. */
-  private reviewAt(at: number) {
-    return (this.levels.filter((one) => one.at <= at).at(-1) ?? this.levels[0])?.review;
-  }
   /** Hub's window waits while a project is searched, so nobody may keep Hub at that (B162). */
   private searches = new HowOften(searchesMost);
   /** Notes that a grant was used, and by which session. Only once the call was let through. */
   private hear(info: SessionInfo, session = "") {
     const at = this.clock();
-    this.noteLevel(at);
     const times = this.lastHeard.get(info) ?? new Map<string, number>();
     times.delete(session);
     times.set(session, at);
@@ -568,12 +513,22 @@ export class Sessions {
     if (!on && this.paused) this.free = at;
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
+    if (on) this.endWaits();
+  }
+  get isPaused() {
+    return this.paused;
+  }
+  /** Whether an agent said something in the last minutes, so that news should come soon (B106). */
+  isUsed() {
+    const since = this.now() - 5 * 60_000;
+    return this.infos().some(({ last }) => (last ?? 0) > since);
   }
   /**
    * Whether an agent of this name has an open grant that can read a project's
    * feed (PH-8), or its discussions, which any grant for it can (PH-15).
    */
   private reaches(name: string, projectId: string, discussions = false) {
+    if (reachOf(this.elsewhere(projectId))(name, projectId, discussions)) return true;
     return [...this.active.values()].some(
       ({ info: { name: held, scope } }) =>
         (held === name || (discussions && fold(held) === fold(name))) &&
@@ -597,6 +552,8 @@ export class Sessions {
       this.cleanup?.(key);
       for (const [event, agent] of this.running) if (agent === key) event.status = "Revoked";
     }
+    // Without an ID Hub closes, and remembered agents come back.
+    if (id !== undefined) this.endWaits();
   }
   /**
    * Open a grant's channel. A remembered app (ADR 0038) brings its own ID and
@@ -651,7 +608,7 @@ export class Sessions {
       ...reply,
       ...this.rules?.with(info, parsed.data, reply),
       ...(operation === "claim" && reply.ok && !session ? { noSession: true } : {}),
-      ...(!client || client.tools < toolsLevel
+      ...(!client || (client.tools < toolsLevel && !isCommand(client))
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
     };
@@ -683,7 +640,6 @@ export class Sessions {
     };
     const db: Owner = Object.create(this.db, {
       upSince: { value: () => this.upSince() },
-      reviewAt: { value: (at: number) => this.reviewAt(at) },
     });
     const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
     try {
@@ -696,21 +652,24 @@ export class Sessions {
   private waitingPage(info: SessionInfo, session: string | undefined, project: string) {
     if (!this.client) return waitingGuide();
     const { grantFile } = info;
-    const about = { ...this.client, grantFile, session, project: project || undefined };
-    return waitingGuide({ command: waitCommand(about), file: !!grantFile });
+    const about = { ...this.client, grantFile, project: project || undefined };
+    return waitingGuide({
+      command: waitCommand({ ...about, session }),
+      ...{ end: endCommand(about), file: !!grantFile },
+    });
   }
   /** When the owner gave a remembered access, which is before Hub opened it now. */
   private given = new WeakMap<SessionInfo, number>();
   /**
    * What the sessions of an access were told of answers the owner took back, also before a restart
-   * (B166). Null for the runner: what it looks at under an agent's session wasn't given to that
-   * agent, which would miss it otherwise (B156).
+   * (B166). Null for the runner and for the command that ends a wait: what a program is told under
+   * an agent's session wasn't given to that agent, which would miss it otherwise (B156, B186).
    */
   private heardBack(
     info: SessionInfo,
     client: Parameters<typeof isRunner>[0],
   ): HeardBack | null | undefined {
-    if (isRunner(client)) return null;
+    if (isRunner(client) || isCommand(client)) return null;
     const { workflow } = this;
     if (!workflow) return undefined;
     return {
@@ -778,7 +737,9 @@ export class Sessions {
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
       const holder = session ? `${info.id}/${session}` : info.id;
-      this.hear(info, session);
+      // A program that says when a test run is over runs on without its agent (B186).
+      const command = operation === "endWait" && isCommand(client);
+      if (!command) this.hear(info, session);
       const heard = this.heardBack(info, client);
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
@@ -818,6 +779,8 @@ export class Sessions {
           full: !info.scope,
           // One from before it said so is older still.
           tools: client?.tools ?? 0,
+          ...(command ? { command: true as const } : {}),
+          ...(info.scope ? { ends: info.scope.expires } : {}),
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
@@ -825,13 +788,24 @@ export class Sessions {
         const db: Owner = Object.create(this.db, {
           upSince: { value: () => this.upSince() },
           heardBack: { value: heard },
+          closed: { value: this.closed },
           ...(isRunner(client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
-        const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
-          const reply = dispatch(db, grant, issued, found, reach, unmerged);
+        const send = async (found?: Pictures, unmerged?: CommitsResult | "failed") => {
+          const isRead = reads.has(operation);
+          const run = () => dispatch(db, grant, issued, found, reach, unmerged);
+          const reply = isRead
+            ? run()
+            : await this.through(() => {
+                // Others of the project can have gone first, and the owner may have revoked or paused
+                // the agent meanwhile (B106).
+                authorize();
+                return this.paused ? undefined : run();
+              });
+          if (!reply) return paused();
           if (!reply.ok) fail(field(reply, "reason"));
-          else if (!reads.has(operation)) this.changed(projectId);
+          else if (!isRead) this.changed(projectId);
           const guide = operation === "standard" && !("topic" in args);
           if (guide && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
@@ -850,14 +824,14 @@ export class Sessions {
           // it meanwhile, or take the project out of Hub (B164).
           const found = await this.commits.list(projectId).catch(() => "failed" as const);
           authorize();
-          return send(undefined, found);
+          return await send(undefined, found);
         }
         const wanted = this.pictures && picturesFor(this.db, grant, issued);
-        if (!this.pictures || !wanted) return send();
+        if (!this.pictures || !wanted) return await send();
         // Hub waits for its turn and reads the disk first, and the owner may revoke or pause the
         // agent meanwhile. The desk asks for the grant when the turn comes and before it gives a
         // path, and both are asked again here before anything is written (B61).
-        if (wanted === "folder") return send(await this.pictures.place(projectId, authorize));
+        if (wanted === "folder") return await send(await this.pictures.place(projectId, authorize));
         return await this.pictures.naming(wanted, authorize, (found) => {
           authorize();
           return this.paused ? paused() : send(found);
@@ -930,15 +904,7 @@ export class Sessions {
       if (operation === "projects") {
         const { offset = 0 } = tools.projects.parse(payload);
         const rows = list(this.db).projects;
-        const projects = rows
-          .slice(offset, offset + 50)
-          .map(({ id, title, revision, status, priority }) => ({
-            id,
-            title,
-            revision,
-            status,
-            priority,
-          }));
+        const projects = rows.slice(offset, offset + 50).map(projectRow);
         return {
           ok: true,
           requestId,
@@ -947,23 +913,14 @@ export class Sessions {
         };
       }
       if (operation === "project") {
-        const { projectId, since, revision } = tools.project.parse(payload);
+        const { projectId, ...asked } = tools.project.parse(payload);
         const p = this.db.get(projectId);
         if (!p) return missing();
         names(p);
-        const hears = takenBackIn(hearsBack(holder, p, requestId, heard));
-        const head = { ok: true, requestId, id: p.id, title: p.title, revision: p.revision };
-        if (revision !== undefined) {
-          const change = changeAt(p, revision);
-          return change
-            ? { ...head, change, ...hears }
-            : fail("unavailable", { why: "The project has no change with that revision." });
-        }
         // One from before can read whole only what `inspect` gives (B171).
         const whole = (client?.tools ?? 0) >= wholeLevel;
-        if (since !== undefined) return { ...head, ...historySince(p, since, 50, whole), ...hears };
-        const project = shortHistory(p, (inspected) => !inspected && !whole);
-        return { ok: true, requestId, project, ...hears };
+        const said = projectSaid(this.db, p, asked, { holder, requestId, heard, whole });
+        return said ?? fail("unavailable", { why: noChange });
       }
       if (operation === "schema") {
         const { method } = tools.schema.parse(payload);
@@ -982,14 +939,13 @@ export class Sessions {
       const { method, input: value, jpeg } = tools.desktop.parse(payload);
       if (jpeg !== undefined && method !== "save")
         return fail("invalid", { why: "Only save takes a jpeg." });
-      // Images go through review and decide, where Hub reads and checks them (B61).
-      if (method === "work" && namesImages(value))
-        return fail("invalid", { why: refusalWords.imagesInWork });
+      const wrong = method === "work" && workWrong(value);
+      if (wrong) return fail("invalid", { why: wrong });
       const { data, error } = inputs[method].safeParse(value);
-      if (error) {
-        const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
-        return fail("invalid", { why: why ?? `${wrongInput(error, value)} ${lookUp}` });
-      }
+      if (error)
+        return fail("invalid", {
+          why: hiddenIn(error) ?? `${wrongInput(error, value)} ${lookUp}`,
+        });
       const action = field(data, "action");
       const verb =
         typeof action === "string" ? action : (field(action, "type") ?? field(data, "type"));
@@ -1022,6 +978,7 @@ export class Sessions {
         name: info.name,
         authorize,
         paused: () => this.paused,
+        live: () => !this.paused && this.active.has(info.id),
         action: event.action,
         project: {
           id: typeof target === "string" ? target : null,
@@ -1048,44 +1005,14 @@ export class Sessions {
       if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));
       if (
-        !["planning", "cover", "checkLocations", "backup"].includes(method) &&
+        !["planning", "cover", "checkLocations", "backup", "publish"].includes(method) &&
         !(method === "preferences" && value === undefined)
       )
         this.changed(target ?? field(field(result, "project"), "id"));
-      const cmd = written;
-      const touched =
-        cmd && "id" in cmd.action && typeof cmd.action.id === "string"
-          ? cmd.action.id
-          : cmd?.action.type === "create"
-            ? cmd.requestId
-            : undefined;
-      const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
-      // The same words as from the `triage` tool: whether Hub settled it or kept it as advice.
-      const asker = { agent: info.name, client: holder, full: true };
-      const more = (changed: Project) => {
-        const standard = { review: this.db.preferences().review, now: Date.now() };
-        const type = cmd?.action.type;
-        if (type === "triage") return triageReply(changed, asker, standard);
-        // Closing an issue answers nothing that was asked there (B150).
-        if (type === "close" && touched) {
-          const as = { kind: "Agent" as const, name: info.name, grant: info.id, client: holder };
-          const place = () => ({ key: changed.key ?? null, title: changed.title });
-          // It is closed by now, so the reply says so also when Hub can't read this.
-          try {
-            const threads = readable(ownOnly(this.db), changed.id, info.name);
-            return openQuestionsOn(changed, threads, touched, as, place);
-          } catch {
-            return { talkFailed: refusalWords.noTalk };
-          }
-        }
-        if (type !== "create" && type !== "claim" && type !== "edit") return undefined;
-        const { items } = workspace(changed);
-        const item = touched ? items.get(touched) : undefined;
-        const now = { standard, there: withAsker(this.there(), asker) };
-        const says = item && whoChecks(changed, item, items, now, asker);
-        return says ? { whoChecks: says } : undefined;
-      };
-      const reply = compact(result, touched, cmd?.requestId, criteria, more);
+      const who = { name: info.name, holder };
+      const reply = written
+        ? workSaid(this.db, who, this.there(written.projectId), written, result)
+        : compact(result);
       return { ok: true, requestId, result: reply, ...hears };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return failed();

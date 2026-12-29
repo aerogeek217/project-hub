@@ -46,7 +46,7 @@ test("work that the owner gives to it wakes an agent, however they do that (B180
   const { b, place, since } = await desk();
   const at = await place();
   b.issue("One", { assignee: claude });
-  expect(await since(at)).toEqual(["DE-1: given to you, by Owner"]);
+  expect(await since(at)).toEqual(["DE-1: assigned to you, by Owner"]);
   // It was told of that, so it isn't news again.
   expect(await since(await place())).toEqual([]);
   const id = b.issue("Two");
@@ -56,7 +56,7 @@ test("work that the owner gives to it wakes an agent, however they do that (B180
   const { kind, title, description, stage, parent, dependencies } = entry.item;
   const fields = { kind, title, description, stage, parent, dependencies, assignee: claude };
   b.owner({ type: "edit", id, fields });
-  expect(await since(before)).toEqual(["DE-2: given to you, by Owner"]);
+  expect(await since(before)).toEqual(["DE-2: assigned to you, by Owner"]);
   // What it takes itself is no news.
   const third = b.issue("Three");
   const own = await place();
@@ -73,10 +73,10 @@ test("a check that comes to it by a setting wakes it (B180)", async () => {
   // For this project.
   delegate(b);
   expect(await since(at)).toEqual([
-    "DE-1: finished work for you to check, by Antigravity (agent, a1)",
+    "DE-1: finished work for you to review, by Antigravity (agent, a1)",
   ]);
   // For whom they choose as the coordinator.
-  const check = [expect.stringMatching(/^DE-1: finished work for you to check/)];
+  const check = [expect.stringMatching(/^DE-1: finished work for you to review/)];
   b.owner({ type: "level", level: null, coordinator: "Codex" });
   const chosen = await place();
   expect(await since(chosen)).toEqual([]);
@@ -205,7 +205,7 @@ test("a checker that goes silent and work that can start wake the coordinator on
   expect(await since(at)).toEqual([]);
   goBy(5 * hour);
   expect(await since(at)).toEqual([
-    "DE-1: finished work for you to check, by Antigravity (agent, a1)",
+    "DE-1: finished work for you to review, by Antigravity (agent, a1)",
   ]);
   expect(await since(await place())).toEqual([]);
   // Work that can start, since what it waited for is finished, is told once as well.
