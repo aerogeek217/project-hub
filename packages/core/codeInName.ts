@@ -79,30 +79,31 @@ const coded = (text: string) => text.replace(/O/g, "0").replace(/[IL]/g, "1");
  * for three fifths of one, so nothing that has only signs is a code.
  */
 const [same, unknown] = [5, 3];
+/** `step`: looked at from every so many letters on, since a server can give many long ones. */
 const enough = [
-  { of: 9 * same, within: 24 },
-  { of: 10 * same, within: 60 },
+  { of: 9 * same, within: 23, step: 4 },
+  { of: 10 * same, within: 71, step: 12 },
 ];
 /** How much of a code stands in order in a text, whatever is between its letters. */
 function inOrder(text: string, code: string): number {
-  const most = new Array<number>(size + 1).fill(0);
+  const most = new Uint8Array(size + 1);
   for (const letter of text) {
-    let before = 0;
-    for (let i = 1; i <= size; i++) {
-      const had = most[i] ?? 0;
-      const is = letter === code[i - 1] ? same : /[?~]/.test(letter) ? unknown : 0;
-      most[i] = Math.max(had, most[i - 1] ?? 0, before + is);
-      before = had;
+    const isUnknown = letter === "?" || letter === "~";
+    for (let i = size; i > 0; i--) {
+      const is = letter === code[i - 1] ? same : isUnknown ? unknown : 0;
+      if (is) most[i] = Math.max(most[i] ?? 0, (most[i - 1] ?? 0) + is);
     }
+    // One that is left out changes nothing of what came before it.
+    for (let i = 1; i <= size; i++) most[i] = Math.max(most[i] ?? 0, most[i - 1] ?? 0);
   }
   return most[size] ?? 0;
 }
 function isMostOf(text: string, code: string): boolean {
-  // It begins with one of the first letters, or too few are left.
-  const starts = [...text].flatMap((one, i) => (`${code.slice(0, 4)}?~`.includes(one) ? [i] : []));
-  return enough.some(({ of, within }) =>
-    starts.some((i) => inOrder(text.slice(i, i + within), code) >= of),
-  );
+  return enough.some(({ of, within, step }) => {
+    for (let at = 0; at === 0 || at + within - step < text.length; at += step)
+      if (inOrder(text.slice(at, at + within), code) >= of) return true;
+    return false;
+  });
 }
 /** Whether these letters stand next to each other in a text. One of four can be a sign. */
 function hasPart(text: string, part: string): boolean {
@@ -207,7 +208,8 @@ function* runsOf(pieces: readonly Piece[]): Generator<Piece[]> {
   for (const [i] of pieces.entries()) {
     let count = 0;
     const some: Piece[] = [];
-    for (const one of pieces.slice(i)) {
+    // No run has more pieces than a code has letters.
+    for (const one of pieces.slice(i, i + size)) {
       if (count >= size || /[~U]/.test(one.text)) break;
       some.push(one);
       count += one.text.length;
@@ -218,10 +220,9 @@ function* runsOf(pieces: readonly Piece[]): Generator<Piece[]> {
 /** Which pieces would give a code to whoever reads the name. */
 function hiddenIn(all: readonly string[], pieces: readonly Piece[]): Set<Piece> {
   const odd = pieces.filter((one) => one.odd);
-  const hidden = new Set<Piece>();
+  const gone = new Uint8Array(all.length);
   const hides = (some: readonly Piece[]) => {
-    for (const { from, to } of some)
-      for (const one of pieces) if (one.from >= from && one.to <= to) hidden.add(one);
+    for (const { from, to } of some) gone.fill(1, from, to);
   };
   // As many letters as a code has, wherever they stand. With hardly a letter it's a model or a year.
   const count = (some: readonly Piece[]) => some.reduce((sum, one) => sum + one.odd, 0);
@@ -246,7 +247,7 @@ function hiddenIn(all: readonly string[], pieces: readonly Piece[]): Set<Piece> 
     )
       hides(some.filter(({ odd }) => odd));
   }
-  return hidden;
+  return new Set(pieces.filter(({ from }) => gone[from]));
 }
 
 /** A computer's name without anything in it that reads like a code. Most names stay as they are. */
