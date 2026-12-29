@@ -198,7 +198,8 @@ for (const entries of [5, 255, 256, 257, 300])
           expect(store.differs(), said).toEqual([]);
           store.close();
         }
-  }, 60_000);
+    // It opens 80 catalogs, and a slow disk at GitHub took just over a minute for them.
+  }, 180_000);
 
 test("two connections that write in turns, and one that is rolled back", async () => {
   const path = join(dir, `${n++}.sqlite`);
