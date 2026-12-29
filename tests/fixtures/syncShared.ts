@@ -4,11 +4,21 @@ import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import { settingsChain } from "../../apps/desktop/trusting";
 import type { Saying, Shared } from "../../packages/contracts/sync";
+import { setNow } from "../../packages/core/latest";
 import { sayingText, sharedText } from "../../packages/core/synced";
 import { chainOf } from "../../packages/core/trust";
 import { signText } from "../../packages/platform/signing";
 import { type Cloud, good } from "../server/fixtures/cloud";
-import { brokenConnection, computerOn, folder, limitsOf, type On, pairs, two } from "./syncDesk";
+import {
+  brokenConnection,
+  computerOn,
+  folder,
+  limitsOf,
+  type On,
+  pairs,
+  refusedConnection,
+  two,
+} from "./syncDesk";
 
 /*
  * What tests of the owner's computers do again and again: change something that all of them share,
@@ -32,6 +42,10 @@ export const limit = (at: On, id: string, n: number | null) => {
   at.own.returns = n === null ? rest : { ...rest, [id]: n };
   at.desk.trust.wants({ returns: { [id]: n } });
 };
+/** A limit that whoever has a computer's key sets, in the place of the one there. */
+export const setsLimit = (id: string, to: number | null) => (now: Shared) => ({
+  returns: { ...now.returns, [id]: setNow(crypto.randomUUID().slice(0, 8), to, now.returns?.[id]) },
+});
 export const adds = (at: On, name: string) =>
   at.desk.through(() => {
     const now = at.store.preferences();
@@ -149,4 +163,15 @@ export async function signsSettings(server: Cloud, at: On, make: (now: Shared) =
   const settings = { ...said, signature: signText(at.me, sharedText(server.address, said)) };
   const all = { settings, passed: [...passed, settingsChain.digest(last)] };
   return it.sets({ ...all, ...(since ? { since } : {}) });
+}
+/** What it sends gets there, and then the connection breaks, so it never hears of it. */
+export async function losesAnswer(at: On) {
+  at.net.after = (request) => {
+    if (!is(request, "PUT", "/v1/settings")) return undefined;
+    at.net.down = true;
+    throw refusedConnection();
+  };
+  await looks(at);
+  at.net.after = undefined;
+  expect(at.net.down).toBe(true);
 }

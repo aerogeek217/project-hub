@@ -10,6 +10,7 @@ import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules } from "../../packages/contracts/desk";
 import type { Shared } from "../../packages/contracts/sync";
 import type { SyncRequest } from "../../packages/contracts/syncing";
+import { copiesIn, limitIn } from "../../packages/core/latest";
 import type { Prompt } from "../../packages/core/syncPrompts";
 import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "../server/fixtures/cloud";
@@ -285,7 +286,9 @@ export const limitsOf = (settings: {
   returns?: Shared["returns"] | undefined;
   copies?: Shared["copies"] | undefined;
 }) => {
-  const plain = (all: Record<string, { to: unknown }> = {}) =>
-    Object.fromEntries(Object.entries(all).flatMap(([id, { to }]) => (to ? [[id, to]] : [])));
-  return { returns: plain(settings.returns), copies: plain(settings.copies) };
+  const plain = <T, U>(all: Record<string, T> = {}, is: (one: T) => U) =>
+    Object.fromEntries(
+      Object.entries(all).flatMap(([id, one]) => (is(one) ? [[id, is(one)]] : [])),
+    );
+  return { returns: plain(settings.returns, limitIn), copies: plain(settings.copies, copiesIn) };
 };

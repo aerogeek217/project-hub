@@ -250,7 +250,7 @@ test("the newer list of copies counts after the server was put back", async () =
   await looks(desk);
   puts();
   server.restart();
-  const both = [desk.me.key, laptop.me.key];
+  const both = [desk.me.key, laptop.me.key].sort();
   laptop.desk.trust.wants({ copies: { [id]: both } });
   await looks(laptop);
   await rounds(4, desk, laptop);
@@ -278,14 +278,14 @@ test("a server that leaves out what came before can't undo what the owner change
   await adds(desk, "In paint");
   await looks(desk);
   const { n } = await serverSays(desk);
-  // The laptop can't tell this from a server that was put back, so it keeps the limit that it has,
-  // which is the stricter one. It changes nothing for the others by that.
+  // The laptop sees that something is missing, takes nothing from that server, and says so. It
+  // changes nothing for the others by that.
   await rounds(10, laptop, desk);
   const now = await serverSays(desk);
   expect([now.returns, now.copies, desk.own.returns, now.n - n]).toEqual([
     ...[{}, { [id]: [desk.me.key] }, {}, 0],
   ]);
-  expect(laptop.own.returns).toEqual({ [id]: 2 });
+  expect([laptop.own.returns, laptop.desk.trouble()?.why]).toEqual([{ [id]: 2 }, "withheld"]);
 });
 
 test("a limit leaves the shared settings with its project, also after the server was put back", async () => {

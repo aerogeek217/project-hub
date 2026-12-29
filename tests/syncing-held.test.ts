@@ -393,7 +393,8 @@ describe("a project that no longer syncs", () => {
     desk.own.returns = { ...desk.own.returns, [other.id]: 2 };
     await looks(desk);
     await looks(desk);
-    expect(sent()).toMatch(new RegExp(`"returns":\\{"${other.id}":\\{"n":\\d+,"to":2\\}\\}`));
+    const one = `\\{"on":\\[\\{"id":"[\\w-]{8}","to":2\\}\\],"off":\\[\\]\\}`;
+    expect(sent()).toMatch(new RegExp(`"returns":\\{"${other.id}":${one}\\}`));
     expect(sent()).not.toContain(id);
     expect(desk.own.returns).toEqual({ [id]: 4, [other.id]: 2 });
   });

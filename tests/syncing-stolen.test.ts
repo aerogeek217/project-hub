@@ -1,20 +1,23 @@
 import { describe, expect, test } from "vitest";
 import { limits } from "../apps/server/limits";
-import type { Said } from "../packages/contracts/sync";
+import type { Said, Shared } from "../packages/contracts/sync";
 import { trustedBy } from "../packages/core/trust";
 import { hashOf, newComputerKey } from "../packages/platform/signing";
 import { computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
 import {
+  adds,
   confirms,
   countsOn,
   forges,
   is,
   limit,
   looks,
+  losesAnswer,
   pause,
   removes,
   rounds,
   serverSays,
+  setsLimit,
   signsSettings,
   three,
   unsent,
@@ -99,8 +102,7 @@ describe("what a computer changed that a stolen one had let in", () => {
     const one = await theirs(server, laptop);
     await forges(server, laptop, [lets(desk), lets(one), ...more]);
     await looks(desk, kitchen);
-    const { n } = await serverSays(desk);
-    good(await signsSettings(server, one, () => ({ returns: { [id]: { n: n + 1, to: 9 } } })));
+    good(await signsSettings(server, one, setsLimit(id, 9)));
     await looks(kitchen);
     expect(kitchen.own.returns).toEqual({ [id]: 9 });
     await removesBoth(server, desk, laptop, one, kitchen);
@@ -121,8 +123,7 @@ describe("what a computer changed that a stolen one had let in", () => {
     const phone = await theirs(server, desk, "Phone");
     await forges(server, laptop, [lets(desk), lets(one)]);
     await looks(desk, kitchen);
-    const { n } = await serverSays(desk);
-    good(await signsSettings(server, one, () => ({ returns: { [id]: { n: n + 1, to: 9 } } })));
+    good(await signsSettings(server, one, setsLimit(id, 9)));
     await looks(desk);
     await removesBoth(server, kitchen, laptop, one, desk);
     await looks(desk);
@@ -247,6 +248,175 @@ describe("the removal of a stolen computer", () => {
   }, 60_000);
 });
 
+/** Lets the agents go on, whoever paused them. */
+const ends = ({ pause: { on, off } }: Shared) => ({ pause: { on: [], off: [...off, ...on] } });
+
+/*
+ * The owner removed it on the desk, and another computer takes something of it before it hears of
+ * that. Once it does, nothing of that counts there, and what counted before does again.
+ */
+describe("what another computer took before it heard of a removal", () => {
+  /** The server was put back to before the removal, as the kitchen has a connection again. */
+  async function takesOne(make: (id: string, now: Shared) => Partial<Shared>, more = 0) {
+    const { server, desk, laptop, kitchen, id } = await three();
+    limit(desk, id, 3);
+    pause(desk, true);
+    await looks(desk, laptop, kitchen);
+    const puts = server.keeps("access");
+    kitchen.net.down = true;
+    for (let i = 0; i < more; i++) {
+      await adds(desk, `More ${i}`);
+      await looks(desk);
+    }
+    await removes(server, desk, laptop, kitchen);
+    await rounds(1, desk);
+    puts();
+    server.restart();
+    good(await signsSettings(server, laptop, (now) => make(id, now)));
+    kitchen.net.down = false;
+    await looks(kitchen);
+    const took = { paused: kitchen.own.paused, limit: kitchen.own.returns[id] };
+    await rounds(4, desk, kitchen);
+    for (const at of [desk, kitchen]) {
+      expect(countsOn(at, laptop.me.key)).toBe("removed");
+      expect([at.own.paused, at.own.returns]).toEqual([true, { [id]: 3 }]);
+    }
+    return took;
+  }
+  test.each([0, 2])("is no limit any more (the removal names %i later settings)", async (more) => {
+    for (const to of [9, 1])
+      expect((await takesOne((id, now) => setsLimit(id, to)(now), more)).limit).toBe(to);
+  });
+  test.each([0, 2])("ends no pause (the removal names %i later settings)", async (more) => {
+    expect((await takesOne((_, now) => ends(now), more)).paused).toBe(false);
+  });
+
+  test.each(["before", "after"])(
+    "ends no pause that only that computer knew of (it was made %s the removal)",
+    async (when) => {
+      const { server, desk, laptop, kitchen } = await three();
+      desk.net.down = true;
+      const removesIt = () =>
+        desk.desk.trusts.removes(laptop.me.key, "Laptop", [
+          { key: kitchen.me.key, name: "Kitchen" },
+        ]);
+      if (when === "after") await removesIt();
+      pause(kitchen, true);
+      await looks(kitchen);
+      good(await signsSettings(server, laptop, ends));
+      await looks(kitchen);
+      expect(kitchen.own.paused).toBe(false);
+      good(await server.signed("POST", "/v1/computers/remove", { key: laptop.me.key }, desk.me));
+      if (when === "before") await removesIt();
+      desk.net.down = false;
+      await rounds(4, desk, kitchen);
+      expect([desk.own.paused, kitchen.own.paused]).toEqual([true, true]);
+    },
+  );
+
+  /*
+   * The first one got there, but the kitchen never heard so. Then the laptop signed on top of it,
+   * and the kitchen went by that.
+   */
+  test.each(["once", "twice"])(
+    "doesn't take along what the owner had changed there (%s)",
+    async (often) => {
+      const { server, desk, laptop, kitchen, id } = await three();
+      pause(desk, true);
+      await looks(desk, laptop, kitchen);
+      desk.net.down = true;
+      const stays = [{ key: kitchen.me.key, name: "Kitchen" }];
+      await desk.desk.trusts.removes(laptop.me.key, "Laptop", stays);
+      const changes = async (to: number) => {
+        limit(kitchen, id, to);
+        kitchen.desk.trust.wants({ copies: { [id]: [desk.me.key] } });
+        if (to === 4) pause(kitchen, false);
+        await losesAnswer(kitchen);
+        good(await signsSettings(server, laptop, () => ({})));
+        kitchen.net.down = false;
+        await looks(kitchen);
+        expect([(await serverSays(kitchen)).key, await unsent(kitchen)]).toEqual([
+          ...[laptop.me.key, undefined],
+        ]);
+      };
+      await changes(4);
+      if (often === "twice") await changes(6);
+      good(await server.signed("POST", "/v1/computers/remove", { key: laptop.me.key }, desk.me));
+      desk.net.down = false;
+      await rounds(4, desk, kitchen);
+      for (const at of [desk, kitchen]) {
+        expect([at.own.returns, at.own.paused]).toEqual([
+          { [id]: often === "twice" ? 6 : 4 },
+          false,
+        ]);
+        expect(at.desk.trust.copiesOf(id)).toEqual([desk.me.key]);
+      }
+    },
+  );
+
+  test("isn't said again as a limit of the owner's where they never set one", async () => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    const puts = server.keeps("access");
+    await removes(server, desk, laptop, kitchen);
+    await rounds(1, desk);
+    kitchen.net.down = true;
+    puts();
+    server.restart();
+    good(await signsSettings(server, laptop, setsLimit(id, 1)));
+    kitchen.net.down = false;
+    await looks(kitchen);
+    expect(kitchen.own.returns).toEqual({ [id]: 1 });
+    await rounds(4, desk, kitchen);
+    const { returns } = await serverSays(desk);
+    expect([desk.own.returns, kitchen.own.returns, returns]).toEqual([{}, {}, {}]);
+  });
+});
+
+describe("the owner's other computers go on", () => {
+  /** Everything is as it should be on both, and the agents wait. */
+  async function areFine(...all: On[]) {
+    for (const at of all) {
+      expect([at.desk.trouble(), await unsent(at)]).toEqual([undefined, undefined]);
+      expect(at.own.paused).toBe(true);
+    }
+  }
+  test("after a removed one signed twice, and the server passed that on", async () => {
+    const { server, desk, laptop, kitchen } = await three();
+    pause(desk, true);
+    desk.net.down = true;
+    const stays = [{ key: kitchen.me.key, name: "Kitchen" }];
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", stays);
+    desk.net.down = false;
+    await looks(desk);
+    good(await signsSettings(server, laptop, () => ({})));
+    await looks(kitchen);
+    await looks(kitchen);
+    good(await signsSettings(server, laptop, () => ({ pause: { on: [], off: [] } })));
+    good(await server.signed("POST", "/v1/computers/remove", { key: laptop.me.key }, desk.me));
+    await rounds(6, desk, kitchen);
+    await areFine(desk, kitchen);
+    expect((await serverSays(desk)).paused).toBe(true);
+  });
+
+  test("where one had to pass over the other's more than once, for a removed one on top", async () => {
+    const { server, desk, laptop, kitchen } = await three();
+    const puts = server.keeps("access");
+    await removes(server, desk, laptop, kitchen);
+    await rounds(2, desk, kitchen);
+    puts();
+    server.restart();
+    const brings = () => ({ pause: { on: [crypto.randomUUID()], off: [] } });
+    for (let i = 0; i < 2; i++) {
+      pause(kitchen, !kitchen.own.paused);
+      await looks(kitchen);
+      good(await signsSettings(server, laptop, brings));
+      await looks(desk, kitchen);
+    }
+    await rounds(4, desk, kitchen);
+    await areFine(desk, kitchen);
+  });
+});
+
 describe("a computer that joins again with a new key", () => {
   test.each(["looks first", "joins at once"])(
     "doesn't say again what somebody else said with its old one (it %s)",
@@ -289,6 +459,29 @@ describe("a computer that joins again with a new key", () => {
     await laptop.rejoins(desk);
     await looks(laptop);
     expect(countsOn(laptop, kitchen.me.key)).toBe("counts");
+  });
+
+  test("says again whom the owner confirmed on it, though the server had named that one", async () => {
+    const { server, desk, laptop } = await two();
+    const phone = await computerOn(server, "Phone");
+    good(await server.joins(phone.me, "Phone"));
+    const next = { key: phone.me.key, name: "Phone" };
+    good(await server.signed("POST", "/v1/computers/approve", next, desk.me));
+    for (const at of [desk, laptop, phone]) await at.knows();
+    await rounds(1, desk, laptop);
+    // Somebody said so with the laptop's key, and then the owner compared the code there.
+    await forges(server, laptop, [lets(desk), lets(phone)]);
+    await looks(laptop);
+    await confirms(laptop, phone);
+    const old = laptop.me.key;
+    await laptop.rejoins(desk);
+    await looks(laptop);
+    await confirms(desk, laptop);
+    await confirms(laptop, desk);
+    await rounds(3, laptop, desk);
+    const all = laptop.desk.trust.view("Laptop", laptop.me.key)?.computers;
+    // So Hub has nothing to ask about it there, once the old key is out.
+    expect(all?.find(({ key }) => key === old)?.leaves).toEqual([]);
   });
 });
 

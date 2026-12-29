@@ -229,34 +229,46 @@ export const pause = z.strictObject({
   off: z.uuid().array().max(200),
 });
 export type Pause = z.infer<typeof pause>;
-/** What the owner set for a project, and the number of the settings that it came with (latest.ts). */
-const change = <T extends z.ZodType>(to: T) => z.strictObject({ n: z.int().positive(), to });
-export type Change<T> = { n: number; to: T };
 /**
- * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
- * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
- * which computers the owner said to get a copy of a project. One computer after the other can change
- * it, and `n` goes up by one each time. A limit that was taken out is `null`.
+ * What the owner set for a project (latest.ts). Each time they set it has an ID. `on`: those that
+ * count, more than one only where they set it on two computers and neither knew of the other. `off`:
+ * those that one of these came after.
+ */
+export const mostTimes = 20;
+/** So many that others came after are kept. Where two versions differ by more, both count as new. */
+export const mostOver = 100;
+const changeId = z.string().regex(/^[\w-]{8}$/);
+const change = <T extends z.ZodType>(to: T) =>
+  z.strictObject({
+    on: z.strictObject({ id: changeId, to }).array().min(1).max(mostTimes),
+    off: changeId.array().max(mostOver),
+  });
+export type Change<T> = { on: { id: string; to: T }[]; off: string[] };
+/** After how many returns by agents the work of each project goes to the owner. `null` is never. */
+export const allLimits = z.record(projectId, change(returns.nullable()));
+/** Which computers the owner said to get a copy of each project. */
+export const allCopies = z.record(projectId, change(computerKey.array().max(500)));
+/**
+ * What the rules go by that isn't in a project: the owner's lists and defaults, the limits on
+ * returns, and whether all agents are paused. And which computers get a copy of which project. One
+ * computer after the other can change it, and `n` goes up by one each time.
  *
  * Each has all of the ones before in it, but not always: a server that was put back can have others
  * than a computer went by, and one that was taken over takes them from anybody.
  */
-const sharedParts = z.strictObject({
+export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: z.record(projectId, change(returns.nullable())).optional(),
+  returns: allLimits.optional(),
   pause,
-  copies: z.record(projectId, change(computerKey.array().max(500))).optional(),
+  copies: allCopies.optional(),
   /** Those that are in these as well, though the server doesn't have them before these. */
   joined: numbered.array().max(200).optional(),
   /** Those before that aren't in these, from one number to another. */
   skips: z.tuple([z.int().positive(), z.int().positive()]).array().max(200).optional(),
+  /** Whose those are, where they don't count for the computer that made these. */
+  over: computerKey.optional(),
 });
-export const shared = sharedParts.refine(
-  ({ n, returns = {}, copies = {} }) =>
-    [...Object.values(returns), ...Object.values(copies)].every((one) => one.n <= n),
-  "A change can't come with later settings than these",
-);
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({
   settings: shared,

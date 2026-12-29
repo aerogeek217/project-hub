@@ -1,18 +1,23 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { limits } from "../apps/server/limits";
 import type { Said, Shared } from "../packages/contracts/sync";
+import { setNow } from "../packages/core/latest";
 import { computerOn, type On, refusedConnection, two } from "./fixtures/syncDesk";
 import {
   adds,
   backup,
+  comment,
+  confirms,
   forges,
   is,
   limit,
   looks,
+  notes,
   pause,
   removes,
   rounds,
   serverSays,
+  setsLimit,
   signsSettings,
   three,
   unsent,
@@ -73,8 +78,7 @@ describe("what the owner set for a project", () => {
     const { server, desk, laptop, kitchen, id } = await three();
     limit(desk, id, 3);
     await looks(desk, laptop, kitchen);
-    const { n } = await serverSays(desk);
-    good(await signsSettings(server, laptop, () => ({ returns: { [id]: { n: n + 1, to: 9 } } })));
+    good(await signsSettings(server, laptop, setsLimit(id, 9)));
     await looks(desk, kitchen);
     await removes(server, desk, laptop, kitchen);
     await rounds(2, desk, kitchen);
@@ -133,6 +137,45 @@ describe("what the owner set for a project", () => {
     }
   });
 
+  test("on two computers at once is the stricter one, also where the server was put back", async () => {
+    const { server, desk, laptop, id } = await two();
+    const puts = server.keeps("access");
+    pause(desk, true);
+    await looks(desk);
+    puts();
+    server.restart();
+    // The laptop's come next there, with the same number as the desk's.
+    limit(laptop, id, 2);
+    await looks(laptop);
+    limit(desk, id, 3);
+    await rounds(3, desk, laptop);
+    const all = [desk.own.returns, laptop.own.returns, (await serverSays(desk)).returns];
+    expect(all).toEqual([{ [id]: 2 }, { [id]: 2 }, { [id]: 2 }]);
+    expect(laptop.own.paused).toBe(true);
+    // What the owner says after that counts, whichever it is.
+    limit(desk, id, 3);
+    await rounds(2, desk, laptop);
+    expect([desk.own.returns, laptop.own.returns]).toEqual([{ [id]: 3 }, { [id]: 3 }]);
+  });
+
+  test("on a computer that another one gave copies to as well keeps both, once more and later", async () => {
+    const { desk, laptop, id } = await two();
+    const [a, b, c] = [desk.me.key, laptop.me.key, "c".repeat(43)] as const;
+    const copies = (at: On, all: string[]) => at.desk.trust.wants({ copies: { [id]: all } });
+    copies(desk, [a]);
+    await looks(desk, laptop);
+    laptop.net.down = true;
+    copies(laptop, [a, b]);
+    copies(desk, [a, c]);
+    await looks(desk);
+    laptop.net.down = false;
+    await rounds(2, laptop, desk);
+    expect((await serverSays(desk)).copies).toEqual({ [id]: [a, b, c].sort() });
+    copies(desk, [a]);
+    await rounds(2, desk, laptop);
+    expect((await serverSays(laptop)).copies).toEqual({ [id]: [a] });
+  });
+
   test.each(["the answer is lost", "it's on its way"])(
     "twice on one computer is what they set last (%s)",
     async (how) => {
@@ -186,7 +229,7 @@ describe("a pause of the owner's", () => {
     for (let step = 32; step; step = Math.floor(step / 2)) {
       const more = ({ copies }: Shared) => {
         const ids = Array.from({ length: step }, (_, i) => `made-up-${from + i}`.padEnd(40, "x"));
-        const made = ids.map((id) => [id, { n: 1, to: [laptop.me.key] }]);
+        const made = ids.map((id) => [id, setNow("made-up1", [laptop.me.key], undefined)]);
         return { copies: { ...copies, ...Object.fromEntries(made) } };
       };
       while ((await signsSettings(server, laptop, more)).ok) from += step;
@@ -282,4 +325,24 @@ test("two computers don't put their settings on top of each other for ever", asy
   expect((await serverSays(desk)).n).toBe(n);
   // The desk says that the others don't go by what the owner changed there.
   expect(await unsent(desk)).toBe("lists");
+});
+
+test("what the owner changed on a computer before they confirmed it counts once they did", async () => {
+  const { desk, laptop, kitchen, id, item } = await three();
+  await laptop.rejoins(desk);
+  await adds(laptop, "Waiting for parts");
+  await looks(laptop);
+  // The kitchen can't know yet whose that is, so it puts its own on top.
+  await adds(kitchen, "Waiting for paint");
+  await looks(kitchen);
+  await rounds(3, laptop, kitchen);
+  await confirms(desk, laptop);
+  await rounds(3, desk, laptop, kitchen);
+  for (const at of [desk, laptop, kitchen]) {
+    expect([at.desk.trouble(), at.desk.trust.withheld()]).toEqual([undefined, []]);
+    await at.does(id, comment(item, at.name));
+    await rounds(1, desk, laptop, kitchen);
+  }
+  for (const at of [desk, laptop, kitchen])
+    expect(notes(at, id)).toEqual(["Desk", "Laptop", "Kitchen"]);
 });

@@ -338,17 +338,17 @@ function inside(all: Settled, by: SettingsChain): (one: Numbered) => boolean | u
     return at.get(n) === hash && !skips.some(([from, to]) => n >= from && n <= to);
   };
 }
-/** Whether these came after that one, and the ones that this computer went by don't have it in them. */
-export const passedOver = (all: Settled, ours: Settled, one: Numbered, by: SettingsChain) =>
-  pointsOf(all, by).get(one.n) === one.hash && inside(ours, by)(one) === false;
-/** The last number up to which two came the same way, or 0 where they never did or nobody can tell. */
-export function splitOf(a: Settled, b: Settled, by: SettingsChain): number {
-  const at = pointsOf(b, by);
-  return [...pointsOf(a, by)].reduce(
-    (last, [n, hash]) => (at.get(n) === hash ? Math.max(last, n) : last),
-    0,
-  );
-}
+/**
+ * Whether these came after that one, and the ones that this computer went by don't have it in them.
+ * One that those passed over themselves is nothing new to it.
+ */
+export const isMoreThan = (all: Settled, ours: Settled, one: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(one.n) === one.hash &&
+  pointsOf(ours, by).get(one.n) !== one.hash &&
+  inside(ours, by)(one) === false;
+/** Whether these have that one in them, as far as anybody can tell. */
+export const hasIn = (all: Settled, one: Numbered, by: SettingsChain) =>
+  inside(all, by)(one) === true;
 /** What new settings on top of the ones that the server has say of those before them. */
 export function onTop(
   /** The ones that the server has. */

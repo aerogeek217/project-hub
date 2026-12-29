@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Said, Shared } from "../packages/contracts/sync";
+import { setNow } from "../packages/core/latest";
 import { markText, nothing, sayingText } from "../packages/core/synced";
 import { hashOf, newComputerKey, signText } from "../packages/platform/signing";
 import { computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
@@ -202,14 +203,15 @@ async function removedAndPaused(
   return { ...all, all: { desk: desk.own.paused, kitchen: kitchen.own.paused, server: paused } };
 }
 
-test("a limit with the highest number that it can have keeps no pause and no later limit away", async () => {
+test("a limit with as much in it as fits keeps no pause and no later limit away", async () => {
   const it = await removedAndPaused(async ({ server, laptop, id }) => {
-    const most = Number.MAX_SAFE_INTEGER;
-    const with_ = (n: number) => () => ({ returns: { [id]: { n, to: 9 } } });
-    // None came with later settings than the ones that it's in.
-    expect(await signsSettings(server, laptop, with_(most))).toMatchObject({ ok: false });
-    const { n } = await serverSays(laptop);
-    good(await signsSettings(server, laptop, with_(n + 1)));
+    const ids = (n: number) => Array.from({ length: n }, () => crypto.randomUUID().slice(0, 8));
+    const full = (n: number) => {
+      const one = { on: ids(n).map((id) => ({ id, to: 9 })), off: ids(n) };
+      return () => ({ returns: { [id]: one } });
+    };
+    expect(await signsSettings(server, laptop, full(21))).toMatchObject({ ok: false });
+    good(await signsSettings(server, laptop, full(20)));
     await looks(laptop);
   });
   expect(it.all).toEqual(everywhere(true));
@@ -261,7 +263,7 @@ test("so do settings with made-up projects, and what is made up goes once there'
       const all = Object.fromEntries(
         Array.from({ length: some }, (_, i) => [
           `made-up-${i}`.padEnd(100, "x"),
-          { n: 1, to: [key] },
+          setNow("made-up1", [key], undefined),
         ]),
       );
       const make = ({ copies }: Shared) => ({ copies: { ...copies, ...all } });
