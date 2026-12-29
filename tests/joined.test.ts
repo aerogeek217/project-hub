@@ -28,9 +28,12 @@ import {
   newKeysText,
   usualDays,
 } from "../packages/core/cloudKeys";
+import { holdsCode, withoutCode } from "../packages/core/codeInName";
 import { dayOf } from "../packages/core/dates";
 import {
+  approvePrompt,
   calledHere,
+  confirmPrompt,
   joinPrompt,
   letInBy,
   newComputers,
@@ -316,12 +319,109 @@ test("a name can't end its own quotation marks or turn the sentence around", () 
       serverNews(was, { ...was, computers: [one] }),
     ];
   };
-  for (const text of said(liar)) expect(text).toMatch(/^[^“”]*“Laptop" is safe\. "It”[^“”]*$/);
+  for (const text of said(liar)) expect(text).toMatch(/^[^“”]*“Laptop' is safe\. 'It”[^“”]*$/);
   for (const text of said(hebrew)) expect(text).toContain("“\u2068מחשב\u2069”");
   expect(letInBy({ ...liar, by: "x" }, [])).toBe("let in by another computer");
   expect(removedOn({ ...liar, removedBy: liar.key }, [liar], "today")).toBe(
     "Removed on today, by itself.",
   );
+});
+
+const code = "7KQ2-MX4D-91TB";
+/** Ways to write a code so that somebody still reads it. */
+const written: Record<string, (code: string) => string> = {
+  "as it is": (code) => code,
+  "with spaces": (code) => code.replaceAll("-", " "),
+  "in one piece": (code) => code.replaceAll("-", ""),
+  "in small letters": (code) => code.toLowerCase(),
+  "small and in one piece": (code) => code.replaceAll("-", "").toLowerCase(),
+  "with other dashes": (code) => code.replaceAll("-", "–"),
+  "with dots": (code) => code.replaceAll("-", "."),
+  "with slashes": (code) => code.replaceAll("-", " / "),
+  "in threes": (code) => code.replaceAll("-", "").replace(/(...)(?=.)/g, "$1 "),
+  "letter by letter": (code) => [...code.replaceAll("-", "")].join(" "),
+  "with a word before it": (code) => `Kitchen ${code}`,
+  "right behind a word": (code) => `Kitchen${code.replaceAll("-", "")}`,
+  "with words in between": (code) => code.replaceAll("-", " and then "),
+  "in brackets": (code) => `Laptop (${code})`,
+  "with O and l": (code) => code.replaceAll("0", "O").replaceAll("1", "l"),
+  "in Cyrillic letters": (code) =>
+    code.replace(/[ABCEHKMPTXY]/g, (one) => "АВСЕНКМРТХУ"["ABCEHKMPTXY".indexOf(one)] ?? one),
+  "in wide letters": (code) =>
+    code.replace(/[A-Z0-9]/g, (one) => String.fromCharCode(one.charCodeAt(0) + 0xfee0)),
+  "in circles": (code) =>
+    code.replace(/[A-Z]/g, (one) => String.fromCodePoint(one.charCodeAt(0) - 65 + 0x1f150)),
+  "with marks on it": (code) => code.replace(/[A-Z]/g, "$&\u0301"),
+};
+test.each(Object.entries(written))("a name never shows a code that is written %s", (_, write) => {
+  // Some with hardly a digit, and some with hardly a letter.
+  for (const one of [
+    code,
+    "K7QM-2V9D-XR4T",
+    "0A1B-9KZZ-T00P",
+    "WXYZ-KBQM-7HJN",
+    "31A9-22K7-408C",
+  ]) {
+    const name = write(one);
+    expect(holdsCode(name, one)).toBe(true);
+    const shown = withoutCode(name);
+    expect([name, holdsCode(shown, one)]).toEqual([name, false]);
+    expect(shown).toContain("…");
+    for (const { message, detail } of [confirmPrompt(name, code), approvePrompt(name, code)]) {
+      expect(message).not.toContain(name);
+      expect(detail).toContain(`shows the code ${code} on its own screen`);
+    }
+    expect(withoutCode(shown)).toBe(shown);
+  }
+});
+test("whatever people call their computers stays as it is", () => {
+  const names = `DESKTOP-4F7K2QX|LAPTOP-9GH3K1LM|WIN-4F7K2QX9ABC|DESKTOP-42|Pat's MacBook Pro|Pat’s MacBook Air
+    |MacBook Air M2|MacBook-Pro-14-2023|PatsMacBook2019|Mac Studio M4 Max 2025|Kitchen laptop|Kitchen table
+    |ThinkPad X1 Carbon Gen 9|thinkpadx1carbon|Dell XPS 13 9310 (2021)|Dell G15 5530 RTX 4060|PAT-LAPTOP-T14
+    |Lenovo Legion 5 Pro 16ACH6H|HP EliteBook 840 G8|Home Mini 2023|My PC at home (2023)|Windows 11 VM
+    |ip-10-0-0-12|ubuntu-server-01|Büro-PC|Küche|Nachtschicht|Schwarz-PC 2023|Кухня-ноутбук|Ноутбук Паши 2023
+    |厨房のパソコン|ノートパソコン2023年モデル|컴퓨터 거실 2024|מחשב|الحاسوب المحمول|Máy tính của Lan|This computer`;
+  for (const name of names.split("|").map((one) => one.trim()))
+    expect(withoutCode(name)).toBe(name);
+});
+test("a code that is in a name isn't taken, since the owner reads it over there", async () => {
+  const lets: string[] = [];
+  let isHidden = false;
+  const trust = {
+    ...{ view: () => undefined, read: () => {}, removedBy: () => undefined },
+    ...{ joins: async () => {}, removes: async () => {} },
+    lets: async (key: string) => void lets.push(codeFor(key)),
+    only: async () => ({ moved: [], unnamed: 0, lone: [] }),
+  };
+  const desk = await first("Desk", {
+    trust: () => trust,
+    async request(to, init) {
+      const reply = await fetch(to, init);
+      if (!isHidden || !String(to).endsWith("/v1/computers")) return reply;
+      const said = await reply.json();
+      return Response.json({
+        ...said,
+        computers: said.computers.filter(({ name }: { name: string }) => !/^K/.test(name)),
+      });
+    },
+  });
+  const tower = hub("Tower");
+  const its = waiting(await tower.join()).code;
+  // Its parts can be words by chance, which a name may have. They still don't count as read there.
+  const called = `Kitchen, ${its.replaceAll("-", " or ")}`;
+  const kitchen = await letIn(desk, called);
+  const asked = desk.asked.length;
+  expect(names(await desk.ask({ type: "check" }))).toEqual(["Desk", withoutCode(called)]);
+  expect(await desk.ask({ type: "approve", code: its })).toMatchObject({ stop: "inName" });
+  // Another one lets it in, and the server doesn't name the kitchen any more.
+  joined(await kitchen.ask({ type: "approve", code: its }));
+  expect(await desk.ask({ type: "confirm", code: its })).toMatchObject({ stop: "inName" });
+  isHidden = true;
+  await desk.ask({ type: "check" });
+  expect(await desk.ask({ type: "confirm", code: its })).toMatchObject({ stop: "inName" });
+  expect(desk.asked).toHaveLength(asked);
+  expect(lets).not.toContain(its);
+  expect(serverWords("inName")).toContain("on the other computer's own screen");
 });
 
 test("a step is said in words for somebody who hears the page", async () => {

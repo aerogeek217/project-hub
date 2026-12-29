@@ -14,6 +14,7 @@ import {
   oneOfTwo,
   usualDays,
 } from "../../packages/core/cloudKeys";
+import { withoutCode } from "../../packages/core/codeInName";
 import { atTime } from "../../packages/core/dates";
 import { serverWords } from "../../packages/core/joined";
 import { askServer } from "./catalog";
@@ -135,7 +136,7 @@ export function CloudKeys({
       <li key={one.id}>
         <span className="grow">
           <b>
-            <bdi>{one.name}</bdi>
+            <bdi>{withoutCode(one.name)}</bdi>
           </b>
           {fresh && <em>New</em>}
           <small>{aboutKey(one, titles, { mine: at.key, computers: at.computers }, now)}</small>
@@ -147,7 +148,7 @@ export function CloudKeys({
                 type="button"
                 className="soft"
                 disabled={busy}
-                aria-label={`It was me: ${one.name}`}
+                aria-label={`It was me: ${withoutCode(one.name)}`}
                 onClick={() => void send({ type: "seen", keys: [], agents: [one.id] })}
               >
                 It was me
@@ -159,7 +160,7 @@ export function CloudKeys({
                   type="button"
                   className="soft"
                   disabled={busy}
-                  aria-label={`Replace the key of ${one.name}…`}
+                  aria-label={`Replace the key of ${withoutCode(one.name)}…`}
                   onClick={() => void replace(one)}
                 >
                   Replace…
@@ -168,7 +169,7 @@ export function CloudKeys({
                   type="button"
                   className="soft"
                   disabled={busy}
-                  aria-label={`Revoke the key of ${one.name}…`}
+                  aria-label={`Revoke the key of ${withoutCode(one.name)}…`}
                   onClick={() => void revoke(one)}
                 >
                   Revoke…
@@ -179,7 +180,7 @@ export function CloudKeys({
         )}
         {works && made?.id !== one.id && (
           <details className="key-setup">
-            <summary>Set up {one.name}</summary>
+            <summary>Set up {withoutCode(one.name)}</summary>
             <Setup name={one.name} address={at.address} runtime={runtime} />
           </details>
         )}
@@ -189,7 +190,7 @@ export function CloudKeys({
   async function revoke(one: AgentKey) {
     const next = await send({ type: "revokeKey", id: one.id });
     if (next?.at.state !== "joined" || next.stop || isIn(next.at, one.id)) return;
-    say(`The key of ${one.name} is revoked.`);
+    say(`The key of ${withoutCode(one.name)} is revoked.`);
     if (made?.id === one.id) show(undefined);
   }
   async function replace(one: AgentKey) {

@@ -24,6 +24,7 @@ import { checkLocation } from "../../packages/platform/locations";
 import { readme } from "../../packages/platform/readme";
 import type { openCatalog } from "../../packages/sqlite";
 import { ask, askDetails, askTitle, controlAI, type ProviderOptions } from "./housekeeping";
+import { inspectionFile } from "./readApart";
 
 type Task =
   | {
@@ -46,12 +47,7 @@ type Task =
   | { kind: "commits"; task: CommitsTask };
 export function inspectTask(workerData: Task) {
   return new Promise<unknown>((resolve, reject) => {
-    // Node worker startup needs a real file in packaged builds.
-    const script = join(__dirname, "inspection.cjs").replace(
-      /app\.asar([\\/])dist([\\/])inspection\.cjs$/,
-      "app.asar.unpacked$1dist$2inspection.cjs",
-    );
-    const worker = new Worker(script, { workerData });
+    const worker = new Worker(inspectionFile(), { workerData });
     const timer = setTimeout(() => {
       void worker.terminate();
       reject(Error("Timeout"));

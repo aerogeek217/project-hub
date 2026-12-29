@@ -3,8 +3,18 @@ import { readCommits } from "../../packages/platform/commits";
 import { scan } from "../../packages/platform/discovery";
 import { indexDocs } from "../../packages/platform/docs";
 import { gitStatus } from "../../packages/platform/git";
+import { PublishError, readPlace } from "../../packages/platform/publishing";
+import type { PlaceSaid, PlaceToRead } from "./readApart";
 
-const result =
+const publish = (place: PlaceToRead): Promise<PlaceSaid> =>
+  readPlace(place).then(
+    (read) => ({ read }),
+    (error: unknown) =>
+      error instanceof PublishError
+        ? { stopped: error.reason, about: error.about }
+        : { stopped: "moved" },
+  );
+const result: Promise<unknown> =
   workerData.kind === "scan"
     ? scan(workerData.root, workerData.linked, workerData.depth)
     : workerData.kind === "docs"
@@ -14,5 +24,7 @@ const result =
         })
       : workerData.kind === "commits"
         ? readCommits(workerData.task)
-        : gitStatus(workerData.location);
+        : workerData.kind === "publish"
+          ? publish(workerData.place)
+          : gitStatus(workerData.location);
 result.then((value) => parentPort?.postMessage(value)).catch(() => parentPort?.postMessage(null));

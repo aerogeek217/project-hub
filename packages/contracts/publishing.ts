@@ -11,7 +11,7 @@ export const publishLimits = {
   file: 200 * 1024 * 1024,
   project: 500 * 1024 * 1024,
   path: 500,
-  /** As much of a file is searched for addresses. More would hold up everything else. */
+  /** As much of a file is searched for addresses. More would take too long. */
   text: 16 * 1024 * 1024,
   /** In a folder that has nothing else. */
   installers: 10,

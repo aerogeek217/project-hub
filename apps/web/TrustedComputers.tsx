@@ -48,7 +48,7 @@ export function TrustFirst({ trouble, ...o }: Part & { trouble: ReactNode }) {
         <div className="server-note">
           <Confirm {...o} trouble={trouble} title="Which other computer is yours?">
             Nothing from your other computers comes in until you confirm one. Open Settings, then
-            Sync on that computer, and enter its code here.
+            Sync on that computer, and enter the code here that you see on its screen.
           </Confirm>
         </div>
       )}
@@ -98,7 +98,8 @@ export function TrustedComputers({ trouble, ...o }: Part & { trouble: ReactNode 
       </ul>
       {!at.trust.alone && canConfirm(rows) && (
         <Confirm {...o} trouble={trouble} title="Confirm a computer">
-          Open Settings, then Sync on that computer, and enter its code here.
+          Open Settings, then Sync on that computer, and enter the code here that you see on its
+          screen.
         </Confirm>
       )}
       {out.length > 0 && (

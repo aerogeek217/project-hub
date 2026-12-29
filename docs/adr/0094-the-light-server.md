@@ -1,6 +1,6 @@
 # 0094 · How the light server keeps a project
 
-Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090](0090-sync-through-a-light-server.md), after [the trial of B101](../b101-trial-2026-12-26.md). **It is built and runs nowhere.** Computers join as [ADR 0095](0095-how-a-computer-joins.md) says (B103), and agents get keys as [ADR 0096](0096-keys-for-agents-in-the-cloud.md) says (B105). B107 puts it on a host.
+Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090](0090-sync-through-a-light-server.md), after [the trial of B101](../b101-trial-2026-12-26.md). **It is online with a made-up project since 29 December 2026** (B107). Computers join as [ADR 0095](0095-how-a-computer-joins.md) says (B103), and agents get keys as [ADR 0096](0096-keys-for-agents-in-the-cloud.md) says (B105).
 
 **Problem.** The server has to decide about each change by Hub's rules, as the app does, on a host that gives it 128 MB of memory, counts each row it reads or writes, and may stop it at any moment. The trial showed that it's possible. It didn't have all the rules, and nothing said that both sides would go on deciding the same.
 

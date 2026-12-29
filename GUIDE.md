@@ -74,7 +74,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **A permission request** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.
 
-**Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's **Details**, under **Pictures**.
+**Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good, without hidden data such as where a photo was taken. After your answer they are still in the issue's **Details**, under **Pictures**.
 
 **What doesn't wait for you.** An agent can ask another agent to review its work. That reads **In review by Scout**, or whoever it is, and isn't counted. It is at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there's none, it comes to you, is counted and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
@@ -605,20 +605,20 @@ Put all its installers directly in one folder, such as a .dmg for Mac beside an 
 
 With a small server of yours, a project can be on several of your computers, and agents in the cloud can work on it while they're off. You choose the projects one by one. All others stay on this computer only, and Hub sends nothing about them.
 
-The server isn't on the internet yet, and the steps to set one up come here with it. Until then there's nothing to connect to.
+The server is still being tested, and so far it has only a made-up project. Don't sync a real one yet.
 
 **To connect your computers,** open Settings and choose **Sync**:
 
 1. On your first computer, enter the address of your server and press **Join…**. Hub shows a code. Put it into the server's settings as `HUB_SETUP_CODE`.
 2. On each other computer, do the same. Enter the code that it shows on a computer that has joined, under **Add a computer**.
-3. The new computer then asks which other computer is yours. Enter the code that the other one shows under **This computer's code**. From then on, what you do on one of them counts on both.
+3. The new computer then asks which other computer is yours. Enter the code that you see on the other one's screen, under **This computer's code**. From then on, what you do on one of them counts on both.
 4. If you have three or more computers, enter each one's code on all the others. A computer that you set up again gets a new code, so enter that one on all the others too. If you miss one and a pause can't reach a computer because of it, Hub tells you on every page.
 
 If you no longer have one of them, press **Remove…** beside its name. Its copies stay on it, but nothing it does counts after that. If it still changed something and another of your computers had already gone on from there, Hub pauses your agents once and says so on every page. Check your lists in Settings and **Escalate to me after** in your projects, and then press **Resume agents**. If a computer that counts hasn't been heard from for two days, Hub says since when.
 
 **To sync a project,** turn on **Sync** at the top of its page. The switch is there once this computer is connected to a server. Nothing is sent yet: a window shows what gets sent, what stays here, and in how many texts something looks like a folder or an address. Choose which of your computers get a copy, and whether agents here may do work that comes from the cloud. Then press **Start syncing** and confirm it.
 
-- **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
+- **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Earlier versions of your texts go too, and so do all your lists in Settings. Pictures that you kept with an older version of Hub can still have hidden data in them, such as where a photo was taken. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
 - **What stays here:** folders, shortcuts, ideas without a project, and every other project. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
 - **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose. When a change hasn't reached your server yet, a line on every page says so.
 - **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**. If that computer has it by itself already and it was changed there, Hub asks first, and makes a backup before it replaces anything.

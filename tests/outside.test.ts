@@ -3,7 +3,7 @@ import { event, type Project } from "../packages/contracts";
 import { discussionEntry } from "../packages/contracts/discussions";
 import { defaults } from "../packages/contracts/preferences";
 import { textLimits } from "../packages/contracts/requests";
-import { workCommand } from "../packages/contracts/work";
+import { resource, workCommand } from "../packages/contracts/work";
 import {
   inside,
   type Keeps,
@@ -15,7 +15,9 @@ import {
   talkInside,
   talkOutside,
 } from "../packages/core/outside";
+import { overlap } from "../packages/core/work";
 import { writeWork } from "../packages/core/writes";
+import { openCatalog } from "../packages/sqlite";
 
 /*
  * What an entry says outside of its computer (B106, S04, ADR 0098): no whole path in the fields that
@@ -75,6 +77,23 @@ describe("a whole path in a field", () => {
     ["editor://file/opt/shed/app.html", 0],
     [`http://localhost:5173/@fs${mac}/app.html`, 26],
     ["http://localhost:5173/@fs/C:/work/app.html", 26],
+    // From the top of a disk or of a network, on a disk without a slash, and by a name for a folder.
+    ["\\work\\shed\\app.zip", 0],
+    ["See \\work\\shed", 4],
+    ["D:work\\shed\\app.zip", 0],
+    ["See D:work/shed", 4],
+    ["d:shed.zip", 0],
+    ["d://work/shed", 0],
+    ["file:/D:/work/shed", 0],
+    ["%USERPROFILE%\\shed", 0],
+    ["See %OneDrive%/shed", 4],
+    ["$env:USERPROFILE\\shed", 0],
+    ["$Env:APPDATA/shed", 0],
+    [`$\{env:ProgramFiles(x86)}\\shed`, 0],
+    ["See $HOME/shed", 4],
+    ['"$HOME"/shed', 1],
+    [`$\{HOME}/shed`, 0],
+    ["$TMPDIR/shed", 0],
     // This computer's folders are found anywhere.
     [`https://hub.example/open?file=${home}/app.zip`, 30],
     [`2.1:${home.slice(1)}/app.zip`, 4],
@@ -103,6 +122,21 @@ describe("a whole path in a field", () => {
     `https://hub.example/${users}/door`,
     "a/src/door.ts",
     "mnt/door.ts",
+    "apps\\web\\src",
+    ".\\apps\\web",
+    "..\\shed",
+    "4/1/2027",
+    "2027-01-04",
+    "Built 04/01/2027 at 9:30, 50%/50%",
+    "sha256:0f3c/2a1",
+    "branch:codex/door",
+    "app/routes/$id/edit.tsx",
+    "app/routes/$home/edit.tsx",
+    "$lib/door.ts",
+    "costs 5$/month",
+    "100%/day",
+    "https://hub.example/a%20b/c?d=%7Be%7D/f",
+    "https://hub.example/$HOME/door",
     "",
   ])("isn't seen in %s", (text) => {
     expect(pathIn(text, [home])).toBeUndefined();
@@ -173,6 +207,52 @@ test("the owner and keys are nobody's access, and what has none of it stays as i
   for (const entry of p.history) expect(outside(entry, keeps)).toBe(entry);
 });
 
+test("what work writes only leaves with a slash in front as a sign, since older servers take that away", () => {
+  const starts = [
+    "/",
+    "//",
+    "\\",
+    "\\\\",
+    "///",
+    "\\/",
+    "/ ",
+    "\\ ",
+    "// ",
+    "/./",
+    "\\.\\",
+    "/e/",
+    "/e/ ",
+  ];
+  const names = [
+    "a",
+    "e",
+    "etc",
+    "Users",
+    "foo bar",
+    "\u00a0x",
+    "é",
+    "-x",
+    ".x",
+    "(a)",
+    "%x%",
+    "$x",
+    "a:b",
+    "~",
+  ];
+  const kept = starts.flatMap((start) =>
+    names.flatMap((name) =>
+      ["", "/x", "\\x y", "/ z"].flatMap((end) => {
+        const it = resource.safeParse(`${start}${name}${end}`);
+        return it.success && it.data.startsWith("/") ? [it.data] : [];
+      }),
+    ),
+  );
+  expect(kept.length).toBeGreaterThan(100);
+  expect(kept.filter((one) => pathIn(one) !== 0)).toEqual([]);
+  // Read once more it's the same, on a computer and on a server.
+  expect(kept.filter((one) => resource.parse(one) !== one)).toEqual([]);
+});
+
 test("what stands for a path fits where the path was", () => {
   const long = `${"Built with care. ".repeat(27)}${home}/shed`;
   expect(long.length).toBeLessThanOrEqual(textLimits.build);
@@ -221,6 +301,91 @@ describe("this computer's folders, however they are written", () => {
     expect(pathIn("root/shed", ["/root"])).toBe(0);
     expect(pathIn(["src", "root", "shed"].join("/"), ["/root"])).toBeUndefined();
   });
+});
+
+describe("what work writes", () => {
+  /** As it is kept, and as others get it. */
+  const kept = (text: string, folders: string[] = []) => {
+    const p = project(uuid(), "1.2", [text]);
+    const { keeps, known } = keeper(folders);
+    const sent = p.history.map((entry) => outside(entry, keeps));
+    expect(sent.map((entry) => inside(entry, known))).toEqual(p.history);
+    // It's read again from the history each time, and has to stay the same.
+    const again = p.history.map((entry) => event.parse(JSON.parse(JSON.stringify(entry))));
+    expect(again).toEqual(p.history);
+    return JSON.stringify(sent);
+  };
+  test.each([
+    "/d/work/quiet",
+    "\\\\server\\share\\quiet",
+    "//server/share/quiet",
+    "\\work\\quiet",
+    "D:work\\quiet",
+    "D:\\work\\quiet",
+    "/mnt/d/work/quiet",
+    "/tmp/work/quiet",
+    "%USERPROFILE%\\quiet",
+    "$env:USERPROFILE\\quiet",
+    "$HOME/quiet",
+    "~/quiet",
+    "file:///D:/work/quiet",
+  ])("stays here when it's the whole path %s", (text) => {
+    expect(kept(text)).not.toContain("quiet");
+  });
+  test.each([
+    ["apps/web", "apps/web"],
+    ["./apps\\web/", "apps/web"],
+    ["/apps/web", "apps/web"],
+    ["a/web", "a/web"],
+    ["branch:codex/door", "branch:codex/door"],
+    ["app/routes/$id", "app/routes/$id"],
+  ])("goes as a path in the repository in %s", (text, is) => {
+    expect(kept(text)).toContain(`"resources":["${is}"]`);
+  });
+  test("is compared the same with a slash in front", () => {
+    for (const text of ["\\src\\door", "/src/door", "src/door"]) {
+      const [entry] = project(uuid(), "1.2", [text]).history.slice(1);
+      const work = entry?.work as { item: { resources: string[] } };
+      expect(overlap(String(work.item.resources[0]), "src")).toBe(true);
+    }
+  });
+  test("is one that all fits once a slash more stands in front of it", () => {
+    const long = `\\${"x".repeat(199)}`;
+    expect(() => project(uuid(), "1.2", [long])).toThrow();
+    expect(kept(long.slice(0, -1))).not.toContain("xxx");
+  });
+});
+
+test("beside a linked folder, what lies next to it on the disk is known too", () => {
+  const linked = ["E:", "Projects", "shed"].join("\\");
+  for (const text of ["e/Projects/shed/src", "e/Projects/Quiet client/src", "at e/projects/quiet"])
+    expect([text, pathIn(text, [linked])]).toEqual([text, text.startsWith("at") ? 3 : 0]);
+  // Without its disk it can be a folder of the project that is called the same.
+  for (const text of ["Projects/list.tsx", "src/projects/list.tsx", "shed/src", "e/list.tsx"])
+    expect([text, pathIn(text, [linked])]).toEqual([text, undefined]);
+});
+
+test("every folder that a project links to is known, whichever project names it", async () => {
+  const store = await openCatalog(":memory:");
+  const linked = (title: string, path: string) =>
+    store.save(
+      { version: 2, requestId: uuid(), expectedRevision: 0, fields: { title } },
+      ...[undefined, undefined],
+      {
+        ...{ id: uuid(), kind: "folder" as const, path, platform: "win32", fileId: title },
+        ...{ rootDevice: "1", device: "1" },
+      },
+    );
+  linked("Quiet client", ["F:", "Work", "quiet"].join("\\"));
+  const { id, revision } = linked("Shed", ["E:", "Projects", "shed"].join("\\"));
+  const texts = ["f/work/quiet/a.ts", "e/Projects/shed/b.ts", "e/Projects/hidden/c.ts", "e/d.ts"];
+  const fields = { kind: "Issue" as const, title: "Door", resources: texts };
+  const action = { type: "create" as const, fields };
+  store.work({ projectId: id, requestId: uuid(), expectedRevision: revision, action }, "owner");
+  const sent = JSON.stringify(store.sync.would(id)?.entries);
+  for (const word of ["quiet", "b.ts", "hidden"]) expect(sent).not.toContain(word);
+  expect(sent).toContain("e/d.ts");
+  store.close();
 });
 
 test("what is in front of a path from another computer is looked at too", () => {

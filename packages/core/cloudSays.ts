@@ -3,6 +3,7 @@ import type { SyncStatus } from "../contracts/syncing";
 import type { Item } from "../contracts/work";
 import { atTime } from "./dates";
 import { handedAt, shutAt } from "./fromCloud";
+import { named } from "./joined";
 import { listed, quoted } from "./requests";
 import { nameList } from "./runningWork";
 import { workspace } from "./work";
@@ -84,25 +85,27 @@ export function unsentNote({ unsent, held }: SyncStatus): string | undefined {
     default:
       return held === undefined
         ? undefined
-        : `Your agents are paused because ${quoted(held)} changed something that all your computers share after you removed it. Check your lists in Settings and Escalate to me after in your projects. Then press Resume agents on the Agents page.`;
+        : `Your agents are paused because ${named(held)} changed something that all your computers share after you removed it. Check your lists in Settings and Escalate to me after in your projects. Then press Resume agents on the Agents page.`;
   }
 }
 /** Whom Pause all agents doesn't reach. While it doesn't get anywhere, `unsentNote` says so. */
 export function unreachedNote({ unsent, unreached = [] }: SyncStatus): string | undefined {
   if (!unreached.length || unsent === "paused" || unsent === "alone") return undefined;
-  const names = nameList(unreached.map((name) => quoted(name)));
+  const names = nameList(unreached.map(named));
   // It doesn't say that agents are working there: they may be paused by the owner or another computer.
   return unreached.length === 1
     ? `${names} doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on ${names}, in Settings under Sync, or remove ${names} if you don't use it any more.`
     : `${names} don't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.`;
 }
+/** A code that stands anywhere else can come from somebody who got into the server. */
+const onItsScreen = "Read each code on the screen of the computer it belongs to.";
 /** Which other computers nobody has confirmed here, and what that means. */
 export function unconfirmedNote({ unconfirmed = [] }: SyncStatus): string | undefined {
   if (!unconfirmed.length) return undefined;
-  const names = nameList(unconfirmed.map((name) => quoted(name)));
+  const names = nameList(unconfirmed.map(named));
   return unconfirmed.length === 1
-    ? `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the other. Enter each one's code on the other, in Settings under Sync, or remove ${names} if you don't use it any more.`
-    : `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.`;
+    ? `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the other. Enter each one's code on the other, in Settings under Sync, or remove ${names} if you don't use it any more. ${onItsScreen}`
+    : `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more. ${onItsScreen}`;
 }
 /** In which projects something wasn't saved, whose texts are at the top of each. */
 export function unsavedNote({ unsaved = [] }: SyncStatus): string | undefined {

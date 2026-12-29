@@ -2,7 +2,7 @@ import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { ServerStanding, ServerState } from "../../packages/contracts/joined";
 import type { Removal, TrustedComputer } from "../../packages/contracts/trusted";
 import { dayOf } from "../../packages/core/dates";
-import { letInBy, quoted, removedOn } from "../../packages/core/joined";
+import { letInBy, named, removedOn } from "../../packages/core/joined";
 import { nameList } from "../../packages/core/runningWork";
 
 /*
@@ -48,7 +48,7 @@ export function rowsOf({ key: me, computers, trust }: JoinedState): Rows {
       nameList(
         of.map((key) => {
           const name = names.get(key);
-          return key === me ? "this computer" : name ? quoted(name) : "another computer";
+          return key === me ? "this computer" : name ? named(name) : "another computer";
         }),
       ) || "another computer",
   };
@@ -114,12 +114,12 @@ export function codeSays({ inside }: Rows): string {
       listed?.removed === undefined,
   );
   if (!wait.length) return "Your other computers have confirmed it.";
-  const named = (rows: readonly Row[]) => nameList(rows.map(({ name }) => quoted(name)));
+  const all = (rows: readonly Row[]) => nameList(rows.map(({ name }) => named(name)));
   const not = wait.filter(({ throughOther }) => !throughOther);
   if (not.length)
-    return `Enter it on ${named(not)}, in Settings under Sync. Until then nothing done here counts there.`;
+    return `Enter it on ${all(not)}, in Settings under Sync. Until then nothing done here counts there.`;
   const know = wait.length === 1 ? "knows" : "know";
-  return `So far, ${named(wait)} only ${know} this computer through another one. To be safe, enter this code there too, in Settings under Sync.`;
+  return `So far, ${all(wait)} only ${know} this computer through another one. To be safe, enter this code there too, in Settings under Sync.`;
 }
 
 /** Those that were removed on another computer since the owner last looked, and by which one. */
@@ -130,11 +130,11 @@ export function goneSays(gone: readonly string[], me: string, rows: Rows): strin
   for (const row of all) {
     if (!gone.includes(row.key)) continue;
     const by = row.removedBy.filter((key) => key !== me);
-    if (by.length && by.every((key) => key === row.key)) left.push(quoted(row.name));
+    if (by.length && by.every((key) => key === row.key)) left.push(named(row.name));
     else {
       const id = by.join();
       const group = groups.get(id) ?? { names: [], by };
-      group.names.push(quoted(row.name));
+      group.names.push(named(row.name));
       groups.set(id, group);
     }
   }
@@ -163,7 +163,7 @@ export const leavesSays = ({ leaves }: Row) =>
     : "Only those that you select count here from now on.";
 /** Why the owner is asked about it. */
 export const leftBy = (row: Row, was: "confirmed" | "removed") =>
-  `Only ${quoted(row.name)} ${was} it.`;
+  `Only ${named(row.name)} ${was} it.`;
 
 /** What a step changed in who counts, for somebody who hears the page instead of seeing it. */
 export function trustNews(was: ServerStanding, is: ServerStanding): string {
@@ -172,9 +172,9 @@ export function trustNews(was: ServerStanding, is: ServerStanding): string {
   return is.trust.computers
     .flatMap(({ key, name, counts }) => {
       const had = before.get(key);
-      if (counts === "counts" && had && had !== "counts") return [`${quoted(name)} is confirmed.`];
+      if (counts === "counts" && had && had !== "counts") return [`${named(name)} is confirmed.`];
       return counts === "unknown" && had === "counts"
-        ? [`${quoted(name)} is no longer confirmed.`]
+        ? [`${named(name)} is no longer confirmed.`]
         : [];
     })
     .join(" ");
@@ -182,7 +182,7 @@ export function trustNews(was: ServerStanding, is: ServerStanding): string {
 
 /** How this computer was removed, for its page in Settings. */
 export function removalSays({ by, at, signed }: Removal, address: string): string[] {
-  const who = by && quoted(by);
+  const who = by && named(by);
   if (!signed)
     return [
       `The server at ${address} says that ${who ? `${who} removed this computer` : "this computer was removed"}, but none of your computers confirms that.`,
@@ -197,7 +197,7 @@ export function removalSays({ by, at, signed }: Removal, address: string): strin
 export function removedNow(state: ServerState | undefined): string {
   const removal = state?.at.state === "removed" ? state.at.removal : undefined;
   if (!removal || removal.read) return "";
-  const who = removal.by && quoted(removal.by);
+  const who = removal.by && named(removal.by);
   return removal.signed
     ? `${who ? `${who} removed this computer` : "This computer was removed"} from your server, so its projects no longer sync.`
     : "Your server says that this computer was removed, but none of your computers confirms that. Its projects no longer sync.";
