@@ -596,22 +596,24 @@ test("files that would only be found at the top of a website stop it, and the fi
   expect(await h.ask(alone)).toMatchObject({ stopped: "rooted", about: "alone.html asks for /" });
 });
 
-test("no file holds Hub up while it is searched for addresses", () => {
-  const long = [
-    ...[`"/${"\u0315\u0300".repeat(100_000)}"`, `"/${"%CC%95%CC%80".repeat(80_000)}"`],
-    `"/${"\u0315\u0300".repeat(450)}",`.repeat(5000),
-  ];
-  const bits = [
+/** Files that are slow to search: accents that go on and on, or the same few signs again and again. */
+const slowFiles: [string, string][] = [
+  ["accents", `"/${"\u0315\u0300".repeat(100_000)}"`],
+  ["encoded accents", `"/${"%CC%95%CC%80".repeat(80_000)}"`],
+  ["many names with accents", `"/${"\u0315\u0300".repeat(450)}",`.repeat(5000)],
+  ...[
     ...["<script ", "<script>", "</script>", "<style>", "<!--", "-->", "/*", "*/", "<base ", "<"],
     ...[" src=", 'src = "', "url(", '"/', '"/a"', "      ", "/a", "+   ", ':"/', "`/a`,"],
-  ];
-  for (const text of [...long, ...bits.map((bit) => bit.repeat(1_000_000 / bit.length))])
-    for (const path of ["a.html", "a.js", "a.css"])
-      for (const all of [text, `<img src=${text}`, `<script>${text}`]) {
-        const start = performance.now();
-        expect(askedFromTop(path, all, () => false)).toBeUndefined();
-        expect(performance.now() - start, `${path} ${all.slice(0, 20)}`).toBeLessThan(1500);
-      }
+  ].map((bit): [string, string] => [JSON.stringify(bit), bit.repeat(1_000_000 / bit.length)]),
+];
+// One test for each, since all of them in one add up to more time than a test has on a slow machine.
+test.each(slowFiles)("a file with %s doesn't hold Hub up while it is searched", (_, text) => {
+  for (const path of ["a.html", "a.js", "a.css"])
+    for (const all of [text, `<img src=${text}`, `<script>${text}`]) {
+      const start = performance.now();
+      expect(askedFromTop(path, all, () => false)).toBeUndefined();
+      expect(performance.now() - start, `${path} ${all.slice(0, 20)}`).toBeLessThan(1500);
+    }
 });
 
 test("a project that is online says so when its files stop working under its address", async () => {
