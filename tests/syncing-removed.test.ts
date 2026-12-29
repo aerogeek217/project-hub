@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mostBefore, type Said, type Shared } from "../packages/contracts/sync";
+import type { Said, Shared } from "../packages/contracts/sync";
 import { markText, nothing, sayingText } from "../packages/core/synced";
 import { hashOf, newComputerKey, signText } from "../packages/platform/signing";
 import { computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
@@ -202,12 +202,14 @@ async function removedAndPaused(
   return { ...all, all: { desk: desk.own.paused, kitchen: kitchen.own.paused, server: paused } };
 }
 
-test("a limit that names as many changes before it as it can keeps no pause and no later limit away", async () => {
+test("a limit with the highest number that it can have keeps no pause and no later limit away", async () => {
   const it = await removedAndPaused(async ({ server, laptop, id }) => {
-    // As if it had been changed as often as there's room for.
-    const was = Array.from({ length: mostBefore }, (_, i) => `${i}`.padStart(16, "x"));
-    const returns = { [id]: { id: "the-highest-of-a", was, to: 9 } };
-    good(await signsSettings(server, laptop, () => ({ returns })));
+    const most = Number.MAX_SAFE_INTEGER;
+    const with_ = (n: number) => () => ({ returns: { [id]: { n, to: 9 } } });
+    // None came with later settings than the ones that it's in.
+    expect(await signsSettings(server, laptop, with_(most))).toMatchObject({ ok: false });
+    const { n } = await serverSays(laptop);
+    good(await signsSettings(server, laptop, with_(n + 1)));
     await looks(laptop);
   });
   expect(it.all).toEqual(everywhere(true));
@@ -259,7 +261,7 @@ test("so do settings with made-up projects, and what is made up goes once there'
       const all = Object.fromEntries(
         Array.from({ length: some }, (_, i) => [
           `made-up-${i}`.padEnd(100, "x"),
-          { id: "one-change-of-it", was: [], to: [key] },
+          { n: 1, to: [key] },
         ]),
       );
       const make = ({ copies }: Shared) => ({ copies: { ...copies, ...all } });

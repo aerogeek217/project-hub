@@ -1,6 +1,6 @@
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
-import type { Listed, Reached } from "../../packages/contracts/sync";
+import type { Listed } from "../../packages/contracts/sync";
 import type { SyncStatus } from "../../packages/contracts/syncing";
 import type { Colleague } from "../../packages/core/elsewhere";
 import type { OnlyThere } from "../../packages/core/joined";
@@ -55,6 +55,15 @@ export type SyncOptions = {
 export type Trouble = { why: Closed; until?: number | undefined };
 /** How often this computer looks for what is new, in milliseconds. */
 export const looksAfter = { active: 15_000, quiet: 60_000, trouble: 30_000 } as const;
+
+/** What came of it, or nothing where that took longer than so many milliseconds. */
+async function within<T>(work: Promise<T>, ms: number): Promise<{ is: T } | undefined> {
+  let timer: number | NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((done) => {
+    timer = setTimeout(done, Math.max(0, ms));
+  });
+  return Promise.race([work.then((is) => ({ is })), late]).finally(() => clearTimeout(timer));
+}
 
 export function syncDesk(o: SyncOptions) {
   const now = o.now ?? Date.now;
@@ -429,10 +438,10 @@ export function syncDesk(o: SyncOptions) {
    * it names a past that was there before the removal, and nobody can add to that one later. It's
    * never asked for afterwards, or a server could wait until the removed one has written more.
    */
-  async function heads(at: Server, not: ReadonlySet<string>): Promise<Record<string, Reached>> {
-    const all = ((await asks(at)) ?? last)?.projects ?? [];
-    return Object.fromEntries(all.flatMap(({ id, at }) => (not.has(id) ? [] : [[id, at]])));
-  }
+  const heads = (now: Pick<News, "projects"> | undefined, not: ReadonlySet<string>) =>
+    Object.fromEntries(
+      (now?.projects ?? []).flatMap(({ id, at }) => (not.has(id) ? [] : [[id, at] as const])),
+    );
   /** All that the server says now, or nothing where it doesn't answer. */
   async function asks(at: Server | undefined): Promise<News | undefined> {
     const news = await at?.news({}).catch((error) => void desk.parts.without(error));
@@ -494,13 +503,19 @@ export function syncDesk(o: SyncOptions) {
     async removes(key, name, stays) {
       const at = await server();
       if (!at) return;
-      // What was done on it before now counts, so all of that comes first.
-      const news = await asks(at);
-      if (news) await settlesNow(at, news);
+      // What was done on it before now counts, so all of that comes first. But a server that takes
+      // its time with each answer can't put the removal off.
+      const over = performance.now() + 2 * line.patience;
+      const inTime = <T>(work: Promise<T>) => within(work, over - performance.now());
+      const news = (await inTime(asks(at)))?.is;
+      if (news) await inTime(settlesNow(at, news));
       const pulled = new Set<string>();
-      for (const { id } of kept())
-        if (!(await desk.pull(id)) && isKept(sync.syncedAt(id))) pulled.add(id);
-      await trust.removes(at, key, name, stays, await heads(at, pulled));
+      for (const { id } of kept()) {
+        const pull = await inTime(desk.pull(id));
+        if (pull && !pull.is && isKept(sync.syncedAt(id))) pulled.add(id);
+      }
+      const now = (await inTime(asks(at)))?.is ?? last;
+      await trust.removes(at, key, name, stays, heads(now, pulled));
       checks();
       void look();
     },

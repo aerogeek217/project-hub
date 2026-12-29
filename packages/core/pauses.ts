@@ -1,4 +1,4 @@
-import type { Pause } from "../contracts/sync";
+import { mostPauses, type Pause } from "../contracts/sync";
 
 /*
  * Pause all agents, on all of the owner's computers (B106, ADR 0098). The owner can pause them on one
@@ -12,7 +12,7 @@ export function together(...all: readonly (Partial<Pause> | undefined)[]): Pause
   const each = (of: keyof Pause) => [...new Set(all.flatMap((one) => one?.[of] ?? []))];
   const over = each("off");
   const on = each("on").filter((id) => !over.includes(id));
-  return { on: on.slice(-20), off: over.slice(-200) };
+  return { on: on.slice(-mostPauses), off: over.slice(-200) };
 }
 /** Whether both say the same. */
 export const samePause = (a: Pause, b: Pause) =>

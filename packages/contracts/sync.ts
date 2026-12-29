@@ -179,6 +179,8 @@ const said = z.strictObject({
   settings: numbered.optional(),
   /** For one that was removed: it counted there until then. */
   counted: z.literal(true).optional(),
+  /** For one that was removed: another one that is out by now said so, and not the owner here. */
+  taken: z.literal(true).optional(),
 });
 export type Said = z.infer<typeof said>;
 export type Statement = Said & { by: string };
@@ -221,18 +223,15 @@ export type Mark = z.infer<typeof mark>;
  * those that this computer knew of to `off`. So one that it didn't know of still counts, whichever
  * of the two came first, and none comes back once it's over.
  */
+export const mostPauses = 20;
 export const pause = z.strictObject({
-  on: z.uuid().array().max(20),
+  on: z.uuid().array().max(mostPauses),
   off: z.uuid().array().max(200),
 });
 export type Pause = z.infer<typeof pause>;
-/** So many of the changes before one are named with it. */
-export const mostBefore = 20;
-const changeId = z.string().regex(/^[A-Za-z0-9_-]{16}$/);
-/** What the owner set for a project, which change that was, and which came before it (latest.ts). */
-const change = <T extends z.ZodType>(to: T) =>
-  z.strictObject({ id: changeId, was: changeId.array().max(mostBefore), to });
-export type Change<T> = { id: string; was: string[]; to: T };
+/** What the owner set for a project, and the number of the settings that it came with (latest.ts). */
+const change = <T extends z.ZodType>(to: T) => z.strictObject({ n: z.int().positive(), to });
+export type Change<T> = { n: number; to: T };
 /**
  * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
  * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
@@ -242,7 +241,7 @@ export type Change<T> = { id: string; was: string[]; to: T };
  * Each has all of the ones before in it, but not always: a server that was put back can have others
  * than a computer went by, and one that was taken over takes them from anybody.
  */
-export const shared = z.strictObject({
+const sharedParts = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
   returns: z.record(projectId, change(returns.nullable())).optional(),
@@ -253,6 +252,11 @@ export const shared = z.strictObject({
   /** Those before that aren't in these, from one number to another. */
   skips: z.tuple([z.int().positive(), z.int().positive()]).array().max(200).optional(),
 });
+export const shared = sharedParts.refine(
+  ({ n, returns = {}, copies = {} }) =>
+    [...Object.values(returns), ...Object.values(copies)].every((one) => one.n <= n),
+  "A change can't come with later settings than these",
+);
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({
   settings: shared,

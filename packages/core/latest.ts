@@ -1,79 +1,74 @@
-import { type Change, mostBefore, type Shared } from "../contracts/sync";
+import type { Change } from "../contracts/sync";
 
 /*
  * What the owner set for each project on any of their computers: the limit on returns, and which
- * computers get a copy (B106, ADR 0098). Each change has an ID and names those before it. So where a
- * server was put back and two versions of the settings came apart, it shows whether one of the two was
- * made by somebody who knew the other. If neither was, nobody can tell which came last: no clock says
- * it, and how often something was changed doesn't either. Then what is safer counts.
+ * computers get a copy (B106, ADR 0098). Each names the settings that it came with. So where a server
+ * was put back and two versions of the settings came apart, it shows what was changed in either of
+ * them since then. If both changed the same one, nobody can tell which came last: no clock says it,
+ * and how often something was changed doesn't either. Then what is safer counts.
  */
 type Each<T> = Readonly<Record<string, Change<T>>>;
-/** Makes an ID out of a text, the same one for the same text, and none that another text has. */
-export type IdOf = (text: string) => string;
+/** What the owner changed on this computer, and by which settings it went then. */
+export type Mine<T> = Readonly<Record<string, { on: number; to: T }>>;
+/** What counts where both changed the same. */
+type Both<T> = (a: T, b: T) => T;
+const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-const text = (one: unknown) => JSON.stringify(one);
-/** Those before a change, the latest first. */
-const before = (id: string, ...all: readonly Change<unknown>[]) =>
-  [...new Set(all.flatMap((one) => [one.id, ...one.was]))]
-    .filter((one) => one !== id)
-    .slice(0, mostBefore);
+/** Of two limits the stricter one. One that was taken out is none. */
+export const stricter: Both<number | null> = (a, b) =>
+  a === null ? b : b === null ? a : Math.min(a, b);
+/** Of two lists of copies all of both, so that no computer loses one that the owner gave it. */
+export const eachCopy: Both<string[]> = (a, b) => [...new Set([...a, ...b])].sort().slice(0, 500);
 
-/** The one that counts of two for the same project. `both`: what is to count where neither is later. */
-function later<T>(
-  a: Change<T>,
-  b: Change<T>,
-  both: (a: T, b: T) => T,
-  makes: (of: string) => string,
-): Change<T> {
-  if (a.id === b.id) return b.was.length > a.was.length ? b : a;
-  if (b.was.includes(a.id)) return b;
-  if (a.was.includes(b.id)) return a;
-  // In the same order on every computer, so that two which do this at once come to the same.
-  const [one, other] = a.id < b.id ? [a, b] : [b, a];
-  const to = both(one.to, other.to);
-  const same = [one, other].find((it) => text(it.to) === text(to));
-  const id = same?.id ?? makes(`${one.id} ${other.id}`);
-  return { id, was: before(id, one, other), to };
-}
-function latest<T>(
-  a: Each<T> = {},
-  b: Each<T> = {},
-  both: (a: T, b: T) => T,
-  idOf: IdOf,
+/** Where two versions of the settings come together: up to which both are the same, and what is next. */
+type Meeting = { split: number; next: number };
+/** Two versions together. */
+export function meet<T>(
+  theirs: Each<T> = {},
+  ours: Each<T> = {},
+  { split, next }: Meeting,
+  both: Both<T>,
 ): Record<string, Change<T>> {
-  const all = { ...a };
-  for (const [project, one] of Object.entries(b)) {
-    const had = all[project];
-    all[project] = had ? later(had, one, both, (of) => idOf(`${project} ${of}`)) : one;
+  const all = { ...theirs };
+  for (const [project, our] of Object.entries(ours)) {
+    const their = all[project];
+    if (their && isSame(their.to, our.to)) continue;
+    const isLater = our.n > split;
+    if (!their || (isLater && their.n <= split))
+      all[project] = isLater ? { n: next, to: our.to } : our;
+    else if (isLater || their.n <= split) all[project] = { n: next, to: both(their.to, our.to) };
   }
   return all;
 }
-/** Of two limits the stricter one, where neither came after the other. */
-export const latestReturns = (a: Shared["returns"], b: Shared["returns"], idOf: IdOf) =>
-  latest(
-    ...[a, b],
-    (one, other) => (one === null ? other : other === null ? one : Math.min(one, other)),
-    idOf,
+/** This version on top of another one that it passes over. */
+export const onOther = <T>(ours: Each<T> = {}, { split, next }: Meeting) =>
+  Object.fromEntries(
+    Object.entries(ours).map(([project, one]) => [
+      project,
+      one.n > split ? { ...one, n: next } : one,
+    ]),
   );
-/** Of two lists of copies both, so that no computer loses one that the owner gave it. */
-export const latestCopies = (a: Shared["copies"], b: Shared["copies"], idOf: IdOf) =>
-  latest(a, b, (one, other) => [...new Set([...one, ...other])].sort().slice(0, 500), idOf);
-
 /**
- * These with what the owner changed on this computer since. The same change on top of the same ones
- * has the same ID, so `idOf` has to know who makes it, and when.
+ * These with what the owner changed on this computer, which comes with the settings `next`. Another
+ * computer can have changed the same before this one heard of it, and then neither came after the
+ * other.
  */
-export function withChanges<T>(
+export function withMine<T>(
   all: Each<T> = {},
-  mine: Readonly<Record<string, T>> = {},
-  idOf: IdOf,
+  mine: Mine<T> = {},
+  next: number,
+  both: Both<T>,
 ): Record<string, Change<T>> {
-  const next = { ...all };
-  for (const [project, to] of Object.entries(mine)) {
+  const now = { ...all };
+  for (const [project, { on, to }] of Object.entries(mine)) {
     const had = all[project];
-    if (had && text(had.to) === text(to)) continue;
-    const id = idOf(`${project} ${had?.id ?? ""} ${text(to)}`);
-    next[project] = { id, was: had ? before(id, had) : [], to };
+    const one = had && had.n > on ? both(had.to, to) : to;
+    if (!had || !isSame(had.to, one)) now[project] = { n: next, to: one };
   }
-  return next;
+  return now;
 }
+/** What of the owner's changes here isn't in these. */
+export const notIn = <T>(mine: Mine<T> = {}, all: Each<T> = {}, both: Both<T>): Mine<T> => {
+  const now = withMine(all, mine, 0, both);
+  return Object.fromEntries(Object.entries(mine).filter(([project]) => now[project]?.n === 0));
+};
