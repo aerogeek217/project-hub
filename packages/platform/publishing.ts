@@ -118,7 +118,7 @@ async function readFile(
       const piece = (await pieceOf(file, n, size)) ?? stop("moved", path);
       if (!n && privateStart(piece.toString("latin1", 0, 200))) return stop("private", path);
       pieces.push(sha(piece));
-      if (asksForFiles(path)) text.push(piece);
+      if (asksForFiles(path) && n * publishLimits.piece < publishLimits.text) text.push(piece);
     }
     const top = askedFromTop(path, Buffer.concat(text).toString("utf8"), has);
     if (top?.sure) return stop("rooted", `${path} asks for ${top.file}`);

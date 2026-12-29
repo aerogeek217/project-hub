@@ -73,19 +73,42 @@ export const privateName = (path: string) =>
 export const asksForFiles = (path: string) => /\.(?:html?|css|m?js)$/i.test(path);
 /*
  * An address from the top of the site, such as `/app.js`. A project is in a folder of the site, so a
- * browser looks for that in the wrong place. In tags, styles and import maps, and where code loads
- * something by itself, that is certain. Any other text in code may still get its folder put before it.
+ * browser looks for that in the wrong place. In tags, styles and import maps that is certain. A
+ * script may still put the folder in front of it.
  */
 const inTags =
   /\s(?:src|href|srcset|poster|data)\s{0,9}=\s{0,9}["']?\s{0,9}(\/(?!\/)[^\s"'<>,]+)/gi;
 const inStyles = /(?:\burl\(\s{0,9}["']?|@import\s{0,9}["'])\s{0,9}(\/(?!\/)[^\s"'()<>,]+)/gi;
 const inMaps = /:\s{0,9}"(\/(?!\/)[^\s"]+)"/g;
-const inCode =
-  /(?:\.(?:src|href|srcset|poster)\s{0,9}=|\bfrom|\bimport\s{0,9}\(?|\b(?:fetch|URL|Worker|Audio)\()\s{0,9}["'`](\/(?!\/)[^\s"'`<>\\]+)["'`]/g;
 const inQuotes = /(?<!\+\s{0,3})["'`](\/(?!\/)[^\s"'`<>\\]+)["'`]/g;
-/** This moves all addresses of a page to the top. */
-const baseAtTop = /<base\s[^<>]{0,200}?href\s{0,9}=\s{0,9}(?:"\/"|'\/'|\/[\s>])/i;
-const scripts = /(<script\b[^<>]{0,2000}>|<\/script\s{0,9}>)/i;
+/** This moves all addresses of a page out of its folder. */
+const baseAtTop = /<base\s[^<>]{0,200}?href\s{0,9}=\s{0,9}["']?\/(?!\/|projects\/)/i;
+
+/** A page by what it is made of, without comments and the text that friends read. */
+function partsOf(page: string) {
+  const parts = { tags: [""], style: [""], script: [""], maps: [""], comment: [""] };
+  let now: keyof typeof parts = "tags";
+  const marks = /(<!--|-->|<(?:script|style)\b[^<>]{0,2000}>|<\/(?:script|style)\s{0,9}>)/i;
+  for (const part of page.split(marks)) {
+    const mark = /^(?:<!--$|-->$|<\/?(?:script|style)\b)/i.exec(part)?.[0].toLowerCase();
+    if (now === "tags") {
+      if (mark === "<!--") now = "comment";
+      else if (mark === "<style") now = "style";
+      else if (mark === "<script") now = /importmap/i.test(part) ? "maps" : "script";
+      for (const tag of part.split("<").slice(1))
+        if (/^[a-z]/i.test(tag)) parts.tags.push(`<${tag.split(">", 1)[0]}>`);
+    } else if (mark === (now === "comment" ? "-->" : now === "style" ? "</style" : "</script"))
+      now = "tags";
+    else parts[now].push(part);
+  }
+  const text = (part: keyof typeof parts) => parts[part].join("");
+  return { tags: text("tags"), style: text("style"), script: text("script"), maps: text("maps") };
+}
+const withoutComments = (style: string) =>
+  style
+    .split("/*")
+    .map((part, n) => (n ? part.split("*/").slice(1).join("*/") : part))
+    .join(" ");
 
 /** What a file of a project asks for at the top of the site. `file` is one of the project's own. */
 export type FromTop = { file: string; sure: boolean };
@@ -95,19 +118,12 @@ export function askedFromTop(
   text: string,
   has: (path: string) => boolean,
 ): FromTop | undefined {
-  let [tags, code, maps] = ["", "", ""];
-  if (/js$/i.test(path)) code = text;
-  else if (!/css$/i.test(path)) {
-    let script: string | undefined;
-    for (const part of text.split(scripts)) {
-      if (/^<\/script/i.test(part)) script = undefined;
-      else if (script === undefined) {
-        tags += part;
-        if (/^<script/i.test(part)) script = part;
-      } else if (/importmap/i.test(script)) maps += part;
-      else code += part;
-    }
-  }
+  const none = { tags: "", style: "", script: "", maps: "" };
+  const { tags, style, script, maps } = /js$/i.test(path)
+    ? { ...none, script: text }
+    : /css$/i.test(path)
+      ? { ...none, style: text }
+      : partsOf(text);
   const first = (where: string, places: RegExp, folders = true) => {
     for (const [, asked = ""] of where.matchAll(places)) {
       let at = asked.replace(/[?#].*$/, "").slice(1);
@@ -116,6 +132,8 @@ export function askedFromTop(
       } catch {
         // It stands there as it is.
       }
+      // No file is called that, and `normalize` takes very long for many accents in a row.
+      if (at.length > 2 * publishLimits.path || /\p{M}{9}/u.test(at)) continue;
       at = at.normalize("NFC").replace(/\/$/, "");
       if (at && (has(at) || (folders && has(`${at}/index.html`)))) return `/${at}`;
     }
@@ -123,9 +141,11 @@ export function askedFromTop(
   };
   const sure = baseAtTop.test(tags)
     ? "/"
-    : (first(tags, inTags) ?? first(text, inStyles) ?? first(maps, inMaps) ?? first(code, inCode));
+    : (first(tags, inTags) ??
+      first(withoutComments(style) + tags, inStyles) ??
+      first(maps, inMaps));
   if (sure) return { file: sure, sure: true };
-  const maybe = first(tags + code, inQuotes, false);
+  const maybe = first(tags + script, inQuotes, false) ?? first(script, inStyles, false);
   return maybe ? { file: maybe, sure: false } : undefined;
 }
 /** How a private key starts, whatever its file is called. */

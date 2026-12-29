@@ -546,30 +546,31 @@ test("files that would only be found at the top of a website stop it, and the fi
     ['<a href="/about#us">About</a>', "asks for /about"],
     ["<style>body{background:url(/bird.glb)}</style>", "asks for /bird.glb"],
     ['<script type="importmap">{"imports":{"app":"/assets/app.js"}}</script>', app],
-    ['<script>import("/assets/app.js")</script>', app],
     ['<base href="/"><script src="assets/app.js"></script>', "asks for /"],
     ["<base target=_blank href=/ >", "asks for /"],
+    ['<base href="/app/">', "asks for /"],
+    ['<!-- one --><style>/* a */ i{background:url("/bird.glb")}</style>', "asks for /bird.glb"],
+    ["<i style=\"background:url('/bird.glb')\">", "asks for /bird.glb"],
   ] as const)
     expect(await said({ "index.html": text }), text).toEqual(["rooted", `index.html ${asks}`]);
-  for (const [name, text] of [
-    ["b.css", '@import "/assets/app.js";'],
-    ["b.js", 'import "/assets/app.js"'],
-    ["b.mjs", 'import{x}from"/assets/app.js"'],
-    ["b.js", "await import('/assets/app.js')"],
-    ["b.js", "fetch(`/assets/app.js`)"],
-    ["b.js", 'new Worker(new URL("/assets/app.js",import.meta.url))'],
-    ["b.js", 'e.src="/assets/app.js"'],
-  ] as const)
-    expect(await said({ [name]: text }), text).toEqual(["rooted", `${name} ${app}`]);
+  expect(await said({ "b.css": '@import "/assets/app.js";' })).toEqual(["rooted", `b.css ${app}`]);
 
-  // Code can put the folder in front of an address by itself, so the owner is told and decides.
+  // A script can put the folder in front of an address, so the owner is told and decides.
   for (const text of [
+    'import{x}from"/bird.glb"',
+    "await import('/bird.glb')",
+    "fetch(`/bird.glb`)",
+    'new Worker(new URL("/bird.glb",import.meta.url))',
     'new GLTFLoader().load("/bird.glb",f)',
     'j("img",{src:"/bird.glb"})',
-    'const src="/bird.glb"',
+    'e.src="/bird.glb"',
+    "style(`a{background:url(/bird.glb)}`)",
   ]) {
     expect(await said({ "b.js": text }), text).toEqual([undefined, undefined]);
     expect(warned(), text).toEqual(["b.js", "/bird.glb"]);
+    const page = `<script>${text}</script>`;
+    expect(await said({ "index.html": page }), page).toEqual([undefined, undefined]);
+    expect(warned(), page).toEqual(["index.html", "/bird.glb"]);
   }
   // What leads elsewhere, isn't there, or has something before it is left alone.
   for (const text of [
@@ -577,6 +578,9 @@ test("files that would only be found at the top of a website stop it, and the fi
     '<script src="//cdn.example/assets/app.js"></script><a href="https://x.example/bird.glb">',
     '<a href="/">Home</a><a href="/other.html">Other</a><img src="/">',
     '<base href="/projects/boat/"><script src="/projects/boat/assets/app.js"></script>',
+    '<!-- <base href="/"><script src="/assets/app.js"></script> --><p>Hello</p>',
+    "<style>/* url(/bird.glb) */ a{color:red}</style>",
+    '<pre>&lt;img src="/bird.glb"&gt; and url(/bird.glb)</pre>',
     '<script>x=base+"/assets/app.js";y=base + "/bird.glb"</script>',
     `<script>z=${["`$", "{b}/bird.glb`"].join("")}</script>`,
   ]) {
@@ -592,24 +596,22 @@ test("files that would only be found at the top of a website stop it, and the fi
   expect(await h.ask(alone)).toMatchObject({ stopped: "rooted", about: "alone.html asks for /" });
 });
 
-test("reading a file for addresses takes no longer when it is made to be slow", () => {
-  const start = performance.now();
-  for (const bit of [
-    "<script ",
-    "<script>",
-    "<base ",
-    " src=",
-    'src = "',
-    "url(",
-    '"/',
-    "import ",
-    "      ",
-    "/a",
-    "+   ",
-  ])
+test("no file holds Hub up while it is searched for addresses", () => {
+  const long = [
+    ...[`"/${"\u0315\u0300".repeat(100_000)}"`, `"/${"%CC%95%CC%80".repeat(80_000)}"`],
+    `"/${"\u0315\u0300".repeat(450)}",`.repeat(5000),
+  ];
+  const bits = [
+    ...["<script ", "<script>", "</script>", "<style>", "<!--", "-->", "/*", "*/", "<base ", "<"],
+    ...[" src=", 'src = "', "url(", '"/', '"/a"', "      ", "/a", "+   ", ':"/', "`/a`,"],
+  ];
+  for (const text of [...long, ...bits.map((bit) => bit.repeat(1_000_000 / bit.length))])
     for (const path of ["a.html", "a.js", "a.css"])
-      expect(askedFromTop(path, bit.repeat(1_000_000 / bit.length), () => false)).toBeUndefined();
-  expect(performance.now() - start).toBeLessThan(5000);
+      for (const all of [text, `<img src=${text}`, `<script>${text}`]) {
+        const start = performance.now();
+        expect(askedFromTop(path, all, () => false)).toBeUndefined();
+        expect(performance.now() - start, `${path} ${all.slice(0, 20)}`).toBeLessThan(1500);
+      }
 });
 
 test("a project that is online says so when its files stop working under its address", async () => {
