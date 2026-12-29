@@ -78,6 +78,8 @@ for (const size of sizes) {
   test(`its sessions are turned on, seen and forgotten again at ${size.width} (B147, H29)`, async ({
     page,
   }) => {
+    // It waits for Hub's own look every five seconds, which takes a busy computer past the usual limit.
+    test.slow();
     const { source, tell } = await desk();
     await openAgents(page, {
       size,

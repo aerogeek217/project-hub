@@ -2243,7 +2243,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(notice).toContainText("/home/owner/.claude");
   await expect(notice).toContainText("Made-up Coder, in /home/owner/.made-up");
   await notice.getByRole("button", { name: "Not now" }).click();
-  await expect(d).toContainText("This is off. Hub reads nothing until you switch it on.");
+  await expect(d).toContainText("You choose the apps to see here in Settings, under Agents.");
   await expect(notice).toHaveCount(0);
   await d.getByRole("button", { name: "Open Settings" }).click();
 
@@ -2335,7 +2335,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     await page.evaluate(() => [
       ...new Set((window as unknown as { harnessCalls: string[] }).harnessCalls),
     ]),
-  ).toEqual(["status", "local", "configure", "refresh", "answering", "link"]);
+  ).toEqual(["status", "local", "configure", "refresh", "app", "answering", "link"]);
   await details.getByRole("button", { name: "Open project" }).click();
   await expect(view(page)).toHaveAccessibleName("Tuner idea");
   await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();

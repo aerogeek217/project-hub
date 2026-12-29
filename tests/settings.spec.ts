@@ -142,8 +142,8 @@ test("the whole page works by keyboard (PH-97)", async ({ page }) => {
   // The tabs are one stop, and the arrows go from one to the next.
   await tab("Project statuses").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(tab("Issue statuses")).toBeFocused();
-  await expect(tab("Issue statuses")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("Priorities")).toBeFocused();
+  await expect(tab("Priorities")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("End");
   await expect(tab("Roadmap columns")).toBeFocused();
   await page.keyboard.press("ArrowRight");
