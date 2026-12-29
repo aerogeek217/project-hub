@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "
 
 /*
  * The attacks for the running service (B108, PH-25), for whoever does the review once B107 is done.
- * It sends fewer than 40 requests to the one address it's given, one after the other, changes nothing
+ * It sends about 40 requests to the one address it's given, one after the other, changes nothing
  * there but one idea in a made-up project, and follows no redirect. Only for the owner's own
  * server. docs/b108-security-review-2026-12-27.md says what comes before and after it.
  *
@@ -62,9 +62,9 @@ if (!here)
     return [301, 308, 403].includes(reply.status) ? undefined : `it said ${reply.status}`;
   });
 for (const path of ["/", "/.env", "/.git/config", "/admin", "/cdn-cgi/../v1/keys", "/v1", "//v1/keys"])
-  await attack(`nothing is at ${path}`, async () => turned(await ask(path), 401, 404));
+  await attack(`nothing is at ${path}`, async () => turned(await ask(path), 401, 403, 404));
 await attack("a call without a key is turned away", async () =>
-  turned(await ask("/mcp", { method: "POST", body: "{}" }), 401),
+  turned(await ask("/mcp", { method: "POST", body: "{}" }), 401, 403),
 );
 await attack("a made-up key is, too", async () =>
   turned(await ask("/mcp", post(madeUp(), { method: "tools/list" })), 401),
@@ -139,6 +139,8 @@ if (HUB_SERVICE_KEY) {
 }
 if (HUB_SERVICE_LIMITED)
   await attack("an address can't be made up in a header", async () => {
+    const plain = await ask("/mcp", post(HUB_SERVICE_LIMITED, { method: "tools/list" }));
+    if (plain.status === 200) return "the key isn't limited, so this says nothing";
     const from = "160.79.106.1";
     const names = ["cf-connecting-ip", "x-forwarded-for", "x-real-ip", "true-client-ip", "forwarded"];
     for (const name of names) {
