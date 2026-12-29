@@ -142,7 +142,7 @@ describe("turning it on (S04)", () => {
     expect(await laptop.shows(kite.id)).toEqual({ is: "current" });
     await laptop.desk.look();
     await desk.desk.look();
-    expect(desk.desk.trust.copiesOf(kite.id)).toEqual([desk.me.key, laptop.me.key]);
+    expect(desk.desk.trust.copiesOf(kite.id)).toEqual([desk.me.key, laptop.me.key].sort());
   });
 
   test("a short name that another project on the server has is changed first", async () => {

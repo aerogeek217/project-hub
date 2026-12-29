@@ -1,4 +1,4 @@
-import { type Change, mostOver, mostTimes } from "../contracts/sync";
+import { type Change, mostCopies, mostOver, mostTimes } from "../contracts/sync";
 
 /*
  * What the owner set for each project on any of their computers: the limit on returns, and which
@@ -18,7 +18,7 @@ export const limitIn = (one: Change<number | null> | undefined): number | null |
   one?.on.map(({ to }) => to).reduce(stricter);
 /** Who gets a copy: all of them, so that no computer loses one that the owner gave it. */
 export const copiesIn = (one: Change<string[]> | undefined): string[] | undefined =>
-  one && [...new Set(one.on.flatMap(({ to }) => to))].sort().slice(0, 500);
+  one && [...new Set(one.on.flatMap(({ to }) => to))].sort().slice(0, mostCopies);
 
 function together<T>(all: readonly Change<T>[]): Change<T> {
   const over = new Set(all.flatMap(({ off }) => off));

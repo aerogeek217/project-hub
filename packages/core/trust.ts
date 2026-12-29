@@ -524,18 +524,32 @@ export function settingsCount(
   by: SettingsChain,
   isHad = false,
 ): boolean {
-  const signer = trusted.get(one.key);
-  if (signer && !signer.until) return true;
   const { n } = one.settings;
+  return signedCounts({ n, hash: chainOf(one, by), by: one.key }, trusted, isHad);
+}
+/** The same by their number, their hash and who signed them. */
+export function signedCounts(
+  { n, hash, by }: Numbered & { by: string },
+  trusted: ReadonlyMap<string, Trusted>,
+  isHad = false,
+): boolean {
+  const signer = trusted.get(by);
+  if (signer && !signer.until) return true;
   const last = signer?.settings;
   const named = last ? [last] : [...trusted.values()].flatMap(({ settings }) => settings ?? []);
-  if (named.some((it) => it.n === n && it.hash === chainOf(one, by))) return true;
+  if (named.some((it) => it.n === n && it.hash === hash)) return true;
   return isHad && (last ? last.n > n : !named.length);
 }
-/** Whether whoever made these had others before them, and said that they pass over those. */
-export const passesOver = (all: Settled, { settings: one }: Settled, by: SettingsChain) => {
-  const at = { n: one.settings.n, hash: chainOf(one, by) };
-  return pointsOf(all, by).get(at.n) === at.hash && inside(all, by)(at) === false;
+/** Whether whoever made these had that one before them, and said that they pass over it. */
+export const passesOver = (all: Settled, one: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(one.n) === one.hash && inside(all, by)(one) === false;
+/** Those before them that these pass over, the latest ones. */
+export const passedBy = (all: Settled, by: SettingsChain, most: number): Numbered[] => {
+  const { skips = [] } = all.settings.settings;
+  const isOver = (n: number) => skips.some(([from, to]) => n >= from && n <= to);
+  return [...pointsOf(all, by)]
+    .flatMap(([n, hash]) => (isOver(n) ? [{ n, hash }] : []))
+    .slice(-most);
 };
 /**
  * Whether a computer takes settings from the server: only newer ones that have its own in them, also

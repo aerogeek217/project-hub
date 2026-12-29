@@ -245,3 +245,78 @@ test("a pause counts on a computer that the owner hasn't confirmed on the one wh
   await rounds(3, desk, laptop, kitchen);
   expect([await unsent(kitchen), kitchen.desk.trouble()]).toEqual([undefined, undefined]);
 });
+
+describe("a project that was on one computer alone in between", () => {
+  /** The desk has it to itself, the owner changes something, and it syncs again. */
+  async function alone(server: Cloud, desk: On, others: On[], id: string, change: () => void) {
+    good(await desk.desk.copying.away(id, true));
+    await rounds(1, desk, ...others);
+    change();
+    // As the switch does it (syncSwitch.ts).
+    good(await desk.desk.copying.start(id, { address: server.address }));
+    desk.desk.wants({ returns: { [id]: desk.own.returns[id] ?? null } });
+    await looks(desk);
+    await desk.desk.copying.goesOn(id);
+    await rounds(2, desk, ...others);
+    expect(desk.mode(id)).toBe("on");
+  }
+  test.each([8, null])("has the owner's last limit, %s, and none from before", async (to) => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    limit(kitchen, id, 3);
+    await losesAnswer(kitchen);
+    await rounds(1, desk, laptop);
+    expect(desk.own.returns).toEqual({ [id]: 3 });
+    await alone(server, desk, [laptop], id, () => limit(desk, id, to));
+    kitchen.net.down = false;
+    await rounds(4, kitchen, desk, laptop);
+    const now = to === null ? {} : { [id]: to };
+    expect(limitsAt(desk, laptop, kitchen)).toEqual([now, now, now]);
+  });
+
+  test("has it as well after the server was put back to before that", async () => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    limit(desk, id, 3);
+    await rounds(1, desk, laptop, kitchen);
+    const puts = server.keeps("access");
+    kitchen.net.down = true;
+    await alone(server, desk, [laptop], id, () => limit(desk, id, 8));
+    goesBack(server, puts);
+    kitchen.net.down = false;
+    await adds(kitchen, "Waiting for parts");
+    await looks(kitchen);
+    await rounds(4, desk, laptop, kitchen);
+    expect(limitsAt(desk, laptop, kitchen)).toEqual(same([desk, laptop, kitchen], id, 8));
+  });
+
+  test("has it as well after another computer was put back to before that", async () => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    kitchen.net.down = true;
+    limit(kitchen, id, 3);
+    await looks(kitchen);
+    const dir = backup(kitchen);
+    kitchen.net.down = false;
+    await rounds(1, kitchen, desk, laptop);
+    await alone(server, desk, [laptop, kitchen], id, () => limit(desk, id, 8));
+    expect(kitchen.own.returns).toEqual({ [id]: 8 });
+    kitchen.desk.stop();
+    const again = await computerOn(server, "Kitchen", { dir, me: kitchen.me });
+    await again.knows();
+    again.own.returns = { [id]: 3 };
+    await rounds(4, again, desk, laptop);
+    expect(limitsAt(desk, laptop, again)).toEqual(same([desk, laptop, again], id, 8));
+  });
+
+  test("goes to those computers that the owner said last", async () => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    copies(kitchen, id, [desk.me.key, laptop.me.key, kitchen.me.key]);
+    await losesAnswer(kitchen);
+    await rounds(1, desk, laptop);
+    await alone(server, desk, [laptop], id, () => {});
+    const to = [desk.me.key, kitchen.me.key].sort();
+    copies(desk, id, to);
+    await rounds(2, desk, laptop);
+    kitchen.net.down = false;
+    await rounds(4, kitchen, desk, laptop);
+    expect(desk.desk.trust.copiesOf(id)).toEqual(to);
+  });
+});

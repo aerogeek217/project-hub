@@ -137,6 +137,13 @@ export async function removes(server: Cloud, on: On, gone: On, stays: On) {
   const left = [{ key: stays.me.key, name: stays.name }];
   await on.desk.trusts.removes(gone.me.key, gone.name, left);
 }
+/** A computer that somebody else lets in with that one. */
+export async function theirs(server: Cloud, by: On, name = "Theirs") {
+  const one = await computerOn(server, name);
+  good(await server.joins(one.me, name));
+  good(await server.signed("POST", "/v1/computers/approve", { key: one.me.key, name }, by.me));
+  return one;
+}
 /** What whoever has a computer's key signs of the others, on top of what it said last. */
 export async function forges(server: Cloud, at: On, all: Saying["all"]) {
   const it = await at.desk.server();
@@ -163,6 +170,17 @@ export async function signsSettings(server: Cloud, at: On, make: (now: Shared) =
   const settings = { ...said, signature: signText(at.me, sharedText(server.address, said)) };
   const all = { settings, passed: [...passed, settingsChain.digest(last)] };
   return it.sets({ ...all, ...(since ? { since } : {}) });
+}
+/** What it sends never gets there, and it has no connection from then on. */
+export async function losesPut(at: On) {
+  at.net.before = (request) => {
+    if (!is(request, "PUT", "/v1/settings")) return undefined;
+    at.net.down = true;
+    throw refusedConnection();
+  };
+  await looks(at);
+  at.net.before = undefined;
+  expect(at.net.down).toBe(true);
 }
 /** What it sends gets there, and then the connection breaks, so it never hears of it. */
 export async function losesAnswer(at: On) {

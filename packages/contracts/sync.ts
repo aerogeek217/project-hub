@@ -247,7 +247,8 @@ export type Change<T> = { on: { id: string; to: T }[]; off: string[] };
 /** After how many returns by agents the work of each project goes to the owner. `null` is never. */
 export const allLimits = z.record(projectId, change(returns.nullable()));
 /** Which computers the owner said to get a copy of each project. */
-export const allCopies = z.record(projectId, change(computerKey.array().max(500)));
+export const mostCopies = 500;
+export const allCopies = z.record(projectId, change(computerKey.array().max(mostCopies)));
 /**
  * What the rules go by that isn't in a project: the owner's lists and defaults, the limits on
  * returns, and whether all agents are paused. And which computers get a copy of which project. One
@@ -256,6 +257,7 @@ export const allCopies = z.record(projectId, change(computerKey.array().max(500)
  * Each has all of the ones before in it, but not always: a server that was put back can have others
  * than a computer went by, and one that was taken over takes them from anybody.
  */
+export const mostAfter = 40;
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
@@ -266,8 +268,18 @@ export const shared = z.strictObject({
   joined: numbered.array().max(200).optional(),
   /** Those before that aren't in these, from one number to another. */
   skips: z.tuple([z.int().positive(), z.int().positive()]).array().max(200).optional(),
+  /**
+   * The last ones of other computers that these came after, by who signed them. One of those can have
+   * been removed by then, and whoever made these may not know that.
+   */
+  after: numbered.extend({ by: computerKey }).array().max(mostAfter).optional(),
   /** Whose those are, where they don't count for the computer that made these. */
   over: computerKey.optional(),
+  /**
+   * Whoever made these takes back the ones of its own among those. It had put them on top of others
+   * before it heard that those don't count.
+   */
+  takesBack: z.literal(true).optional(),
 });
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({

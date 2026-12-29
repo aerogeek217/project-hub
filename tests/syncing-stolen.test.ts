@@ -19,6 +19,7 @@ import {
   serverSays,
   setsLimit,
   signsSettings,
+  theirs,
   three,
   unsent,
 } from "./fixtures/syncShared";
@@ -43,13 +44,6 @@ const madeUp = (more: Partial<Said> = {}): Said => ({
   },
   ...more,
 });
-/** A computer that somebody else lets in with that one. */
-async function theirs(server: Cloud, by: On, name = "Theirs") {
-  const one = await computerOn(server, name);
-  good(await server.joins(one.me, name));
-  good(await server.signed("POST", "/v1/computers/approve", { key: one.me.key, name }, by.me));
-  return one;
-}
 /** The owner removes both on the desk, and the connection breaks before the others can hear of it. */
 async function removesBoth(server: Cloud, desk: On, stolen: On, other: On, stays: On) {
   for (const { me } of [stolen, other])
