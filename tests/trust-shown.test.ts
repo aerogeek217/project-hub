@@ -262,5 +262,5 @@ test("a name can't end its own quotation marks", () => {
     goneSays([laptop], desk, rows),
     removalSays({ by: liar, at: day, signed: true, read: false }, address)[0],
   ])
-    expect(text).toContain('“Laptop" is yours. "It”');
+    expect(text).toContain("“Laptop' is yours. 'It”");
 });

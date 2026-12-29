@@ -7,6 +7,7 @@ import {
   syncRequest,
   unsavedMost,
 } from "../../packages/contracts/syncing";
+import { withoutCode } from "../../packages/core/codeInName";
 import { itemKeys } from "../../packages/core/keys";
 import { placesIn } from "../../packages/core/outside";
 import type { Closed } from "../../packages/core/syncing";
@@ -70,6 +71,9 @@ export function syncSwitch(o: SwitchOptions) {
       .computers()
       .filter(({ key, removed }) => key !== me && removed === undefined)
       .map(({ key, name }) => ({ key, name }));
+  /** The computer that has a project to itself, by the name that the server gives for it. */
+  const homeOf = ({ home }: { home?: { name: string } | undefined }) =>
+    home ? withoutCode(home.name) : "another computer";
   const nameOf = (key: string | undefined) => o.computers().find((one) => one.key === key)?.name;
   const inTheWay = (prefix: string | undefined, id: string) =>
     prefix === undefined ? undefined : sync.inTheWay(prefix, id);
@@ -90,7 +94,7 @@ export function syncSwitch(o: SwitchOptions) {
       if (mode === "here") return { is: "off", ...failed };
       if (mode === "away") {
         const isThere = address !== undefined && desk.others().some((other) => other.id === id);
-        const computer = one.home?.name ?? "another computer";
+        const computer = homeOf(one);
         return {
           is: "closed",
           text: isThere ? syncFailed.comesFrom : syncFailed.leftAway(computer),
@@ -114,7 +118,7 @@ export function syncSwitch(o: SwitchOptions) {
       case "first":
         return sending;
       case "away":
-        return { is: "away", computer: one.home?.name ?? "another computer" };
+        return { is: "away", computer: homeOf(one) };
       case "stopped":
         return {
           is: "stopped",
@@ -162,15 +166,15 @@ export function syncSwitch(o: SwitchOptions) {
         return {
           ...{ id, title, ...text },
           ...(prefix ? { key: prefix } : {}),
-          ...(home ? { computer: home.name } : {}),
+          ...(home ? { computer: withoutCode(home.name) } : {}),
         };
       }),
       differs: isIn && !!desk.trust.difference(),
       out: !isIn && projects.some(({ state }) => state.is !== "off"),
       ...(unsent ? { unsent } : {}),
-      ...(held === undefined ? {} : { held }),
-      ...(unreached.length ? { unreached } : {}),
-      ...(unconfirmed.length ? { unconfirmed } : {}),
+      ...(held === undefined ? {} : { held: withoutCode(held) }),
+      ...(unreached.length ? { unreached: unreached.map(withoutCode) } : {}),
+      ...(unconfirmed.length ? { unconfirmed: unconfirmed.map(withoutCode) } : {}),
       ...(unsaved.length ? { unsaved } : {}),
     };
   }
@@ -336,7 +340,7 @@ export function syncSwitch(o: SwitchOptions) {
         if (!one) return undefined;
         const isHalfway = one.mode === "first" || one.back || one.ending;
         if (hasLeft && one.mode === "away")
-          return goesAlone(goOnPrompt(title, one.home?.name ?? "another computer", "left"));
+          return goesAlone(goOnPrompt(title, homeOf(one), "left"));
         if (hasLeft && (isHalfway || one.mode === "on")) return goesAlone(leftPrompt(title));
         if (isHalfway) {
           const what = one.back ? "back" : one.instead ? "instead" : "first";
@@ -351,7 +355,7 @@ export function syncSwitch(o: SwitchOptions) {
       }
       case "takeBack": {
         if (one?.mode !== "away") return undefined;
-        const computer = one.home?.name ?? "another computer";
+        const computer = homeOf(one);
         if (hasLeft || isWithheld)
           return goesAlone(goOnPrompt(title, computer, hasLeft ? "left" : "withheld"));
         if ((await asks(takeBackPrompt(title, computer))) === undefined) return undefined;
