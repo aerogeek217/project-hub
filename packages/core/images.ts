@@ -570,7 +570,7 @@ const notKept: Record<KeepProblem, string> = {
   lost: "the copy you kept before is missing or damaged, and the file it came from has changed or gone",
   refused: "the file is no longer an ordinary one",
   "other-name": "the file has another name now",
-  "not-image": "the file is no longer a whole PNG, JPEG or WebP picture",
+  "not-image": "the file isn't a PNG, JPEG or WebP picture that Hub can keep",
   "too-large": `Hub keeps pictures up to ${mb(evaluationLimits.keepBytes)}`,
   unreadable: "Hub couldn't read the picture in time. Try again in a moment",
   changed: "the picture changed while you were looking. This is the file as it is now",
