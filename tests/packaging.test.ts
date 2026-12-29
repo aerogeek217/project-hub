@@ -50,11 +50,20 @@ test("Release packages and smoke tests the installer and publishes only from a t
   expect(release).toContain("run: pnpm package:win");
   expect(release).toContain("'release/win-unpacked/Project Hub.exe' -ArgumentList '--smoke'");
   expect(release).toContain("(Join-Path $target 'Project Hub.exe') -ArgumentList '--smoke'");
-  expect(release).toContain("name: project-hub-windows-x64");
   // Only the tag-gated publish job may write; the packaging job stays read-only.
   expect(release.match(/contents: write/g)).toHaveLength(1);
   expect(release).toContain("if: startsWith(github.ref, 'refs/tags/v')");
-  expect(release).toContain("gh release create");
+  // What it publishes is what was uploaded, from the folder that the download unpacks into.
+  const [packaging = "", publishing = ""] = release.split("\n  publish:");
+  expect(packaging).toMatch(/upload-artifact@.*\n +with:\n +name: project-hub-windows-x64\n/);
+  expect(publishing).toMatch(
+    /download-artifact@.*\n +with:\n(?: +#.*\n)? +name: project-hub-windows-x64\n +path: assets\n/,
+  );
+  expect(publishing).toContain("gh release create");
+  expect(publishing.match(/\bassets\/\S+/g)).toEqual([
+    "assets/Project-Hub-*",
+    "assets/SHA256SUMS.txt",
+  ]);
 });
 
 test("every file of unit tests is one that the checks run (S05)", () => {

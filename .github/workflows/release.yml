@@ -74,6 +74,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
+          # By its name it always unpacks into this folder itself.
+          name: project-hub-windows-x64
           path: assets
       - name: Create the GitHub prerelease
         env:
@@ -84,4 +86,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --prerelease --verify-tag \
             --title "Project Hub ${GITHUB_REF_NAME#v}" \
             --notes "Unsigned test build from ${GITHUB_SHA}. It is for Windows and not code signed. Verify downloads against SHA256SUMS.txt, then see the guide: https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/GUIDE.md#desktop-builds-and-releases" \
-            assets/project-hub-windows-x64/Project-Hub-* assets/project-hub-windows-x64/SHA256SUMS.txt
+            assets/Project-Hub-* assets/SHA256SUMS.txt

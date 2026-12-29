@@ -34,7 +34,7 @@ A full example, with a worker in Claude Code and a reviewer in Codex:
       "atOnce": 1
     },
     "codex": {
-      "args": ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.writable_roots=[\"/Users/me/.project-hub\"]"],
+      "args": ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.writable_roots=[\"C:/Users/me/.project-hub\"]"],
       "grantFile": "/full/path/to/the/reviewer.grant"
     }
   },
@@ -44,8 +44,8 @@ A full example, with a worker in Claude Code and a reviewer in Codex:
     "coordinator": { "service": "claude", "grantFile": "/full/path/to/the/coordinator.grant", "below": 3, "everyMinutes": 30 }
   },
   "atOnce": 2,
-  "state": "/Users/me/hub-runner",
-  "turn": "/Applications/Project Hub.app/Contents/Resources/turn.cjs"
+  "state": "C:/Users/me/hub-runner",
+  "turn": "C:/path/Project Hub/resources/turn.cjs"
 }
 ```
 
