@@ -6,7 +6,7 @@ import { good } from "./server/fixtures/cloud";
 
 /*
  * One of the owner's computers doesn't go by another one of theirs, as after a third one that
- * vouched for it joined again with a new code. Hub says so on both (B209, B106, S07).
+ * vouched for it joined again with a new code. Hub says so on both (B210, B106, S07).
  */
 const statusOf = async (at: On) => (await at.asks({ type: "status" })).status;
 const says = async (at: On) => {
