@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import type { KeyVault } from "../apps/desktop/githubKeys";
 import {
@@ -54,7 +54,7 @@ import {
   siteKeyIn,
 } from "../packages/core/publishing";
 import { callOwner } from "../packages/platform/channel";
-import { type PublishError, readPlace } from "../packages/platform/publishing";
+import { PublishError, readPlace } from "../packages/platform/publishing";
 import { openCatalog } from "../packages/sqlite";
 
 const secret = "ab".repeat(32);
@@ -667,6 +667,48 @@ test("Hub goes on while it reads what is published, also a file that takes long 
   const none = readPlaceApart({ kind: "folder", path: at }, undefined, join(dir, "none.cjs"));
   await expect(none).rejects.toMatchObject({ reason: "moved" });
 }, 60_000);
+
+test("a project's files are read once at a time, however many ask (B212)", async () => {
+  let [now, most, all] = [0, 0, 0];
+  let isSlow = false;
+  let goes = () => {};
+  const h = hub({
+    async read(place, signal) {
+      all++;
+      most = Math.max(most, ++now);
+      try {
+        if (isSlow)
+          await new Promise<void>((resolve, reject) => {
+            goes = resolve;
+            signal?.addEventListener("abort", () => reject(new PublishError("stopped")));
+          });
+        return readPlace(place);
+      } finally {
+        now--;
+      }
+    },
+  });
+  await h.ready();
+  isSlow = true;
+  const before = all;
+  const asked = [1, 2, 3].map(() => h.ask({ type: "look", projectId: "boat" }));
+  await vi.waitFor(() => expect(now).toBe(1));
+  asked.push(h.ask({ type: "look", projectId: "boat" }));
+  // Publish doesn't wait for the look, and nobody hears that this one was given up.
+  expect(await h.ask({ type: "publish", projectId: "boat" })).toMatchObject({ sending: {} });
+  await vi.waitFor(() => expect(all).toBe(before + 2));
+  for (const state of await Promise.all(asked)) expect(state.stopped).toBeUndefined();
+  // Whoever asks meanwhile hears of the upload, and what the owner picks is read after it.
+  expect((await h.ask({ type: "look", projectId: "boat" })).sending).toBeDefined();
+  const chosen = h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect([now, most, all - before]).toEqual([1, 1, 2]);
+  isSlow = false;
+  goes();
+  expect((await chosen).stopped).toBeUndefined();
+  await h.over();
+  expect([now, most, all - before]).toEqual([0, 1, 3]);
+});
 
 test("a project that is online says so when its files stop working under its address", async () => {
   const h = hub();
