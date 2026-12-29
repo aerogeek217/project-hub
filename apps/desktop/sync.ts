@@ -381,11 +381,16 @@ export function syncDesk(o: SyncOptions) {
 
   /** What the owner changed here of what all computers share, where the server didn't get it. */
   let unsent: SyncStatus["unsent"];
+  /** Which computers don't go by this one, or this one by them, as the window read it last. */
+  let strangers = "";
+  const apart = () => ({ unreached: trust.unreached(), unconfirmed: trust.unconfirmed() });
   function sees() {
     const paused = trust.paused();
     const now = paused === undefined ? trust.unsaid() : paused ? "paused" : "resumed";
-    if (now === unsent) return;
+    const others = JSON.stringify(apart());
+    if (now === unsent && others === strangers) return;
     unsent = now;
+    strangers = others;
     o.changed();
   }
 
@@ -583,6 +588,12 @@ export function syncDesk(o: SyncOptions) {
     isLate: (id: string) => late.has(id) && hasMore(id),
     /** What of the owner's changes here isn't on the server yet: a pause first, or its end. */
     unsent: () => unsent,
+    /** For the window, which hears of it again once it is something else than what it read here. */
+    apart() {
+      const now = apart();
+      strangers = JSON.stringify(now);
+      return now;
+    },
     /** The projects that this computer could get a copy of: they aren't here, or here by themselves. */
     others: () =>
       others.filter(({ id }) => {

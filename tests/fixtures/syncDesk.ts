@@ -67,7 +67,7 @@ export async function computerOn(
   {
     me = newComputerKey(),
     dir = folder(),
-    waits = 5_000,
+    waits,
   }: { me?: ComputerKey; dir?: string; waits?: number } = {},
 ) {
   const it = await computerAt(join(dir, "hub.sqlite"), me);
@@ -99,6 +99,8 @@ export async function computerOn(
     taking: undefined as (() => unknown) | undefined,
     /** What the owner or an agent does while a backup is made, which has nothing of that. */
     saving: undefined as (() => unknown) | undefined,
+    /** How often the window was told that something changed. */
+    news: 0,
   };
   const told: string[] = [];
   const failures: unknown[] = [];
@@ -111,7 +113,9 @@ export async function computerOn(
   const { store } = it;
   const make = () =>
     syncDesk({
-      ...{ profile: dir, store, request, patience: 2_000, waits },
+      ...{ profile: dir, store, request, patience: 2_000 },
+      // As long as in the app, where a test doesn't say otherwise.
+      ...(waits ? { waits } : {}),
       joined,
       computers: () => computers,
       own: {
@@ -137,7 +141,7 @@ export async function computerOn(
         await own.saving?.();
       },
       removed: () => void told.push("removed"),
-      changed: () => {},
+      changed: () => void own.news++,
       failed: (error) => void failures.push(error),
       now: () => Date.now() + clock,
       pause: async () => {},
@@ -271,11 +275,12 @@ export async function pairs(server: Cloud, first: On, second: On) {
 /** A first computer with a project that syncs, and a second one that has a copy of it. */
 export async function two({ waits }: { waits?: number } = {}) {
   const server = await newServer();
-  const desk = await computerOn(server, "Desk", { me: server.desk, ...(waits ? { waits } : {}) });
+  const how = waits ? { waits } : {};
+  const desk = await computerOn(server, "Desk", { me: server.desk, ...how });
   await desk.knows();
   const made = desk.project("Garden shed", "GS");
   await desk.syncs(made.id);
-  const laptop = await computerOn(server, "Laptop");
+  const laptop = await computerOn(server, "Laptop", how);
   await pairs(server, desk, laptop);
   good(await laptop.desk.copying.brings(made.id));
   return { server, desk, laptop, ...made };

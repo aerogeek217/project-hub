@@ -114,8 +114,12 @@ export function codeSays({ inside }: Rows): string {
       listed?.removed === undefined,
   );
   if (!wait.length) return "Your other computers have confirmed it.";
-  const names = nameList(wait.map(({ name }) => quoted(name)));
-  return `Enter it on ${names}, in Settings under Sync. Until then nothing done here counts there.`;
+  const named = (rows: readonly Row[]) => nameList(rows.map(({ name }) => quoted(name)));
+  const not = wait.filter(({ throughOther }) => !throughOther);
+  if (not.length)
+    return `Enter it on ${named(not)}, in Settings under Sync. Until then nothing done here counts there.`;
+  const know = wait.length === 1 ? "knows" : "know";
+  return `So far, ${named(wait)} only ${know} this computer through another one. To be safe, enter this code there too, in Settings under Sync.`;
 }
 
 /** Those that were removed on another computer since the owner last looked, and by which one. */

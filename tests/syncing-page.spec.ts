@@ -232,6 +232,47 @@ test("Hub says on every page while the server doesn't have Pause all agents", as
   await expect(note).toBeHidden();
 });
 
+test("Hub says on every page whom a pause doesn't reach, and which code is missing", async ({
+  page,
+}) => {
+  const { desk } = await open(page, { unreached: ["Kitchen"] });
+  const note = page.locator(".may-be-old");
+  await expect(note.locator("p")).toHaveText(
+    "“Kitchen” doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on “Kitchen”, in Settings under Sync, or remove “Kitchen” if you don't use it any more.",
+  );
+  await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
+  await shot(page, "unreached");
+  // On that computer itself.
+  desk.status = { ...desk.status, unreached: undefined, unconfirmed: ["Laptop", "Desk"] };
+  await news(page);
+  await expect(note).toContainText("This computer doesn't know “Laptop” and “Desk” yet");
+  await shot(page, "unconfirmed");
+  await page.setViewportSize({ width: 600, height: 800 });
+  await shot(page, "unconfirmed-narrow");
+  // Both at once have one button.
+  desk.status = { ...desk.status, unreached: ["Kitchen"], unconfirmed: ["Tower"] };
+  await news(page);
+  await expect(note).toContainText("This computer doesn't know “Tower” yet");
+  await expect(note.locator("p")).toHaveCount(2);
+  await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
+  await shot(page, "unheard-both");
+  // One sentence is enough while a pause doesn't get anywhere at all.
+  desk.status = { ...desk.status, unconfirmed: undefined, unreached: ["Kitchen"], unsent: "alone" };
+  await news(page);
+  await expect(note).toContainText("Your other computers don't know this one yet");
+  await expect(note).not.toContainText("“Kitchen” doesn't know this computer");
+  desk.status = {
+    ...desk.status,
+    unreached: undefined,
+    unsent: undefined,
+    unconfirmed: ["Laptop"],
+  };
+  await news(page);
+  await expect(note).toContainText("This computer doesn't know “Laptop” yet");
+  await note.getByRole("button", { name: "Open Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});
+
 test("an idea says before it goes into a project that syncs that it leaves the computer", async ({
   page,
 }) => {

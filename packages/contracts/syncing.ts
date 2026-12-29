@@ -135,6 +135,10 @@ export const syncStatus = z.strictObject({
    * the owner had removed it, until the owner lets them go on.
    */
   held: z.string().optional(),
+  /** The agents are paused here, and these computers don't take that from this one. */
+  unreached: z.string().array().optional(),
+  /** Computers in the server that aren't confirmed here, so nothing that is done on them counts. */
+  unconfirmed: z.string().array().optional(),
   /** What was changed here and wasn't saved, latest first, until the owner has seen it. */
   unsaved: unsaved.array().max(unsavedMost).optional(),
 });
