@@ -40,6 +40,8 @@ export type SyncOptions = {
   backup(): Promise<void>;
   /** The server says that this computer was removed. */
   removed(): void;
+  /** Names and titles that the server gave, which the owner may read. */
+  heard(names: readonly string[]): void;
   /** Something changed that the window, or an agent that waits, should see. No ID is for all. */
   changed(projectId?: string): void;
   failed(error: unknown): void;
@@ -338,6 +340,10 @@ export function syncDesk(o: SyncOptions) {
       stands({ why: barred() ?? "server" });
       return trouble;
     }
+    o.heard([
+      ...news.projects.flatMap(({ title, prefix = "", home }) => [title, prefix, home?.name ?? ""]),
+      ...news.left.map(({ home }) => home.name),
+    ]);
     went(news);
     await trust.hears(at, news);
     const isUsed = trust.shared(at.joined.address).length > 0;

@@ -13,7 +13,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { keepProblem, pictureProblem } from "../packages/contracts/pictures";
@@ -56,7 +56,7 @@ import { exportCatalog } from "../packages/sqlite/export";
 import { artifactLimit, NotKept, writeKept } from "../packages/sqlite/pictures";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
-import { chunk, exif, photo, png, riff, secrets } from "./fixtures/pictures";
+import { chunk, exif, photo, png, riff, riffPart, secrets, segment } from "./fixtures/pictures";
 import { said } from "./fixtures/said";
 import { removesAt } from "./fixtures/sweep";
 
@@ -1214,6 +1214,54 @@ test("a picture with nothing hidden is kept as it is, and no comment in one is t
   ]);
   expect(barePicture(cut).bytes).toHaveLength(plain.length + 109);
   expect(() => barePicture(Buffer.from("<svg/>"))).toThrow();
+});
+
+test("a file that is made to cost time isn't taken apart, and only the first colours in one count (B212)", () => {
+  const { files, pixels } = photo();
+  const [head, rest] = [files.png.subarray(0, 33), files.png.subarray(33)];
+  const many = (one: Buffer, count: number) => Buffer.alloc(one.length * count, one);
+  const canvas = riffPart("VP8X", Buffer.from([0, 0, 0, 0, 2, 0, 0, 1, 0, 0]));
+  const withParts = {
+    png: (count: number) => Buffer.concat([head, many(chunk("IDAT"), count), rest]),
+    jpeg: (count: number) =>
+      Buffer.concat([
+        ...[Buffer.from([0xff, 0xd8]), many(segment(0xfe, Buffer.alloc(0)), count)],
+        ...[...pixels.jpeg, Buffer.from([0xff, 0xd9])],
+      ]),
+    webp: (count: number) =>
+      riff(canvas, many(riffPart("ALPH", Buffer.alloc(0)), count), ...pixels.webp),
+  };
+  for (const make of Object.values(withParts)) {
+    // As many as a picture of 16 MB has where a program writes 4 KB at a time.
+    expect(barePicture(make(4_096)).bytes.length).toBeGreaterThan(0);
+    expect(() => barePicture(make(10_000))).toThrow("Too many parts");
+  }
+  const count = (bytes: Uint8Array, word: string) =>
+    Buffer.from(bytes).toString("latin1").split(word).length - 1;
+  const at = files.png.indexOf("iCCP") - 4;
+  const colours = files.png.subarray(at, at + 12 + files.png.readUInt32BE(at));
+  const twice = barePicture(Buffer.concat([head, many(colours, 50), rest])).bytes;
+  expect(count(twice, "iCCP")).toBe(1);
+  const icc = inflateSync(colours.subarray(colours.indexOf(0, 8) + 2));
+  const three = barePicture(
+    riff(canvas, ...Array.from({ length: 3 }, () => riffPart("ICCP", icc)), ...pixels.webp),
+  ).bytes;
+  expect(count(three, "ICCP")).toBe(1);
+  // A profile whose parts lie over each other would be a hundred times as large without its names.
+  const wide = Buffer.alloc(100_000);
+  wide.write("acsp", 36, "latin1");
+  wide.writeUInt32BE(200, 128);
+  for (let i = 0; i < 200; i++) {
+    wide.write("A2B0", 132 + 12 * i, "latin1");
+    wide.writeUInt32BE(4_000 + 8 * i, 136 + 12 * i);
+    wide.writeUInt32BE(90_000, 140 + 12 * i);
+    wide.write("mft2", 4_000 + 8 * i, "latin1");
+  }
+  const packed = chunk("iCCP", Buffer.concat([Buffer.from("x\0\0"), deflateSync(wide)]));
+  expect(count(barePicture(Buffer.concat([head, packed, rest])).bytes, "iCCP")).toBe(0);
+  expect(
+    barePicture(riff(canvas, riffPart("ICCP", wide), ...pixels.webp)).bytes.length,
+  ).toBeLessThan(wide.length);
 });
 
 test("the work method never takes a keep, from an agent or the owner (B61)", async () => {

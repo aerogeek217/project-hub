@@ -42,7 +42,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { NotKept } from "../packages/sqlite/pictures";
 import { saveBackup } from "../packages/sqlite/recovery";
-import { photo, png, secrets } from "./fixtures/pictures";
+import { chunk, photo, png, secrets } from "./fixtures/pictures";
 
 /* B61, steps 4 and 5: a synthetic home folder and catalog under the system temp folder only. */
 const day = 86_400_000;
@@ -1194,6 +1194,13 @@ test("a damaged kept picture is mended from the original, or said to be lost (B6
   const other = await c.shown();
   expect(other).toMatchObject({ kept: "lost", changed: true });
   expect(await c.keep(other.digest)).toEqual({ type: "keep", problem: "lost" });
+  // It can be one that Hub doesn't take apart as well.
+  const [start, tiny] = [png().subarray(0, 33), chunk("IDAT")];
+  writeFileSync(
+    c.file,
+    Buffer.concat([start, Buffer.alloc(tiny.length * 10_000, tiny), png().subarray(33)]),
+  );
+  expect(await c.shown()).toMatchObject({ kept: "lost", changed: true });
   // Or it has gone.
   rmSync(c.file);
   expect(await c.read()).toEqual({ type: "read", problem: "lost" });
@@ -1212,6 +1219,21 @@ test("too big to keep, no room, and a page that went away keep nothing (B61)", a
   expect(await c.keep(big.digest)).toEqual({ type: "keep", problem: "too-large" });
   // One that grew too big since is first of all another picture than the one shown.
   expect(await c.keep(sent)).toEqual({ type: "keep", problem: "changed" });
+  // Its size comes first, and one that Hub doesn't take apart is said to be that.
+  const [start, tiny] = [png().subarray(0, 33), chunk("IDAT")];
+  const made = (size: number) =>
+    Buffer.concat([
+      start,
+      Buffer.alloc(Math.ceil(size / tiny.length) * tiny.length, tiny),
+      png().subarray(33),
+    ]);
+  for (const [size, why] of [
+    [evaluationLimits.keepBytes, "too-large"],
+    [200_000, "not-image"],
+  ] as const) {
+    writeFileSync(c.file, made(size));
+    expect(await c.keep((await c.shown()).digest)).toEqual({ type: "keep", problem: why });
+  }
   writeFileSync(c.file, c.bytes.after);
   const { digest } = await c.shown();
   // The page is asked after Hub has read the file, just before the write.

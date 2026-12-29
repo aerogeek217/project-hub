@@ -291,12 +291,18 @@ export function pictureDesk({
   }
   /**
    * What Hub keeps of a file: the picture without its hidden data (B212), or the file as it is where an
-   * earlier version of Hub kept that. Nothing where the one that was kept wasn't made from this file.
+   * earlier version of Hub kept that. Nothing where the one that was kept wasn't made from this file,
+   * or where Hub doesn't take the file apart.
    */
   function keptFrom(bytes: Uint8Array, digest: string, artifact?: string) {
     if (artifact === digest) return { bytes, digest };
-    const plain = barePicture(bytes);
-    return artifact === undefined || artifact === plain.digest ? plain : undefined;
+    if (bytes.length > evaluationLimits.keepBytes) return undefined;
+    try {
+      const plain = barePicture(bytes);
+      return artifact === undefined || artifact === plain.digest ? plain : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async function keep(
@@ -316,10 +322,10 @@ export function pictureDesk({
     const file = await readEvaluationImage(root, named.folder, named.name);
     if ("problem" in file) return problem(kept && file.problem === "gone" ? "lost" : file.problem);
     const found = sha256(file.bytes);
-    const plain = keptFrom(file.bytes, found, kept?.artifact);
-    if (!plain) return problem("lost");
     if (found !== digest) return problem("changed");
-    if (file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
+    if (!kept && file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
+    const plain = keptFrom(file.bytes, found, kept?.artifact);
+    if (!plain) return problem(kept ? "lost" : "not-image");
     signal.throwIfAborted();
     authorize();
     read();

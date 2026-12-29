@@ -4,6 +4,8 @@ import {
   type HookAnswer,
   hookTimeoutSeconds,
 } from "../contracts/approvals";
+import { unseen } from "../contracts/requests";
+import { plainLine } from "./plainLine";
 
 /**
  * Answering Claude Code permission requests (ADR 0036). Pure: what the hook
@@ -27,13 +29,15 @@ export function hookOutput(answer: HookAnswer): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 }
 
-const oneLine = (s: string, max: number) => {
-  const clean = s
-    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-};
+const hidden = new RegExp(unseen.source, "gu");
+/** A direction mark or another hidden character as it's written in code, such as \u202e. */
+const written = (one: string) =>
+  one === "\n"
+    ? one
+    : one
+        .split("")
+        .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+        .join("");
 const field = (input: unknown, key: string) =>
   typeof input === "object" &&
   input !== null &&
@@ -43,7 +47,8 @@ const field = (input: unknown, key: string) =>
 
 /**
  * How a request reads: the tool, one line saying what it would do, and the
- * whole input as text, capped with its length shown. All of it is inert text.
+ * whole input as text, capped with its length shown. All of it is inert text,
+ * and what is hidden in it can be seen. `length` is that of all of it.
  */
 export function describeTool(tool: string, input: unknown) {
   const what =
@@ -58,15 +63,41 @@ export function describeTool(tool: string, input: unknown) {
   } catch {
     text = "";
   }
+  text = text.replace(hidden, written);
   const detail =
     text.length > approvalDetailMax
       ? `${text.slice(0, approvalDetailMax)}\n… cut: ${text.length.toLocaleString("en")} characters in all`
       : text;
-  const name = oneLine(tool, 120);
+  const name = plainLine(tool, 200);
   return {
     action: name,
-    message: oneLine(what ? `${name}: ${what}` : `Use ${name}`, 500),
+    message: plainLine(what ? `${name}: ${what}` : `Use ${name}`, 500),
     detail,
+    length: text.length,
+  };
+}
+
+/** What fits in the system's own window on a small screen. */
+const promptMost = { characters: 4_000, rows: 50, row: 100 };
+/** What the owner reads before a request is allowed. Without `yes` they can't allow it there. */
+export type PermissionPrompt = { message: string; detail: string; yes?: string };
+/** The question for a request, or why it can't be allowed in Hub: it isn't all there to read. */
+export function permissionPrompt(o: ReturnType<typeof describeTool>): PermissionPrompt {
+  const { characters, rows, row } = promptMost;
+  const high = o.detail
+    .split("\n")
+    .reduce((sum, one) => sum + Math.max(1, Math.ceil(one.length / row)), 0);
+  if (o.length <= characters && high <= rows)
+    return {
+      message: `Allow Claude Code to use ${o.action}?`,
+      detail: `${o.message}\n\n${o.detail}`,
+      yes: "Allow",
+    };
+  const start = o.detail.slice(0, 1_500).split("\n").slice(0, 20).join("\n");
+  const [left, all] = [o.length - start.length, o.length].map((n) => n.toLocaleString("en"));
+  return {
+    message: `Claude Code wants to use ${o.action}`,
+    detail: `${left} of ${all} characters aren't shown here, so you can't allow this in Hub. Answer it in Claude Code.\n\n${start}…`,
   };
 }
 

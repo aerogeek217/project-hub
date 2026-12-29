@@ -320,13 +320,11 @@ app
         const p = link && store.get(link.projectId);
         return p ? { projectId: p.id, project: p.title } : null;
       },
-      confirm: async ({ action, message, detail }) => {
+      confirm: async ({ message, detail, yes }) => {
         if (smoke || win.isDestroyed()) return false;
         const result = await dialog.showMessageBox(win, {
-          type: "warning",
-          message: `Allow Claude Code to use ${action}?`,
-          detail: `${message}\n\n${detail}`.slice(0, 4000),
-          buttons: ["Cancel", "Allow"],
+          ...{ type: "warning", message, detail },
+          buttons: yes ? ["Cancel", yes] : ["Close"],
           defaultId: 0,
           cancelId: 0,
         });
@@ -472,6 +470,7 @@ app
       rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
       backup: async () => void (await saveBackup(path, "manual", store.doubt)),
       removed: joined.removed,
+      heard: joined.heard,
       changed: () => news(),
       failed: (error) => console.error(error),
       isActive: () => win.isFocused() || agents.isUsed(),

@@ -9,7 +9,13 @@ import {
   hookRequest,
 } from "../../packages/contracts/approvals";
 import type { HarnessSession } from "../../packages/contracts/harness";
-import { describeTool, pluginCommands, pluginFiles } from "../../packages/core/approvals";
+import {
+  describeTool,
+  type PermissionPrompt,
+  permissionPrompt,
+  pluginCommands,
+  pluginFiles,
+} from "../../packages/core/approvals";
 import type { Gate } from "../../packages/core/inbox";
 import { appName, claudeSourceId } from "../../packages/core/localSessions";
 import { openApprovalChannel } from "../../packages/platform/approvals";
@@ -26,7 +32,7 @@ export type DeskOptions = {
   profile: string;
   gate: Gate;
   /** The native cancel-first confirmation; true only when the owner allows. */
-  confirm(request: { action: string; message: string; detail: string }): Promise<boolean>;
+  confirm(prompt: PermissionPrompt): Promise<boolean>;
   /** A session's registry entry, read fresh (ADR 0035). */
   entry(sessionId: string): Promise<HarnessSession | null>;
   /** The project a session links to, by the rules of ADR 0028. */
@@ -95,7 +101,9 @@ export function approvalDesk(o: DeskOptions) {
     // A newer request from the same session replaces the older, unanswered.
     o.gate.close(client);
     clients.add(client);
-    const { action, message, detail } = describeTool(request.tool_name, request.tool_input);
+    const tool = describeTool(request.tool_name, request.tool_input);
+    const { action, message, detail } = tool;
+    const prompt = permissionPrompt(tool);
     const linked = o.link?.(session) ?? null;
     let watching = true;
     const end = () => {
@@ -115,7 +123,7 @@ export function approvalDesk(o: DeskOptions) {
         until: now() + approvalHoldMs,
       },
       async () => {
-        if (!(await o.confirm({ action, message, detail }))) return false;
+        if (!(await o.confirm(prompt)) || !prompt.yes) return false;
         // Answered in the terminal while the confirmation was open: let it go.
         if (await still()) return true;
         end();

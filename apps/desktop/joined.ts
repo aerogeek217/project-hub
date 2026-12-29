@@ -33,7 +33,7 @@ import {
   keyPrompt,
   revokePrompt,
 } from "../../packages/core/cloudKeys";
-import { holdsCode, withoutCode } from "../../packages/core/codeInName";
+import { holdCode, withoutCode } from "../../packages/core/codeInName";
 import { readCode } from "../../packages/core/computers";
 import {
   approvePrompt,
@@ -253,8 +253,7 @@ export function joinedDesk(o: JoinedOptions) {
       send(file, "GET", "/v1/keys", keysAnswer),
       send(file, "GET", "/v1/projects", projectsAnswer),
     ]);
-    for (const { name } of [...computers, ...agents]) given.add(name);
-    for (const name of given) if (given.size > 5_000) given.delete(name);
+    heard([...computers, ...agents].map(({ name }) => name));
     const all = computers.map(({ key }) => key);
     const keys = agents.map(({ id }) => id);
     const firstEver = first && !file.seen.length;
@@ -273,16 +272,18 @@ export function joinedDesk(o: JoinedOptions) {
   /** Those that the owner hasn't seen here. Who let one in is what the server says, so it counts for nothing. */
   const fresh = ({ key: mine, computers, seen }: JoinedFile) =>
     computers.filter(({ key }) => key !== mine && !seen.includes(key));
-  /**
-   * The names that the server gave since Hub started, also of computers that it doesn't list any
-   * more. The latest ones, since it can give any number.
-   */
+  /** The names and titles that the server gave since Hub started, also those it doesn't list any more. */
   const given = new Set<string>();
+  /** No honest server gives so many. Hub takes no code after that, so that none is forgotten. */
+  const givenMost = 5_000;
+  function heard(names: Iterable<string>) {
+    for (const name of names) if (given.size < givenMost) given.add(name);
+  }
   /** Whether the server could have put a code in front of the owner, who should read it over there. */
   function isGiven(code: string, { computers, agents, name, key }: JoinedFile): boolean {
     const known = o.trust?.()?.view(name, key)?.computers ?? [];
     const names = [...given, ...[...computers, ...agents, ...known].map((one) => one.name)];
-    return names.some((one) => holdsCode(one, code));
+    return given.size >= givenMost || holdCode(names, code);
   }
   const freshAgents = ({ agents, seenAgents }: JoinedFile) =>
     agents.filter(({ id }) => !seenAgents.includes(id));
@@ -630,6 +631,8 @@ export function joinedDesk(o: JoinedOptions) {
     },
     /** What the server last said of who has joined. */
     computers: (): readonly JoinedComputer[] => (load()?.computers ?? []).map(shown),
+    /** What else the server gave that the owner can read, such as the titles of projects. */
+    heard,
     /** Something else than a step of the owner's heard that this computer was removed. */
     removed() {
       const key = load()?.key;

@@ -22,13 +22,22 @@ const made = /^Project Hub, from sha256:([0-9a-f]{64})$/;
 const madeFrom = (digest: string) => Buffer.from(`Project Hub, from sha256:${digest}`, "latin1");
 const digestOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+/**
+ * Far more than programs write in a picture of 16 MB. A file made of tiny ones would take Hub's time
+ * and memory, so it isn't taken apart.
+ */
+const mostParts = 10_000;
+function adds(parts: Part[], part: Part) {
+  if (parts.push(part) > mostParts) throw Error("Too many parts");
+}
+
 const pngStart = 8;
 function pngParts(bytes: Buffer): Part[] {
   const parts: Part[] = [];
   for (let at = pngStart; at < bytes.length; ) {
     const end = at + 12 + bytes.readUInt32BE(at);
     const type = bytes.toString("latin1", at + 4, at + 8);
-    parts.push({ type, whole: bytes.subarray(at, end), data: bytes.subarray(at + 8, end - 4) });
+    adds(parts, { type, whole: bytes.subarray(at, end), data: bytes.subarray(at + 8, end - 4) });
     at = end;
   }
   return parts;
@@ -48,7 +57,7 @@ function jpegParts(bytes: Buffer): Part[] {
     const marker = bytes[at++] ?? 0;
     const type = marker.toString(16);
     if (marker === 0xd9) {
-      parts.push({ type, whole: Buffer.from([0xff, marker]), data: Buffer.alloc(0) });
+      adds(parts, { type, whole: Buffer.from([0xff, marker]), data: Buffer.alloc(0) });
       break;
     }
     // Markers without a length mean nothing between two segments.
@@ -67,7 +76,7 @@ function jpegParts(bytes: Buffer): Part[] {
         end++;
       }
     const whole = Buffer.concat([Buffer.from([0xff, marker]), bytes.subarray(from, end)]);
-    parts.push({ type, whole, data });
+    adds(parts, { type, whole, data });
     at = end;
   }
   return parts;
@@ -83,7 +92,7 @@ function webpParts(bytes: Buffer): Part[] {
     const size = bytes.readUInt32LE(at + 4);
     const end = at + 8 + size + (size & 1);
     const type = bytes.toString("latin1", at, at + 4);
-    parts.push({
+    adds(parts, {
       type,
       whole: bytes.subarray(at, end),
       data: bytes.subarray(at + 8, at + 8 + size),
@@ -161,7 +170,8 @@ function bareProfile(icc: Buffer): Buffer | undefined {
     );
     let next = 132 + 12 * chosen.length;
     for (const { name, from, size } of chosen) {
-      if (size < 8 || from + size > icc.length) return undefined;
+      // Parts of it that lie over each other would make it larger than it was.
+      if (size < 8 || from + size > icc.length || next > icc.length + 4 * count) return undefined;
       // Red, green and blue often have one curve between them.
       const which = `${from} ${size}`;
       const at = placed.get(which) ?? next;
@@ -194,13 +204,16 @@ const pngKept: Record<string, number> = {
 };
 const mostColours = 4 * 1024 * 1024;
 function barePng(bytes: Buffer, mark: Buffer): Buffer[] {
-  const kept = pngParts(bytes).flatMap(({ type, whole, data }): Buffer[] => {
+  const parts = pngParts(bytes);
+  // Only the first profile counts, in the other kinds too.
+  const profile = parts.find(({ type }) => type === "iCCP")?.data;
+  const kept = parts.flatMap(({ type, whole, data }): Buffer[] => {
     if (type === "eXIf") {
       const way = turned(data);
       return way ? [pngPart(type, turnedBy(way))] : [];
     }
     if (type === "iCCP") {
-      const icc = pngProfile(data);
+      const icc = data === profile && pngProfile(data);
       return icc ? [pngPart(type, Buffer.concat([Buffer.from("ICC\0\0"), deflateSync(icc)]))] : [];
     }
     return Object.hasOwn(pngKept, type) && data.length <= (pngKept[type] ?? 0) ? [whole] : [];
@@ -258,17 +271,17 @@ function bareJpeg(bytes: Buffer, mark: Buffer): Buffer[] {
 }
 
 function bareWebp(bytes: Buffer, mark: Buffer): Buffer[] {
-  const kept = webpParts(bytes).flatMap(
-    ({ type, whole, data }): { type: string; whole: Buffer }[] => {
-      if (["VP8X", "VP8 ", "VP8L", "ALPH"].includes(type)) return [{ type, whole }];
-      if (type === "ICCP") {
-        const icc = bareProfile(data);
-        return icc ? [{ type, whole: webpPart(type, icc) }] : [];
-      }
-      const way = type === "EXIF" ? turned(data) : undefined;
-      return way ? [{ type, whole: webpPart(type, turnedBy(way)) }] : [];
-    },
-  );
+  const parts = webpParts(bytes);
+  const profile = parts.find(({ type }) => type === "ICCP")?.data;
+  const kept = parts.flatMap(({ type, whole, data }): { type: string; whole: Buffer }[] => {
+    if (["VP8X", "VP8 ", "VP8L", "ALPH"].includes(type)) return [{ type, whole }];
+    if (type === "ICCP") {
+      const icc = data === profile && bareProfile(data);
+      return icc ? [{ type, whole: webpPart(type, icc) }] : [];
+    }
+    const way = type === "EXIF" ? turned(data) : undefined;
+    return way ? [{ type, whole: webpPart(type, turnedBy(way)) }] : [];
+  });
   const has = (type: string) => kept.some((one) => one.type === type);
   const body = kept.map(({ type, whole }) => {
     if (type !== "VP8X") return whole;
@@ -295,7 +308,7 @@ const bare: Record<Kind, (bytes: Buffer, mark: Buffer) => Buffer[]> = {
   webp: bareWebp,
 };
 
-/** A picture as Hub keeps it, and its digest. Throws when it isn't one that Hub takes. */
+/** A picture as Hub keeps it, and its digest. Throws when it isn't one that Hub takes apart. */
 export function barePicture(given: Uint8Array): { bytes: Uint8Array; digest: string } {
   const header = imageHeader(given);
   if ("problem" in header) throw Error("Not a picture");
