@@ -578,7 +578,7 @@ test("an address belongs to one project, and the owner reads what is replaced th
   await h.ask({ type: "forget", projectId: "boat" });
   h.says = false;
   expect((await h.ask({ ...to, projectId: "other", name: "boat" })).stopped).toBe("cancelled");
-  expect(h.prompts.at(-1)?.detail).toContain("this replaces it");
+  expect(h.prompts.at(-1)?.detail).toContain("it's replaced the first time you publish");
   expect((await h.ask({ type: "status", projectId: "boat" })).place).toBeUndefined();
 });
 

@@ -307,7 +307,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await openPicture(page);
   await button(card(page, "Print the case"), "Print the case").click();
   await expect(view(page)).toContainText(
-    "w won't work on these issues.hile the epic is under Later.",
+    "While the epic is under Later, agents won't work on these issues.",
   );
   await page.screenshot({ path: "test-results/epic-later-1280.png" });
   // What an agent has started goes on, so the line doesn't say that they leave everything alone.
@@ -317,7 +317,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await hears(page);
   await expect(view(page)).toContainText("Builder is working");
   await expect(view(page)).toContainText(
-    "w only finish work that's already started.hile the epic is under Later.",
+    "While the epic is under Later, agents only finish work that's already started.",
   );
   await expect(view(page)).not.toContainText("agents won't work on these issues");
   await page.screenshot({ path: "test-results/epic-later-begun-1280.png" });

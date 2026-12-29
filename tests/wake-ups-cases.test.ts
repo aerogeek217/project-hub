@@ -187,7 +187,7 @@ test("pressing it when someone has said it already gets an answer that is about 
   // The page looks first, and the store refuses it all the same.
   expect(onNewest(read, d.project(), action)).toEqual({ moved: true });
   const no = refusal(() => d.write(d.p, action));
-  expect(no).toMatchObject({ reason: "invalid", why: expect.stringContaining("said already") });
+  expect(no).toMatchObject({ reason: "invalid", why: expect.stringContaining("already said") });
   expect(refusedWith(action, no as never)).toBe(
     "Nothing was saved. Nav already said that this wait is over.",
   );

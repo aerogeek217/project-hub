@@ -281,7 +281,7 @@ test("closing an epic asks about the epics and milestones in it, and closes none
   const made = await closeEpic(sends, d.p, tune, { to: "epic", epic: box }, seen, context);
   expect(made).toMatchObject({
     ok: true,
-    text: "You closed “Play a tune”. The 3 open epics and milestones are in “Print the case” now.",
+    text: "You closed “Play a tune”. The 3 open epics and milestones are now in “Print the case”.",
   });
   for (const id of [loop, show, empty])
     expect(d.item(id)).toMatchObject({ parent: box, stage: "To do" });

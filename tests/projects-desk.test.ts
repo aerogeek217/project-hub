@@ -318,9 +318,9 @@ test("the search finds a removed project's folder, and asks before it makes a se
       found.report.items.find((item) => item.title === title)?.location.id;
     const rows = [{ id: id("Radio") }, { id: id("Synth") }];
     const added = await search({ action: "batch", rows }, prompts);
-    expect(asked[0]?.match(/You removed “Synth” from Hub, but it has this folder\./g)).toHaveLength(
-      1,
-    );
+    expect(
+      asked[0]?.match(/You removed “Synth” from Hub, but it's still linked to this folder\./g),
+    ).toHaveLength(1);
     expect(added).toMatchObject({
       kind: "batch",
       projects: [{ title: "Radio" }, { title: "Synth" }],
@@ -608,7 +608,7 @@ test("the question before a removal says what goes, what stays and whom it stops
     [[], [here], [away]].map((holders) => folderIs({ holders })),
   );
   expect(heldWords({ holders: [here, { ...here, title: "C" }] })).toBe(
-    "“A” already and “C” have this folder, so you can't start a new project from it.",
+    "“A” and “C” already have this folder, so you can't start a new project from it.",
   );
   expect(heldWords({ holders: [away] })).toBe("You removed “B” from Hub, but it has this folder.");
 });

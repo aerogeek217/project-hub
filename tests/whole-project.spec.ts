@@ -136,7 +136,9 @@ for (const size of sizes)
     await expect(projects(page).getByRole("heading", { level: 1 })).toHaveText("Projects");
     await expect(topBar(page).getByRole("button", { name: "All projects" })).toBeVisible();
     await expect(projects(page).locator(".project-card").first()).toBeVisible();
-    await expect(bar(page)).toContainText("“Desk Lamp” is out of Hub. Its files weren't touched.");
+    await expect(bar(page)).toContainText(
+      "You removed “Desk Lamp” from Hub. Its files weren't touched.",
+    );
     expect(await sideways(page)).toBe(0);
     await shot(page, "removed-bar");
     await bar(page).getByRole("button", { name: "Undo" }).click();
@@ -300,7 +302,7 @@ test("the question says who is working there and whose access ends, and what the
   await expect(asks).toContainText("Scout has access to this project only, and that access ends.");
   await shot(page, "remove-asks-agents");
   await asks.getByRole("button", { name: "Remove from Hub" }).click();
-  await expect(bar(page)).toContainText("“Radio” is out of Hub.");
+  await expect(bar(page)).toContainText("You removed “Radio” from Hub.");
   await expect(projects(page).locator(".project-card h2")).toHaveText(["Air data"]);
   expect(hub.store.get(hub.id)).toBeUndefined();
   const back = hub.store.putBack(hub.id);
@@ -614,7 +616,7 @@ for (const size of sizes)
     await expect(form(page)).toHaveCount(0);
     await openProject(page, "Lamp");
     await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
-    await expect(bar(page)).toContainText("“Lamp” is out of Hub.");
+    await expect(bar(page)).toContainText("You removed “Lamp” from Hub.");
     await labels();
     const says = box.getByRole("alert");
     await box.getByRole("button", { name: "Remove Lighting" }).click();
@@ -698,7 +700,7 @@ test("removing stops when an answer can't be saved, and nothing of it is lost", 
   await bar(page).getByRole("button", { name: "Try again" }).click();
   await expect(bar(page).getByRole("button", { name: "Try again" })).toHaveCount(0);
   await remove();
-  await expect(bar(page)).toContainText("“Radio” is out of Hub.");
+  await expect(bar(page)).toContainText("You removed “Radio” from Hub.");
   const back = hub.store.putBack(hub.id);
   expect(JSON.stringify(back.history.at(-1))).toContain('"choice":1');
   end();

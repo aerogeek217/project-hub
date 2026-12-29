@@ -327,7 +327,7 @@ describe("what Hub says", () => {
       "went in, and partly is no longer there",
       folder({}, { here: "none", there: "back", cameThere: came }),
       "Went in, but at least one file changed back",
-      `The files that commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 exactly as committed. Since then at least one of them is back to how it was, so Hub can't tell whether all of it is still there. ${aged}`,
+      `The files that commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 exactly as committed. Since then, at least one of them has changed back, so Hub can't tell whether all of the work is still there. ${aged}`,
     ],
     [
       "isn't merged",
@@ -387,7 +387,7 @@ describe("what Hub says", () => {
       "was compared who knows when",
       folder({ heard: undefined }, { here: "no", there: "no", pushed: false }),
       "Not merged or pushed",
-      "Commit 1aaaaaa isn't in “main” yet, and no branch on GitHub has it. Push it and merge it. Hub can't tell when this computer last heard from GitHub.",
+      "Commit 1aaaaaa isn't in “main” yet, and no branch on GitHub has it. Push it and merge it. Hub can't tell when the last fetch or push was.",
     ],
     [
       "is in the main branch here, of a remote that was never fetched",
@@ -465,7 +465,7 @@ describe("what Hub says", () => {
       "has a remote that is nobody knows where",
       folder({ remote: "one", heard: undefined }, { there: "unplaced", pushed: "unplaced" }),
       "Hub can't tell if it's on the remote",
-      "Commit 1aaaaaa is in “main” on this computer. This project's Git folder doesn't say where its remote is, so Hub can't tell whether it went anywhere else. Hub can't tell when this computer last heard from the remote.",
+      "Commit 1aaaaaa is in “main” on this computer. This project's Git folder doesn't say where its remote is, so Hub can't tell whether it went anywhere else. Hub can't tell when the last fetch or push was.",
     ],
     [
       "isn't in the folder",
@@ -841,7 +841,9 @@ describe("a project with several folders", () => {
   });
   test("says that files aren't committed in any of them", () => {
     const open = folder({}, { here: "no", there: "no" });
-    expect(says([open, local({ here: "no", aside: "changed" })])).toContain("aren't committed");
+    expect(says([open, local({ here: "no", aside: "changed" })])).toContain(
+      "has uncommitted changes",
+    );
   });
 });
 
@@ -988,7 +990,7 @@ describe("the list", () => {
     );
     expect(looked({ finished: 1, remote: undefined })).toBe("Hub looked at 1 of 1 finished issue.");
     expect(looked({ looked: 300, finished: 341, more: 20, heard: undefined })).toBe(
-      "Hub looked at 300 of 341 finished issues. Another 21 don't say clearly which commit has the work. Hub left out 20 issues that were handed in longest ago. Hub can't tell when this computer last heard from GitHub.",
+      "Hub looked at 300 of 341 finished issues. Another 21 don't say clearly which commit has the work. Hub left out the 20 issues that were handed in longest ago. Hub can't tell when the last fetch or push was.",
     );
   });
   test("gives a reason once for the issues that share it", () => {

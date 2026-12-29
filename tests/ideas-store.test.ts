@@ -815,7 +815,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     const request = { schemaVersion: 1, requestId: uuid(), operation: "inspect" };
     expect(dispatch(u.store, grant, { ...request, payload: { id: first } })).toMatchObject({
       triage: { state: "parked", answer: { outcome: "parked", by: "Hub" } },
-      levelSays: expect.stringContaining("This is parked as an idea, so nobody will work on it."),
+      levelSays: expect.stringContaining("This is parked as an idea, so nobody works on it."),
     });
     // An agent that tries is told the same, and the owner that it can't go back to the new ones.
     u.act({ type: "level", level: "delegated" });

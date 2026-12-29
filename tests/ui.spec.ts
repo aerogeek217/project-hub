@@ -602,7 +602,7 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await d.getByRole("checkbox", { name: "Verify" }).check();
   await press("Save");
   await expect(d.getByRole("alert")).toContainText(
-    "Nothing was saved, because these issues would will block each other. Pick another parent, or another issue under Blocked by.",
+    "Nothing was saved, because these issues would block each other. Pick another parent, or another issue under Blocked by.",
   );
   await d.getByRole("checkbox", { name: "Verify" }).uncheck();
   await press("Save");

@@ -714,7 +714,7 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await page.setViewportSize({ width: 1280, height: 900 });
   expect(d.sent).toEqual([]);
   const add = button(step, "Add to backlog");
-  await expect(add).toHaveAccessibleDescription(/Agents working in Synth can then read all/);
+  await expect(add).toHaveAccessibleDescription(/Agents working in Synth will be able to read all/);
   await add.press("Enter");
   const panel = issue(page);
   await expect(head(page).locator(".key")).toHaveText("SY-3");

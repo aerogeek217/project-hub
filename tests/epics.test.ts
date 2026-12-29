@@ -118,7 +118,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   // The one that someone has moved on since stays where that put it.
   d.change(started, { parent: null }, 2);
   expect(await taken(moved)).toMatchObject({
-    text: "Undone. 1 of 2 is back to how it was. SY-7 has changed since, so this can't be undone.",
+    text: "Undone. 1 of 2 is as it was before. SY-7 has changed since, so that can't be undone.",
   });
   expect(d.item(knob).parent).toBe(tune);
   expect(d.item(started).parent).toBeNull();
@@ -187,7 +187,7 @@ test("when Hub can no longer save it stops and says where (B152)", async () => {
   expect(made.rest).toEqual([started, glue]);
   expect(made.text).toContain("Set the priority of 1 of 4 issues to High.");
   expect(made.text).toContain("SY-10 wasn't changed");
-  expect(made.text).toContain("Hub stopped there, so the 2 after it stay as before.");
+  expect(made.text).toContain("Hub stopped there, so the other 2 weren't changed.");
   d.down = 0;
   await undoMany(writes(d), d.p, made.changed, context);
   expect(d.item(knob).priority).toBeUndefined();
@@ -245,7 +245,7 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   const closed = await close({ to: "epic", epic: box });
   expect(closed).toMatchObject({
     ok: true,
-    text: "You closed “Play a tune”. The 4 open issues are in “Print the case” now.",
+    text: "You closed “Play a tune”. The 4 open issues are now in “Print the case”.",
   });
   expect(d.item(tune).stage).toBe("Done");
   expect(whenOf(d.item(tune), prefs.lanes)).not.toBe("Now");
@@ -269,7 +269,7 @@ test("with everything done an epic closes at once, and it can be opened again (B
   expect(titles(d, tune)).toEqual(["Trim it", "Warm it up"]);
 
   const again = await reopenEpic(writes(d), d.p, tune, "Next", { prefs });
-  expect(again).toMatchObject({ ok: true, text: "You reopened SY-1, under Next." });
+  expect(again).toMatchObject({ ok: true, text: "You reopened SY-1 under Next." });
   expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Next" });
   if (!again.was) throw Error("Nothing to take back");
   const shut = await undoReopen(writes(d), d.p, tune, "Next", again.was, { prefs });

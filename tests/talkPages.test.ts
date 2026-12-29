@@ -233,7 +233,7 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   // The question counts as well when the messages can't be read, and the window knows of it.
   lost = 2;
   shown = b.waiting();
-  expect((await again())?.text).toContain("Nav has a question for you about DE-1");
+  expect((await again())?.text).toContain("Nav asked you a question about DE-1");
   // When nobody can say whether there is one, the yes isn't saved either, and the bar says why.
   b.mine({ type: "reply", to: null, body: "Blue", answer: true, seen: 1 }, topic);
   shown = b.waiting();

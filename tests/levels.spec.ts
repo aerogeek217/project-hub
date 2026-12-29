@@ -786,7 +786,7 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
   await button(box, "Save").click();
   await expect(box.getByRole("alert")).toHaveText([
     `Saved for ${apart("Sound")}, but not for the project.`,
-    "This changed while you had it open. An agent approves finished work in the project now. The rest of your changes isn't saved yet.",
+    "This changed while you had it open. An agent approves finished work in the project now. The rest of your changes aren't saved yet.",
   ]);
   await expect(button(box, "Keep my choices")).toBeFocused();
   await button(box, "Keep my choices").click();

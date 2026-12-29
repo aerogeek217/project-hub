@@ -448,7 +448,7 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
   expect(await undoFree(send, j.entries, lamp)).toEqual({
     ok: false,
-    text: "Hub kept “Lamp”, because it is already in a project already.",
+    text: "Hub kept “Lamp”, because it is already in a project.",
   });
   // One the window lost sight of: the owner hears that, and can press again.
   expect(await undoFree(send, [], lamp)).toEqual({

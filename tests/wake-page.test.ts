@@ -77,7 +77,7 @@ test("what an agent has to wake for says so in the list, on the board and on its
   );
   expect(is.more?.text).toMatch(
     new RegExp(
-      `^Builder \\(session b\\) stopped at (${time}) to wait for “${runs}”. Look at .+ at the latest.$`,
+      `^Builder \\(session b\\) stopped at (${time}) to wait for “${runs}”. Check .+ at the latest.$`,
     ),
   );
   at(301);

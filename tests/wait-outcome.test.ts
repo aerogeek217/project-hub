@@ -194,7 +194,7 @@ test("a wait that the owner took back the end of can be ended again (B186)", asy
   d.write(d.p, { type: "endWait", id: d.id, outcome: "result" });
   expect(d.end({ since })).toMatchObject({
     cause: "over",
-    why: expect.stringMatching(/^The owner has said/),
+    why: expect.stringMatching(/^The owner already said/),
   });
   const event = d.get(d.p).revision;
   d.write(d.p, { type: "undo", event });

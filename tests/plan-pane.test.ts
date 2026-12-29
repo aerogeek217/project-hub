@@ -164,7 +164,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
   const { b, id, read, send, go, trying, starts, pane } = planning();
   const [parts, case_] = ["Order parts", "Print the case"].map((title) => b.act(issue(title)));
   const said = (request: string) => {
-    const until = pane(request).next.match(/start on PS-1 once (.*?)\. You review/)?.[1];
+    const until = pane(request).next.match(/start on PS-1 once (.*?)\. You'll still review/)?.[1];
     const saved = planSaved(b.state.p, read(request), planChoice.go);
     expect(saved).toBe(`Builder can start on PS-1${until ? ` once ${until}` : ""}.`);
     // What it says is what the claim does once they say go ahead.

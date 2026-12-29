@@ -1161,7 +1161,7 @@ test("no agent brings back what the owner made an idea of, or works on it or und
         // In Hands-on an agent hears first that it brings nothing back there.
         expect(said.accept, `${way} at ${level}`).toBe(triageWords.ownersAway);
         if (level !== "hands-on" && level !== undefined) {
-          expect(said.claim).toBe("This is parked, so nobody will work on it.");
+          expect(said.claim).toBe("This is parked, so nobody works on it.");
           expect(said["a step"]).toMatch(/above this is parked, so no work goes under it\.$/);
           expect(said["its text"]).toBe(
             "This is parked, so its text stays as it is. Add what you know with comment.",
@@ -1378,7 +1378,7 @@ test("every plan for a part ends, however many there are, and a new one can be s
   expect(refusal(() => b.act(yes as WorkInput)).reason).toBe("invalid");
   expect(refusal(() => sent(b, part))).toEqual({
     reason: "invalid",
-    why: "PS-1 above this is parked, so nobody will work on it.",
+    why: "PS-1 above this is parked, so nobody works on it.",
   });
   b.act({ type: "accept", id });
   // The same once the owner has said that the whole of it won't be done.
@@ -1498,6 +1498,6 @@ test("agents are told whom Later keeps waiting, and that an idea isn't planned",
 });
 
 test("words about what is parked don't say that it was put away", () => {
-  expect(triageSays.parked).toBe("This is parked as an idea, so nobody will work on it.");
+  expect(triageSays.parked).toBe("This is parked as an idea, so nobody works on it.");
   expect(levelWords.freeIdea).toContain("Only the owner decides");
 });

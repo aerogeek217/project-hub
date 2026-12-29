@@ -397,7 +397,9 @@ test("Undo keeps what someone else has gone on with, and says why (B64)", async 
   late.d.delegate(1);
   late.d.connect();
   accept(late.d, last);
-  expect((await undoReport(late.sends, last)).text).toContain("Coordinator added it to the plan");
+  expect((await undoReport(late.sends, last)).text).toContain(
+    "Coordinator already added it to the plan",
+  );
   expect(late.d.item(last).suggestion).toBe("accepted");
 });
 

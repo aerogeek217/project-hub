@@ -516,7 +516,7 @@ test("a new round while the owner is on the last one is said, and only their not
   await expect(pane(page)).toContainText("It sleeps deeper.");
   // The tick was about the round before. What they wrote waits in the form.
   await expect(changed(page)).toContainText(
-    "What you selected was cleared because it was about something that has changed. Hub kept what you wrote.",
+    "What you selected was cleared because it was about something that has changed. What you wrote is still here.",
   );
   await expect(unmet(page, "A week switched off")).not.toBeChecked();
   await press(pane(page), "Send back to fix…");
@@ -633,7 +633,7 @@ test("an answer taken back after its check split leaves each half its tick (B62)
   await page.clock.pauseAt(new Date(at.getTime() + 60_000));
   await press(pane(page), "Add a bug");
   await expect(bar(page)).toContainText(
-    "You reviewed SY-R1 and SY-R2, and they aren't met. Saving in 5 seconds.",
+    "You marked SY-R1 and SY-R2 as not met. Saving in 5 seconds.",
   );
   d.unlink(trim, quiet);
   await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
@@ -708,7 +708,7 @@ test("nothing fails that the owner didn't say, when what they ticked leaves the 
   // The form is closed, or it would be about the requirement that is left.
   await expect(pane(page).getByLabel("What went wrong")).toHaveCount(0);
   await expect(changed(page)).toContainText(
-    "What you selected was cleared because it was about something that has changed. Hub kept what you wrote.",
+    "What you selected was cleared because it was about something that has changed. What you wrote is still here.",
   );
   await shot(page, "cleared");
   await press(pane(page), approve);
@@ -1034,7 +1034,7 @@ test("a problem reported on work is read before its Pass, on its own page and on
   await expect(add).toHaveAttribute("aria-disabled", "false");
   await add.focus();
   await meanwhile(page, () => d.trouble(jack, "Builder", 3));
-  const news = "Agent subtasks under it reported failed tests.";
+  const news = "Some of the agent subtasks reported failed tests.";
   await expect(add).toBeFocused();
   await expect(add).toHaveAccessibleDescription(news);
   await expect(changed(page)).toContainText("One of the agent subtasks reported failed tests.");
@@ -1148,9 +1148,7 @@ test("what one check has no room for is said, and has its own way (B62)", async 
   await shot(page, "no-room");
   await press(pane(page), approve);
   await wait(page);
-  await expect(bar(page)).toContainText(
-    "You reviewed SY-R2, SY-R3, SY-R4 and SY-R5, and they're met.",
-  );
+  await expect(bar(page)).toContainText("You marked SY-R2, SY-R3, SY-R4 and SY-R5 as met.");
 });
 
 test("a whole check works by keyboard at 360 pixels, with the focus always in sight (B62)", async ({

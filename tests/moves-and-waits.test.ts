@@ -117,7 +117,7 @@ describe("work that waits for a wake-up", () => {
     });
     expect(back).toMatchObject({
       ok: false,
-      text: "SY-1 has changed since, so this can't be undone.",
+      text: "SY-1 has changed since, so that can't be undone.",
     });
     expect(wakeWait(d.item(id), time)).toMatchObject({ for: runs });
   });
@@ -280,7 +280,7 @@ describe("Undo after Start it myself, when an agent acted meanwhile", () => {
     const back = await undoStart(writes(d), id, was, prefs, at);
     expect(back).toMatchObject({
       ok: false,
-      text: "SY-1 has changed since, so this can't be undone.",
+      text: "SY-1 has changed since, so that can't be undone.",
     });
     expect(d.item(id)).toMatchObject({ stage: "Doing", worker: { name: "Owner" } });
     expect(d.item(id).lease).toBeTruthy();

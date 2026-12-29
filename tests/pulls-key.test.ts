@@ -889,7 +889,7 @@ test("a key near its end says so, and one past it is not sent by itself", async 
   const soon = await status();
   expect(soon).toMatchObject({ key: { state: "soon", endsAt } });
   expect(keyWords(soon.key as never)).toBe(
-    "Your GitHub key for demo ends on 1 January 2027. Make a new one and save it.",
+    "Your GitHub key for demo expires on 1 January 2027. Make a new one and save it.",
   );
   clock.now = endsAt;
   pass(0);

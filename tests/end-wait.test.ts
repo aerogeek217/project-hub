@@ -141,7 +141,9 @@ test("when someone works on it again, or has said it already, nothing changes (B
   // Two runs of a queue that end at once.
   const both = await Promise.all([end(b, file, { since }), end(b, other, { since })]);
   expect(both.map(({ code }) => code)).toEqual([0, 0]);
-  expect(both.map(({ text }) => text.replace("Claude has", "Antigravity has")).sort()).toEqual([
+  expect(
+    both.map(({ text }) => text.replace("Claude already", "Antigravity already")).sort(),
+  ).toEqual([
     "DE-1: that wait is over. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
     "Nothing changed on DE-1. Antigravity already said that this wait is over.",
   ]);

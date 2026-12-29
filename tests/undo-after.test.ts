@@ -288,7 +288,7 @@ test("an agent that takes the files an answer had freed ends Undo, and the words
   expect(take(["src/drain"])).toBeNull();
   expect(wayBack(b.get(b.p), event)).toEqual({ undo: true });
   expect(take(["src/drain", "src/pump"])).toBeNull();
-  expect(undo(b, event)).toBe("Tester has taken the same files for DE-3 since.");
+  expect(undo(b, event)).toBe("Tester has started using the same files for DE-3 since.");
 });
 
 test.each([

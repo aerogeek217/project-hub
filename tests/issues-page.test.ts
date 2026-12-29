@@ -843,9 +843,11 @@ test("the question names up to two requirements, and counts more (B133)", () => 
   const id = d.piece("Tune the filter", needs);
   d.change(id, { stage: "Done" }, -20);
   d.check(needs.slice(0, 2), -15);
-  expect(reopenAsks(d.p, id)).toMatch(/^You reviewed “Stay in tune” and “Run for a day” with/);
+  expect(reopenAsks(d.p, id)).toMatch(
+    /^You reviewed “Stay in tune” and “Run for a day” after this was done/,
+  );
   d.check(needs.slice(2), -10);
-  expect(reopenAsks(d.p, id)).toMatch(/^You reviewed 3 requirements with/);
+  expect(reopenAsks(d.p, id)).toMatch(/^You reviewed 3 requirements after this was done/);
 });
 
 test("a move says so when someone dropped the issue meanwhile, or kept it for later (B133)", async () => {

@@ -106,7 +106,7 @@ test("what is begun goes on when its epic goes under Later", async () => {
 test("the page of an epic under Later says what agents still do there, and nothing else (B152)", async () => {
   const { get, p, add, change, epic, item, items, write } = await start();
   const says = (names = namesOf()) => alongWords(get(p), item(epic), items(), { now: nine, names });
-  const alone = "w won't work on these issues.hile the epic is under Later.";
+  const alone = "While the epic is under Later, agents won't work on these issues.";
   const lid = add("Draw the lid", { parent: epic });
   add("Measure it", { kind: "Subtask", parent: lid });
   const hinge = add("Fit a hinge", { parent: epic });
@@ -114,17 +114,18 @@ test("the page of an epic under Later says what agents still do there, and nothi
   add("Turn a pin", { parent: other, stage: "Doing" });
   expect(says()).toBe(alone);
   change(lid, { stage: "Doing" });
-  const words = "w only finish work that's already started.hile the epic";
-  expect(says()).toBe(`${words} is under Later.`);
-  expect(says(namesOf({ lanes: [{ id: "Later", name: "Someday" }] }))).toBe(
-    `${words} is under Someday.`,
-  );
+  const words = (lane: string) =>
+    `While the epic is under ${lane}, agents only finish work that's already started.`;
+  expect(says()).toBe(words("Later"));
+  expect(says(namesOf({ lanes: [{ id: "Later", name: "Someday" }] }))).toBe(words("Someday"));
   change(hinge, { assignee: { kind: "Agent", name: "Builder" } });
   expect(says()).toBe(
-    "w only finish work that's already started and do what you've assigned to them.hile the epic is under Later.",
+    "While the epic is under Later, agents only finish work that's already started and do what you've assigned to them.",
   );
   change(lid, { stage: "Done" });
-  expect(says()).toBe("w only work on what you've assigned to them.hile the epic is under Later.");
+  expect(says()).toBe(
+    "While the epic is under Later, agents only work on what you've assigned to them.",
+  );
   change(hinge, { assignee: null });
   expect(says()).toBe(alone);
   // What the owner does themselves is no agent's.

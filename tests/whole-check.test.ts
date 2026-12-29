@@ -287,7 +287,7 @@ test("what the agents say against a Pass is said above it, in a line (B62)", () 
   );
   // The owner has changed what was tested, so nobody has tested what it says now.
   b.change(tune, { criteria: [{ n: 1 }, { n: 2 }, { n: 3, text: "All week" }] });
-  expect(said()).toContain("Nobody tested criterion 3 as it reads now.");
+  expect(said()).toContain("Nobody has tested criterion 3 since it changed.");
   // With several requirements each is named, and with many they are counted.
   const c = shared();
   expect(said(c.b)).toBe("Nobody tested criterion 1 of PS-R1 and criteria 1 and 2 of PS-R2.");
@@ -925,7 +925,7 @@ test("what an agent task under a piece reports while its check waits is said (B6
   expect([said(next), same(next)]).toEqual([[], true]);
   // Another one reports the same, which is news though it reads almost the same.
   const more = trouble(b, work[1]);
-  expect(said(next)).toEqual([["PS-2: Agent subtasks under it reported failed tests.", "pass"]]);
+  expect(said(next)).toEqual([["PS-2: Some of the agent subtasks reported failed tests.", "pass"]]);
   const both = readOf(p(), checkNow(p(), next));
   const again = (id: string) => {
     b.move(id, { stage: "Doing" }, third);
@@ -933,14 +933,14 @@ test("what an agent task under a piece reports while its check waits is said (B6
   };
   again(more);
   expect([said(both), same(both)]).toEqual([
-    [["Agents now report fewer reported with PS-2 now.", undefined]],
+    [["Agents now report fewer problems with PS-2.", undefined]],
     false,
   ]);
   // Its agent sends it again without any.
   again(task);
   expect([said(), same()]).toEqual([[], true]);
   expect([said(next), same(next)]).toEqual([
-    [["Agents no longer report any reported with PS-2 now.", undefined]],
+    [["Agents no longer report any problems with PS-2.", undefined]],
     false,
   ]);
 });
@@ -1842,7 +1842,7 @@ test("ticks that are cleared and ticks that went elsewhere are told together (B6
   const some = { ticks: { all: false, to: [tune] } };
   expect(said(undefined, undefined, true)).toEqual([]);
   expect(said("all", undefined, true)).toEqual([
-    `What you selected was cleared ${changed} Hub kept what you wrote.`,
+    `What you selected was cleared ${changed} What you wrote is still here.`,
   ]);
   expect(said("some", { words: tune })).toEqual([
     `Some of what you selected was cleared ${changed}`,
@@ -1850,7 +1850,7 @@ test("ticks that are cleared and ticks that went elsewhere are told together (B6
   ]);
   expect(said(undefined, some, true)).toEqual(["Some of what you selected has moved to PS-R2."]);
   expect(said("all", some, true)).toEqual([
-    `Some of what you selected has moved to PS-R2. The rest was cleared ${changed} Hub kept what you wrote.`,
+    `Some of what you selected has moved to PS-R2. The rest was cleared ${changed} What you wrote is still here.`,
   ]);
   expect(said("some", some)).toEqual([
     `Some of what you selected has moved to PS-R2, and some was cleared ${changed}`,
