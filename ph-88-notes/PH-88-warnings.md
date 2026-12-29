@@ -330,6 +330,11 @@ Branch dev/ph-88-human-texts, compared with 41e6e5eb. `…` stands for a name or
 - **Old:** In the project all of this is recorded as yours, so read it first.
   **New:** The project will show all of this as yours, so read it first.
 
+## packages/core/projectFolder.ts
+
+- **Old:** You removed … from Hub, and it has this folder. This adds a new project. …
+  **New:** You removed … from Hub, but it's still linked to this folder. This adds a new project. …
+
 ## packages/core/projectRemoval.ts
 
 - **Old:** … … working on …, and can no longer tell Hub about that.
