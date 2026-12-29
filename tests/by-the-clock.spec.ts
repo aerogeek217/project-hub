@@ -42,7 +42,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await expect(row).toContainText("Waiting for Planner");
   await row.click();
   await expect(is(page)).toHaveText(
-    "Planner reviews what Builder finished, so there's nothing for you to do.",
+    "Planner will review what Builder finished, so there's nothing for you to do.",
   );
   const stays = await restOn(page, "Shorten the address form");
 
@@ -63,7 +63,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   d.who({ Planner: true, Scout: true });
   await page.clock.runFor(1200);
   await expect(is(page)).toHaveText(
-    "Planner reviews what Builder finished, so there's nothing for you to do.",
+    "Planner will review what Builder finished, so there's nothing for you to do.",
   );
   await expect(row).toContainText("Waiting for Planner");
   await expect(row).toHaveAttribute("aria-current", "true");

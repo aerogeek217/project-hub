@@ -1658,7 +1658,7 @@ test("criterion numbers are never used twice (B62)", () => {
   for (const more of [{}, { title: "Stay in tune", criteria: [{ n: 1 }, { n: 6 }, { n: 7 }] }])
     expect(refusal(() => b.change(id, more))).toEqual({
       reason: "invalid",
-      why: "That changes nothing about PS-R1.",
+      why: "That doesn't change anything in PS-R1.",
     });
   expect(() => b.act({ type: "requirement", id })).toThrow();
   // The same number twice, and a criterion that says nothing.

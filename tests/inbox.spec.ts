@@ -246,7 +246,7 @@ const aside: [string, string, string | RegExp][] = [
   ],
   [
     "Tune the filter",
-    "A coordinator reviews what Builder finished, so there's nothing for you to do.",
+    "A coordinator will review what Builder finished, so there's nothing for you to do.",
     "If you approve, PS-4 is done.",
   ],
   [

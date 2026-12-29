@@ -98,7 +98,7 @@ describe("what waits for the owner", () => {
     const other = make(b, "Label the pumps", { reviewer: { kind: "Agent", name: "Planner" } });
     send(b, other);
     expect(stands(b, other).says).toBe(
-      "Planner reviews what Builder finished, so there's nothing for you to do.",
+      "Planner will review what Builder finished, so there's nothing for you to do.",
     );
   });
   it("still says who finished it when the owner puts it back from Done (B189)", () => {
@@ -184,7 +184,7 @@ describe("what agents have", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Planner", act: "checkSelf" },
-      says: "Planner reviews what Builder finished, so there's nothing for you to do.",
+      says: "Planner will review what Builder finished, so there's nothing for you to do.",
     });
   });
   it("says who sent it back, until that agent starts again", () => {
@@ -194,7 +194,7 @@ describe("what agents have", () => {
     b.act({ type: "return", id, note: "It hums" });
     expect(stands(b, id)).toMatchObject({
       about: "back",
-      says: expect.stringMatching(/^You sent this back, /),
+      says: expect.stringMatching(/^You sent this back for Builder to fix, /),
     });
     claim(b, id, builder);
     expect(stands(b, id)).toEqual({
@@ -318,7 +318,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Checker", act: "checkSelf" },
-      says: "Checker reviews what Builder finished, so there's nothing for you to do.",
+      says: "Checker will review what Builder finished, so there's nothing for you to do.",
       more: "After that it comes to you.",
     });
   });

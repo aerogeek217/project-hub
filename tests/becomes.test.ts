@@ -310,7 +310,7 @@ test("keeping an idea for later once more has Undo too, and it lies there as lon
   expect(touched()).toBe(had);
   const entry = d.p.history.at(-1);
   expect(entry && undoSays(d.p, entry)).toBe(
-    "The owner undid this: they kept SY-1 for later, so it's kept for later as before.",
+    "The owner took back that they kept SY-1 for later, so it's kept for later as before.",
   );
 });
 

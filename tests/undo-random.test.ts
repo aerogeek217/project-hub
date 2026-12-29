@@ -451,7 +451,7 @@ function answered({ b, go, answers }: ReturnType<typeof world>) {
 }
 const seeds = Array.from({ length: 320 }, (_, i) => i * 7919 + 13);
 
-test("taken back at once, everything is back to how it was the answer (B166)", () => {
+test("taken back at once, everything is as it was before the answer (B166)", () => {
   const seen = new Map<string, number>();
   let again = 0;
   for (const seed of seeds) {
@@ -483,7 +483,7 @@ test("taken back at once, everything is back to how it was the answer (B166)", (
     // The feed and the page of the project name it, each in a sentence.
     const { p } = b.state;
     const last = p.history.at(-1) as Project["history"][number];
-    expect(undoSays(p, last), what).toMatch(/^The owner undid this: they .+, so .+\.$/);
+    expect(undoSays(p, last), what).toMatch(/^The owner took back that they .+, so .+\.$/);
     expect(workSaid(last, workspace(p).items, p), what).toMatch(/^You undid this: you /);
     // The same answer can be given again, and counts once.
     const { action } = b.state.sent.at(-2) ?? {};

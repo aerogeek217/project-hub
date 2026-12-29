@@ -364,7 +364,7 @@ test("a window that knows the priority is gone has no Undo, and says why", async
   });
 });
 
-const back = (words: string) => `The owner undid this: they ${words}`;
+const back = (words: string) => `The owner took back that they ${words}`;
 test("the feed says how it was right after the Undo for good, and an agent hears what counts now", async () => {
   for (const [first, second, heard] of [
     ["return", "return", `${back("sent DE-1 back")}, then sent it back again.`],
@@ -381,7 +381,7 @@ test("the feed says how it was right after the Undo for good, and an agent hears
         .says;
     const was = row();
     expect(was).toBe(
-      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it waits for their review again.`,
+      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it's waiting for their review again.`,
     );
     at(4);
     give(b, b.id, second);

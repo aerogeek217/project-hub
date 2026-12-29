@@ -49,7 +49,7 @@ test("each kind of issue says in color, by its status and in a sentence who has 
       "Review",
       "With a coordinator",
       "agent",
-      `A coordinator reviews what Builder finished`,
+      `A coordinator will review what Builder finished`,
     ],
     [
       "back",
@@ -208,7 +208,7 @@ test("what agents do while the owner types leaves the top and their words (W28, 
   await find(page, rain.key);
   await box(issue(page)).fill("Does it count snow?");
   sends(rain.id);
-  await expect(says(issue(page))).toContainText("A coordinator reviews what Builder finished");
+  await expect(says(issue(page))).toContainText("A coordinator will review what Builder finished");
   await inView(says(issue(page)));
   await expect(box(issue(page))).toHaveValue("Does it count snow?");
   // A newer version of what they are sending back is one thing that waits, and not two.

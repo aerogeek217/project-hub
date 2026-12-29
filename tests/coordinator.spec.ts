@@ -329,7 +329,7 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expect(waits).toContainText("Waiting for Planner");
   await waits.click();
   await expect(is(page)).toHaveText(
-    "Planner reviews what Builder finished, so there's nothing for you to do.",
+    "Planner will review what Builder finished, so there's nothing for you to do.",
   );
   await pane(page).getByRole("button", { name: "Review it myself" }).click();
   await expect(next(page)).toHaveText(
