@@ -251,7 +251,7 @@ const ends = ({ pause: { on, off } }: Shared) => ({ pause: { on: [], off: [...of
  */
 describe("what another computer took before it heard of a removal", () => {
   /** The server was put back to before the removal, as the kitchen has a connection again. */
-  async function takesOne(make: (id: string, now: Shared) => Partial<Shared>, more = 0) {
+  async function takesOne(make: (id: string, now: Shared) => Partial<Shared>, more = 0, to = 3) {
     const { server, desk, laptop, kitchen, id } = await three();
     limit(desk, id, 3);
     pause(desk, true);
@@ -273,13 +273,23 @@ describe("what another computer took before it heard of a removal", () => {
     await rounds(4, desk, kitchen);
     for (const at of [desk, kitchen]) {
       expect(countsOn(at, laptop.me.key)).toBe("removed");
-      expect([at.own.paused, at.own.returns]).toEqual([true, { [id]: 3 }]);
+      expect([at.own.paused, at.own.returns]).toEqual([true, { [id]: to }]);
     }
+    // What the owner says after that counts, also where it's not as strict.
+    limit(desk, id, 5);
+    await rounds(2, desk, kitchen);
+    expect(kitchen.own.returns).toEqual({ [id]: 5 });
     return took;
   }
-  test.each([0, 2])("is no limit any more (the removal names %i later settings)", async (more) => {
-    for (const to of [9, 1])
-      expect((await takesOne((id, now) => setsLimit(id, to)(now), more)).limit).toBe(to);
+  test.each([
+    [0, 9, 3],
+    [2, 9, 3],
+    // It can be what the owner set on that computer before they removed it.
+    [0, 1, 1],
+    [2, 1, 1],
+  ])("is no limit any more, but for a stricter one (%i later ones, %i)", async (more, to, then) => {
+    const { limit: took } = await takesOne((id, now) => setsLimit(id, to)(now), more, then);
+    expect(took).toBe(to);
   });
   test.each([0, 2])("ends no pause (the removal names %i later settings)", async (more) => {
     expect((await takesOne((_, now) => ends(now), more)).paused).toBe(false);
@@ -348,7 +358,7 @@ describe("what another computer took before it heard of a removal", () => {
     },
   );
 
-  test("isn't said again as a limit of the owner's where they never set one", async () => {
+  test("a limit where the owner never set one stays until they take it out", async () => {
     const { server, desk, laptop, kitchen, id } = await three();
     const puts = server.keeps("access");
     await removes(server, desk, laptop, kitchen);
@@ -361,8 +371,12 @@ describe("what another computer took before it heard of a removal", () => {
     await looks(kitchen);
     expect(kitchen.own.returns).toEqual({ [id]: 1 });
     await rounds(4, desk, kitchen);
-    const { returns } = await serverSays(desk);
-    expect([desk.own.returns, kitchen.own.returns, returns]).toEqual([{}, {}, {}]);
+    const each = async () =>
+      [desk.own, kitchen.own, await serverSays(desk)].map((it) => it.returns);
+    expect(await each()).toEqual([{ [id]: 1 }, { [id]: 1 }, { [id]: 1 }]);
+    limit(desk, id, null);
+    await rounds(4, desk, kitchen);
+    expect(await each()).toEqual([{}, {}, {}]);
   });
 });
 

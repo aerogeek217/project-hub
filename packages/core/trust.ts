@@ -24,7 +24,7 @@ export type Trusted = {
   name?: string;
   until?: Readonly<Record<string, UpTo>>;
   /** The last settings that counted when it was removed. */
-  settings?: Numbered | undefined;
+  settings?: Statement["settings"];
   /** Those whose word put it out. */
   by?: readonly string[];
 };
@@ -150,7 +150,8 @@ export function removing(
   const its = new Map(
     mine.filter(({ kind }) => kind === "removes").map((one) => [one.about, one] as const),
   );
-  const settings = gone.settings ? { settings: gone.settings } : {};
+  const { n = 0, hash = "" } = gone.settings ?? {};
+  const settings = gone.settings ? { settings: { n, hash } } : {};
   for (const [about, { name = "", until }] of trustedBy(me, saidIn(known)))
     if (until && !named.has(about)) {
       named.add(about);
@@ -349,6 +350,28 @@ export const isMoreThan = (all: Settled, ours: Settled, one: Numbered, by: Setti
 /** Whether these have that one in them, as far as anybody can tell. */
 export const hasIn = (all: Settled, one: Numbered, by: SettingsChain) =>
   inside(all, by)(one) === true;
+/** Whether those came before these on the same server, also where somebody passed over them since. */
+export const isAmong = (all: Settled, { n, hash }: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(n) === hash;
+/**
+ * Those of these that are part of `all`, the latest ones last. Of the ones before them on the same
+ * server only the last of each computer: it has the others in it. Of the rest, that came in from
+ * other ones, nobody can tell, so all of them.
+ */
+export function latestOf<T extends Numbered & { by: string }>(
+  all: Settled,
+  each: readonly T[],
+  by: SettingsChain,
+): T[] {
+  const at = pointsOf(all, by);
+  const has = inside(all, by);
+  const parts = each.filter((one) => has(one) === true).sort((a, b) => a.n - b.n);
+  const isHere = ({ n, hash }: Numbered) => at.get(n) === hash;
+  const last = new Map(parts.filter(isHere).map((one) => [one.by, one]));
+  const once = new Map(parts.map((one) => [`${one.n} ${one.hash}`, one]));
+  const [others, here] = [[...once.values()].filter((one) => !isHere(one)), [...last.values()]];
+  return [...others, ...here.sort((a, b) => a.n - b.n)];
+}
 /** What new settings on top of the ones that the server has say of those before them. */
 export function onTop(
   /** The ones that the server has. */
@@ -511,18 +534,20 @@ export const canBegin = (
  * neither has the other in it, so what the owner did last is in both.
  */
 export type SettingsCame = "same" | "newer" | "older" | "apart" | "unknown";
+/** Whether settings came before the last ones that count of the same computer. */
+type Before = (one: Numbered, last: Numbered) => boolean;
 /**
  * Whether settings count by who signed them: a computer that does, or one that was removed, where the
  * removal names just these as the last that count. What that one signs later says nothing, whoever
  * else goes by it. The same for one that only a removed computer had let in. `isHad`: this computer
- * went by them already, so they count as well where the removal of whoever signed them names later
- * ones, or where no removal names any.
+ * went by them already, so they count as well where they came before the ones that the removal of
+ * whoever signed them names, or where that names none.
  */
 export function settingsCount(
   { settings: one }: Settled,
   trusted: ReadonlyMap<string, Trusted>,
   by: SettingsChain,
-  isHad = false,
+  isHad?: Before,
 ): boolean {
   const { n } = one.settings;
   return signedCounts({ n, hash: chainOf(one, by), by: one.key }, trusted, isHad);
@@ -531,14 +556,16 @@ export function settingsCount(
 export function signedCounts(
   { n, hash, by }: Numbered & { by: string },
   trusted: ReadonlyMap<string, Trusted>,
-  isHad = false,
+  isHad?: Before,
 ): boolean {
   const signer = trusted.get(by);
   if (signer && !signer.until) return true;
   const last = signer?.settings;
   const named = last ? [last] : [...trusted.values()].flatMap(({ settings }) => settings ?? []);
-  if (named.some((it) => it.n === n && it.hash === hash)) return true;
-  return isHad && (last ? last.n > n : !named.length);
+  const isIt = (it: Numbered) => it.n === n && it.hash === hash;
+  if (named.some((it) => isIt(it) || it.with?.some(isIt))) return true;
+  if (!isHad) return false;
+  return last ? last.n > n && isHad({ n, hash }, last) : !!signer || !named.length;
 }
 /** Whether whoever made these had that one before them, and said that they pass over it. */
 export const passesOver = (all: Settled, one: Numbered, by: SettingsChain) =>

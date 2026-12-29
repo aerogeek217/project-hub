@@ -23,7 +23,9 @@ export const copiesIn = (one: Change<string[]> | undefined): string[] | undefine
 function together<T>(all: readonly Change<T>[]): Change<T> {
   const over = new Set(all.flatMap(({ off }) => off));
   const each = new Map<string, Change<T>["on"][number]>();
-  for (const one of all.flatMap(({ on }) => on)) if (!each.has(one.id)) each.set(one.id, one);
+  // Two computers can hold a limit under the same ID and not agree how strict it is (trusting.ts).
+  for (const one of all.flatMap(({ on }) => on))
+    each.set(`${one.id} ${JSON.stringify(one.to)}`, one);
   const left = [...each.values()].filter(({ id }) => !over.has(id));
   // Two can't each have come after the other, but somebody can say so. No limit is lost by that.
   const on = left.length ? left : [...each.values()];

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { Said, Shared } from "../packages/contracts/sync";
 import { newComputerKey } from "../packages/platform/signing";
-import type { On } from "./fixtures/syncDesk";
+import { computerOn, type On, pairs } from "./fixtures/syncDesk";
 import {
   adds,
   forges,
@@ -103,21 +103,27 @@ describe("what is in them doesn't matter", () => {
     },
   );
 
-  test.each(ways)("%s, and the last of them say nothing of a project", async (way) => {
-    const { server, desk, laptop, kitchen, id } = all;
-    await rounds(1, desk, kitchen);
-    await removesFirst(way);
-    good(await signsSettings(server, laptop, setsLimit(id, 1)));
-    await looks(kitchen);
-    expect(kitchen.own.returns).toEqual({ [id]: 1 });
-    good(await signsSettings(server, laptop, () => ({ returns: {} })));
-    await looks(kitchen);
-    await hears();
-    await rounds(4, desk, kitchen);
-    expect([...both().map(({ own }) => own.returns), (await serverSays(desk)).returns]).toEqual([
-      ...[{}, {}, {}],
-    ]);
-  });
+  test.each(ways)(
+    "%s, and a limit is stricter: it stays until the owner takes it out",
+    async (way) => {
+      const { server, desk, laptop, kitchen, id } = all;
+      await rounds(1, desk, kitchen);
+      await removesFirst(way);
+      good(await signsSettings(server, laptop, setsLimit(id, 1)));
+      await looks(kitchen);
+      expect(kitchen.own.returns).toEqual({ [id]: 1 });
+      good(await signsSettings(server, laptop, () => ({ returns: {} })));
+      await looks(kitchen);
+      await hears();
+      await rounds(4, desk, kitchen);
+      const each = async () => [...both().map(({ own }) => own), await serverSays(desk)];
+      const there = async () => (await each()).map(({ returns }) => returns);
+      expect(await there()).toEqual([{ [id]: 1 }, { [id]: 1 }, { [id]: 1 }]);
+      limit(desk, id, null);
+      await rounds(4, desk, kitchen);
+      expect(await there()).toEqual([{}, {}, {}]);
+    },
+  );
 
   test("limits for projects that nobody has don't stay either", async () => {
     const { server, desk, laptop, kitchen } = all;
@@ -267,6 +273,41 @@ test.each(ways)("%s, and the kitchen puts its own on top before it hears of it",
     ],
   ]);
   expect(both().map((it) => names(it).includes("In oil"))).toEqual([true, true]);
+});
+
+test("two of the owner's computers put theirs on top one after the other, and it still ends nothing", async () => {
+  const { server, desk, laptop, kitchen, id } = all;
+  const garage = await computerOn(server, "Garage");
+  await pairs(server, desk, garage);
+  await rounds(1, desk, laptop, kitchen, garage);
+  good(await garage.desk.copying.brings(id));
+  await rounds(1, desk, laptop, kitchen, garage);
+  desk.net.down = true;
+  const left = [kitchen, garage].map(({ me, name }) => ({ key: me.key, name }));
+  await desk.desk.trusts.removes(laptop.me.key, "Laptop", left);
+  // Only these two know of them, so the desk can't notice that they went.
+  pause(kitchen, true);
+  limit(kitchen, id, 3);
+  await looks(kitchen, garage);
+  good(await signsSettings(server, laptop, ends9(id)));
+  for (const [i, it] of [kitchen, garage].entries()) {
+    await looks(it);
+    await adds(it, `In oil ${i}`);
+    await looks(it);
+    expect((await serverSays(it)).key).toBe(it.me.key);
+  }
+  await looks(kitchen);
+  expect([kitchen.own.paused, garage.own.returns]).toEqual([false, { [id]: 9 }]);
+  await hears();
+  await rounds(5, desk, kitchen, garage);
+  const here = () => [desk, kitchen, garage].map(({ own }) => [own.paused, own.returns[id]]);
+  const each = (paused: boolean, to: number) => here().map(() => [paused, to]);
+  expect(here()).toEqual(each(true, 3));
+  // What the owner says after that holds, and isn't asked about again.
+  pause(garage, false);
+  limit(garage, id, 8);
+  await rounds(6, garage, desk, kitchen);
+  expect(here()).toEqual(each(false, 8));
 });
 
 describe("what the owner changed on the kitchen stays", () => {

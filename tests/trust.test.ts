@@ -513,13 +513,17 @@ describe("what the server says next", () => {
       "newer",
     );
     // A computer that went by them already goes on with them, unless they came after that.
+    let isFirst = true;
     const goesOn = (...last: (Numbered | undefined)[]) =>
-      settingsCount(signed, removedAt(...last), hashes.settings, true);
+      settingsCount(signed, removedAt(...last), hashes.settings, () => isFirst);
     expect([goesOn(undefined), goesOn(chainTo(desk, laptop, desk).settings)]).toEqual([true, true]);
     expect([goesOn(chainTo(desk).settings), goesOn(chainTo(desk, tower).settings)]).toEqual([
       false,
       false,
     ]);
+    // A later number says nothing where those aren't among the ones before it.
+    isFirst = false;
+    expect(goesOn(chainTo(desk, laptop, desk).settings)).toBe(false);
   });
   test("of a project is compared with what the others saw of the same copy", () => {
     const who = trustedBy(desk, [says("trusts", desk, laptop)]);

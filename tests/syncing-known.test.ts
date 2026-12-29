@@ -8,6 +8,7 @@ import {
   looks,
   losesAnswer,
   pause,
+  removes,
   rounds,
   serverSays,
   three,
@@ -318,5 +319,47 @@ describe("a project that was on one computer alone in between", () => {
     kitchen.net.down = false;
     await rounds(4, kitchen, desk, laptop);
     expect(desk.desk.trust.copiesOf(id)).toEqual(to);
+  });
+});
+
+describe("what the owner ended on a computer that isn't in it any more stays over", () => {
+  test.each([
+    ["was removed", 1],
+    ["was removed", 2],
+    ["joined again with a new key", 1],
+    ["joined again with a new key", 2],
+  ])("it %s, and another one was off all that time (%s)", async (how, turns) => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    pause(desk, true);
+    limit(desk, id, 3);
+    await rounds(1, desk, laptop, kitchen);
+    kitchen.net.down = true;
+    pause(laptop, false);
+    limit(laptop, id, 8);
+    await looks(laptop);
+    if (turns === 2)
+      for (const it of [desk, laptop]) {
+        await looks(it);
+        await adds(it, `By ${it.name}`);
+        await looks(it);
+      }
+    const others = how === "was removed" ? [desk] : [laptop, desk];
+    if (how === "was removed") {
+      await looks(desk);
+      await removes(server, desk, laptop, kitchen);
+    } else {
+      await laptop.rejoins(desk);
+      await rounds(1, laptop, desk);
+      await confirms(desk, laptop);
+      await confirms(laptop, desk);
+    }
+    await rounds(2, ...others);
+    await adds(desk, "Later");
+    await rounds(1, ...others);
+    kitchen.net.down = false;
+    await rounds(5, kitchen, ...others);
+    const all = [kitchen, ...others];
+    expect(all.map(({ own }) => own.paused)).toEqual(all.map(() => false));
+    expect(limitsAt(...all)).toEqual(same(all, id, 8));
   });
 });

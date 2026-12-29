@@ -164,6 +164,7 @@ export type Numbered = z.infer<typeof numbered>;
  */
 const upTo = reached.extend({ decided: moment.optional() });
 export type UpTo = z.infer<typeof upTo>;
+export const mostWith = 5;
 /**
  * What one computer says of another (ADR 0098): the owner compared its code there, so it's one of
  * theirs, or they removed it.
@@ -175,8 +176,11 @@ const said = z.strictObject({
   at: moment,
   /** For one that was removed: how far each project was, up to where what it signed counts. */
   counts: z.record(projectId, upTo).optional(),
-  /** For one that was removed: the settings that counted then. Later ones that it signed don't. */
-  settings: numbered.optional(),
+  /**
+   * For one that was removed: the settings that counted then. Later ones that it signed don't. Those
+   * in `with` it signed as well, and they came into these from other ones, so they count too.
+   */
+  settings: numbered.extend({ with: numbered.array().max(mostWith).optional() }).optional(),
   /** For one that was removed: it counted there until then. */
   counted: z.literal(true).optional(),
   /** For one that was removed: another one that is out by now said so, and not the owner here. */
@@ -224,6 +228,7 @@ export type Mark = z.infer<typeof mark>;
  * of the two came first, and none comes back once it's over.
  */
 export const mostPauses = 20;
+/** Of the ones that are over, `off` has more than pauses: see `holds` in apps/desktop/trusting.ts. */
 export const pause = z.strictObject({
   on: z.uuid().array().max(mostPauses),
   off: z.uuid().array().max(200),

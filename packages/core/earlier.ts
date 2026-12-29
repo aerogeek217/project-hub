@@ -37,8 +37,8 @@ export type Earlier = {
   /** What else the owner changed here since. */
   mine: Mine;
 };
-/** So many are kept: the oldest and the latest ones. And an old one no longer than two days. */
-const most = 3;
+/** So many are kept, and an old one no longer than two days. */
+const most = 6;
 const keeps = 2 * 24 * 60 * 60_000;
 const mostTaken = 20;
 
@@ -69,12 +69,21 @@ export function withEarlier(
   if (!first) return [];
   // The owner would have removed that computer long ago.
   if (rest[0] && rest[0].at < next.at - keeps) return rest;
-  while (rest.length >= most) {
-    const [one] = rest.splice(0, 1);
-    first.took = [...first.took, ...(one?.took ?? [])].slice(-mostTaken);
-    first.own = [...first.own, ...(one?.own ?? [])].slice(-mostTaken);
+  const each = [first, ...rest];
+  while (each.length > most) {
+    // Of several that the same computer signed one after the other, what counted before the first is
+    // enough: where only some of them don't count, whoever removed that computer has the others. If
+    // there are none, the oldest goes, and with it what this computer went by before any others.
+    const by = (one: Earlier | undefined) => one?.took.at(-1)?.by;
+    const i = each.findIndex((one, at) => at > 0 && by(one) === by(each[at - 1]));
+    const [from, one] = [each[i - 1], each[i]];
+    if (!from || !one) each.shift();
+    else {
+      const took = [...from.took, ...one.took].slice(-mostTaken);
+      each.splice(i - 1, 2, { ...from, took, own: [...from.own, ...one.own].slice(-mostTaken) });
+    }
   }
-  return [first, ...rest];
+  return each;
 }
 /**
  * The latest of these that has nothing in it that doesn't count, with those after it. `isWrong`:

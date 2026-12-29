@@ -299,33 +299,40 @@ describe("a pause of the owner's", () => {
   });
 });
 
-test("two computers don't put their settings on top of each other for ever", async () => {
-  const { server, desk, laptop, kitchen, id } = await three();
-  const one = { name: "x", at: Date.now() };
-  const all: Said[] = [
-    { ...one, kind: "trusts", about: kitchen.me.key },
-    { ...one, kind: "removes", about: desk.me.key, counted: true, counts: {} },
-  ];
-  await forges(server, laptop, all);
-  await looks(kitchen);
-  limit(kitchen, id, 7);
-  await looks(kitchen);
-  // The owner removes the laptop, and the desk never hears that this one put it out itself. So it
-  // believes that it counts on the kitchen.
-  desk.net.before = (request) => {
-    if (is(request, "GET", "/v1/says")) throw refusedConnection();
-    return undefined;
-  };
-  await removes(server, desk, laptop, kitchen);
-  desk.net.before = undefined;
-  limit(desk, id, 3);
-  await rounds(3, desk, kitchen);
-  const { n } = await serverSays(desk);
-  await rounds(5, desk, kitchen);
-  expect((await serverSays(desk)).n).toBe(n);
-  // The desk says that the others don't go by what the owner changed there.
-  expect(await unsent(desk)).toBe("lists");
-});
+test.each([
+  [9, 7, "lists"],
+  // The stricter one holds, also from a computer that doesn't count there.
+  [3, 3, undefined],
+])(
+  "two computers don't put their settings on top of each other for ever (%i)",
+  async (to, at, no) => {
+    const { server, desk, laptop, kitchen, id } = await three();
+    const one = { name: "x", at: Date.now() };
+    const all: Said[] = [
+      { ...one, kind: "trusts", about: kitchen.me.key },
+      { ...one, kind: "removes", about: desk.me.key, counted: true, counts: {} },
+    ];
+    await forges(server, laptop, all);
+    await looks(kitchen);
+    limit(kitchen, id, 7);
+    await looks(kitchen);
+    // The owner removes the laptop, and the desk never hears that this one put it out itself. So it
+    // believes that it counts on the kitchen.
+    desk.net.before = (request) => {
+      if (is(request, "GET", "/v1/says")) throw refusedConnection();
+      return undefined;
+    };
+    await removes(server, desk, laptop, kitchen);
+    desk.net.before = undefined;
+    limit(desk, id, to);
+    await rounds(3, desk, kitchen);
+    const { n } = await serverSays(desk);
+    await rounds(5, desk, kitchen);
+    expect((await serverSays(desk)).n).toBe(n);
+    // The desk says so where the others don't go by what the owner changed there.
+    expect([await unsent(desk), kitchen.own.returns]).toEqual([no, { [id]: at }]);
+  },
+);
 
 test("what the owner changed on a computer before they confirmed it counts once they did", async () => {
   const { desk, laptop, kitchen, id, item } = await three();
