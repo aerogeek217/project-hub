@@ -126,7 +126,7 @@ export function storesIn(folder: string, setup?: string) {
 /** What was sent. Whoever stops reading it doesn't end the connection with that. */
 function bodyOf(from: IncomingMessage) {
   const body = from.pipe(new PassThrough());
-  from.once("close", () => from.complete || body.destroy(new Error("cut off")));
+  from.once("close", () => body.writableEnded || body.destroy(new Error("cut off")));
   return body;
 }
 /**

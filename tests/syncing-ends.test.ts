@@ -151,37 +151,33 @@ test("the same where a third one that isn't there worked on the project", async 
   }
 });
 
-test("another server hears of no project that doesn't sync there, also where a computer was removed before", async () => {
+test("whom the owner removed there still has a point in a project that isn't here, also after another server", async () => {
   const { server, desk, laptop, kitchen, id, item } = await three();
-  const { id: stays } = desk.project("Hen house and run", "HH");
-  await desk.syncs(stays);
-  await laptop.does(id, comment(item, "From the laptop"));
-  await rounds(1, laptop, desk, kitchen);
+  // Only the laptop and the kitchen have this one.
+  const other = laptop.project("Hen house and run", "HH");
+  await laptop.syncs(other.id);
+  good(await kitchen.desk.copying.brings(other.id));
+  await laptop.does(other.id, comment(other.item, "From the laptop"));
+  await laptop.does(id, comment(item, "Here too"));
+  await rounds(2, laptop, desk, kitchen);
   await removes(server, desk, laptop, kitchen);
-  await rounds(1, desk, kitchen);
-  for (const at of [desk, kitchen]) {
-    at.leaves();
-    good(await at.asks(stop(id), hereOnly));
-  }
-  const other = await elsewhere();
-  const sent = desk.net.bodies.length;
-  await desk.moves(other);
-  await kitchen.moves(other, newComputerKey());
-  await pairs(other, desk, kitchen);
-  await rounds(1, desk, kitchen);
-  const said = () => desk.net.bodies.slice(sent).join("");
-  // The owner's removal goes along, without the projects.
-  expect(said()).toContain(laptop.me.key);
-  expect([id, stays].filter((one) => said().includes(one))).toEqual([]);
-  // What the laptop did before it was removed still counts once a project syncs there.
-  good(await desk.asks(start(id, [kitchen.me.key]), "Start syncing"));
   await rounds(2, desk, kitchen);
-  for (const at of [desk, kitchen]) {
-    expect([at.mode(id), at.why(id)?.doubt]).toEqual(["on", undefined]);
-    expect([notes(at, id), countsOn(at, laptop.me.key)]).toEqual([["From the laptop"], "removed"]);
-    expect([at.desk.trouble(), at.failures]).toEqual([undefined, []]);
-  }
-  expect(said()).not.toContain(stays);
+  desk.leaves();
+  good(await desk.asks(stop(id), hereOnly));
+  await desk.moves(await elsewhere());
+  await desk.desk.trusts.joins();
+  await rounds(1, desk);
+  // It comes back with a new key, as Hub always does it.
+  await desk.moves(server, newComputerKey());
+  await pairs(server, kitchen, desk);
+  await rounds(2, desk, kitchen);
+  const attic = await computerOn(server, "Attic");
+  await pairs(server, desk, attic);
+  await rounds(2, desk, kitchen, attic);
+  good(await attic.desk.copying.brings(other.id));
+  expect(notes(attic, other.id)).toEqual(["From the laptop"]);
+  expect(countsOn(attic, laptop.me.key)).toBe("removed");
+  expect([desk.failures, kitchen.failures, attic.failures]).toEqual([[], [], []]);
 });
 
 test("but nobody who is on that server counts by that", async () => {

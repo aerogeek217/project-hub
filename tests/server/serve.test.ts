@@ -785,6 +785,8 @@ test("who sends too much hears why, also while the rest is on its way", async ()
     for (const { got, failed } of [
       await sends(`content-length: ${16 * part.length}`, part, 16),
       await sends("transfer-encoding: chunked", chunk, 16),
+      // A list of changes may have 4 MB, so somewhat more has to hear it as well.
+      await sends(`content-length: ${90 * part.length}`, part, 90),
       // Nobody waits for the rest for long.
       await sends(`content-length: ${20 * part.length}`, part, 16),
     ]) {
