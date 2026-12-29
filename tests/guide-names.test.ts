@@ -18,7 +18,6 @@ const others: Record<string, string> = {
   "Knowledge Work": "a layout of Antigravity",
   "Software Engineering": "a layout of Antigravity",
   "Settings → General → Interface Layout": "a setting of Antigravity",
-  "Open Anyway": "a button of macOS",
   Verify: "a workflow of this project on GitHub",
   Release: "a workflow of this project on GitHub",
   "Run workflow": "a button of GitHub",

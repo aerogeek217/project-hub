@@ -23,7 +23,7 @@ const onlyThere = [
   /\.bench\./, // how fast it is
 ];
 const catalog = at("packages/sqlite/index.ts");
-const stand = at("tests/server/fixtures/over-server.ts").replaceAll("\\", "/");
+const stand = at("tests/server/fixtures/over-server.ts");
 /** The file that an import without its ending means, among those a test can have. */
 const fileOf = (from: string, path: string) =>
   [`${path}.ts`, `${path}/index.ts`]
@@ -55,7 +55,8 @@ function overServer() {
     name: "over-server",
     enforce: "pre",
     resolveId(name, importer) {
-      const here = importer && name.startsWith(".") && importer.replaceAll("\\", "/") !== stand;
+      // Windows has either slash in a path, and the stand-in would import itself for ever.
+      const here = importer && name.startsWith(".") && resolve(importer) !== stand;
       return here && fileOf(importer, name) === catalog ? stand : undefined;
     },
   };
@@ -65,14 +66,15 @@ const { include, plugins } = process.env.HUB_STORAGE
   ? overServer()
   : { include: undefined, plugins: [] };
 
-// A Mac that is short of memory and hosted Windows with its slow disk can take longer than five
-// seconds for a test that is right. On Linux the five seconds stay, so one that gets slow shows.
+// Windows with a slow or busy disk can take longer than five seconds for a test that is right, and
+// longer than ten to get ready for one. On Linux both stay, so one that gets slow shows.
 export default defineConfig({
   resolve: { alias: [workers] },
   plugins,
   test: {
     ...(include ? { include } : {}),
     testTimeout: process.platform === "linux" ? 5000 : 30000,
+    hookTimeout: process.platform === "linux" ? 10000 : 60000,
     // Whatever a test writes, each store compares its saved states with the history as it closes (B160).
     env: { HUB_STRICT_STATE: "1" },
   },

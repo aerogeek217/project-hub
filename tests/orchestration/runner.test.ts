@@ -69,17 +69,15 @@ test("settings have careful defaults, and what is missing or wrong is said plain
     );
 });
 
-test.skipIf(process.platform === "win32")(
-  "the example in the owner's guide is taken as it is (B122)",
-  () => {
-    // Its paths are a Mac's, which aren't full paths on Windows.
-    const [, example = ""] =
-      /```json\n([\s\S]*?)```/.exec(readFileSync("docs/runner.md", "utf8")) ?? [];
-    const s = checkSettings(JSON.parse(example));
-    expect(roleOf(s, "reviewer")?.service).toBe("codex");
-    expect(roleOf(s, "coordinator")?.grantFile).not.toBe(roleOf(s, "worker")?.grantFile);
-  },
-);
+test("the example in the owner's guide is taken as it is (B122)", () => {
+  const [, example = ""] =
+    /```json\n([\s\S]*?)```/.exec(readFileSync("docs/runner.md", "utf8").replace(/\r/g, "")) ?? [];
+  // Its paths are for Windows, and aren't full paths anywhere else.
+  const here = process.platform === "win32" ? example : example.replaceAll("C:/", "/");
+  const s = checkSettings(JSON.parse(here));
+  expect(roleOf(s, "reviewer")?.service).toBe("codex");
+  expect(roleOf(s, "coordinator")?.grantFile).not.toBe(roleOf(s, "worker")?.grantFile);
+});
 
 test("every setting that switches permissions off is refused, however it is written (rule 8)", () => {
   const off = [

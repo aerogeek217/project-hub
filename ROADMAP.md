@@ -2,7 +2,7 @@
 
 | Phase | Scope | Exit evidence |
 |---|---|---|
-| 0 · Foundation | F01–F07 | Review contracts and PR, run CI on Linux, Windows and macOS and produce unsigned Windows and macOS packages. Record outstanding manual Windows and macOS checks before distribution. |
+| 0 · Foundation | F01–F06 | Review contracts and PR, run CI on Linux and Windows and produce an unsigned Windows package. Record outstanding manual Windows checks before distribution. |
 | 1 · Catalog | C01–C06 | Create and resume a folderless project, relink a missing drive, filter and recover from backup. |
 | 2 · Work | W01–W05 | Track one real feature through dependencies, claim, review and revisit, including simultaneous writers. |
 | 3 · Interfaces | A01–A04 | Exercise CLI, MCP and agent skills against the same policies. Show that everything works without a key, and that AI help is opt-in and limited. |

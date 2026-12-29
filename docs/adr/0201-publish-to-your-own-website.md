@@ -1,6 +1,6 @@
 # 0201 · Publish a project to your own website
 
-Accepted for B201, PH-113 and H44, for installers with B202 and PH-140, and for one address with B208 and AG-9. The website itself is another repository.
+Accepted for B201, PH-113 and H44, for installers with B202 and PH-140, and for one address with B209 and AG-9. The website itself is another repository.
 
 **Problem.** The owner wants to show a project to friends with one link. Each one needed files built, a tool on the command line, a key and settings at the host.
 
@@ -31,4 +31,4 @@ Accepted for B201, PH-113 and H44, for installers with B202 and PH-140, and for 
 
 **What stays possible.** Whoever has the link can pass it on, until the owner stops it. To a browser all projects are one website, so a page of one can read what another saved in a friend's browser, open the others that this friend may open, and pass itself off as one of them. A program that runs as the owner can use the sealed key to replace what is online, and Hub then says that other files are there. A coordinator can publish work that turns out wrong, and with installers friends run it on their own computers. Hub doesn't check an installer or its signature. Publishing the earlier files again puts it right, since the website keeps no history.
 
-**Roll back** with the build before. One from before B208 publishes to the same place and shows the old address. A build without publishing ignores the two files. One with B201 alone can't read what was picked once a folder of installers is among it, so the owner picks again there for each project. What is online stays, and the key works until it is revoked on the admin page.
+**Roll back** with the build before. One from before B209 publishes to the same place and shows the old address. A build without publishing ignores the two files. One with B201 alone can't read what was picked once a folder of installers is among it, so the owner picks again there for each project. What is online stays, and the key works until it is revoked on the admin page.

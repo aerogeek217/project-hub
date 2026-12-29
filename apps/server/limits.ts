@@ -65,6 +65,11 @@ export const limits = {
    * that is for, so this much of it is read, for so long, and of so many at once.
    */
   over: { most: 64_000, arrives: 1_000, atOnce: { key: 2, all: 8 } },
+  /**
+   * What still comes after the answer is thrown away, so many bytes for so many milliseconds. That's
+   * more than any request but a picture may have, so a computer that sent a little too much hears it.
+   */
+  unread: { most: 5_000_000, arrives: 2_000 },
   /** Calls with one key in a minute. */
   minute: 120,
   /**

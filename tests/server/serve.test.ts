@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -754,6 +755,45 @@ test("the server answers over a real connection, on this computer only", async (
       headers: { authorization: `Bearer ${key}` },
     });
     expect(large.status).toBe(413);
+  } finally {
+    await server.close();
+  }
+});
+
+test("who sends too much hears why, also while the rest is on its way", async () => {
+  const { key } = keyFor([from.id]);
+  const server = await listen(stores, { port: 0 });
+  const part = "x".repeat(50_000);
+  /** Sends all of it at once, whatever comes back meanwhile. */
+  const sends = (said: string, one: string, count: number) =>
+    new Promise<{ got: string; failed?: string }>((done) => {
+      const to = connect(Number(new URL(server.url).port), "127.0.0.1");
+      const head = `POST /v1/projects/${from.id}/calls HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${key}`;
+      let got = "";
+      let failed: string | undefined;
+      to.write(`${head}\r\n${said}\r\n\r\n${one.repeat(count)}`);
+      to.on("data", (more) => {
+        got += more;
+      });
+      to.on("error", (error: NodeJS.ErrnoException) => {
+        failed = error.code;
+      });
+      to.once("close", () => done({ got, ...(failed ? { failed } : {}) }));
+    });
+  try {
+    const chunk = `${part.length.toString(16)}\r\n${part}\r\n`;
+    for (const { got, failed } of [
+      await sends(`content-length: ${16 * part.length}`, part, 16),
+      await sends("transfer-encoding: chunked", chunk, 16),
+      // A list of changes may have 4 MB, so somewhat more has to hear it as well.
+      await sends(`content-length: ${90 * part.length}`, part, 90),
+      // Nobody waits for the rest for long.
+      await sends(`content-length: ${20 * part.length}`, part, 16),
+    ]) {
+      expect(failed).toBeUndefined();
+      expect(got).toMatch(/^HTTP\/1\.1 413 /);
+      expect(got).toContain(serveWords.large);
+    }
   } finally {
     await server.close();
   }

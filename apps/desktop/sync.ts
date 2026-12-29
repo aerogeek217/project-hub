@@ -258,7 +258,7 @@ export function syncDesk(o: SyncOptions) {
   /** What this computer is to get and couldn't take, with why, and how everything stood then. */
   const unfit = new Map<
     string,
-    { was: string; n?: number; why: Done; until: number; passes: boolean }
+    { was: string; had?: string; why: Done; until: number; passes: boolean }
   >();
   /** The projects in which the server lists more than it gave this computer with the last look. */
   let late: ReadonlySet<string> = new Set();
@@ -287,8 +287,8 @@ export function syncDesk(o: SyncOptions) {
   /**
    * Gets the projects that the owner wants to have on this computer. One that can't come is as large
    * as any other, so it isn't asked for again before something changed that it can depend on. Where
-   * somebody only went on with it, or it can be right again by itself, as after a full disk or
-   * something wrong on the server, that's in an hour. It keeps nothing from the others.
+   * somebody only went on with it, here or elsewhere, or it can be right again by itself, as after a
+   * full disk or something wrong on the server, that's in an hour. It keeps nothing from the others.
    */
   async function gets({ joined: { me, address } }: Server) {
     for (const id of unfit.keys()) if (!others.some((one) => one.id === id)) unfit.delete(id);
@@ -298,10 +298,11 @@ export function syncDesk(o: SyncOptions) {
       if (sync.syncedAt(id)?.of.address === address) continue;
       const taken = prefix && sync.inTheWay(prefix, id);
       const isOut = o.store.isRemoved(id);
-      const size = sync.sizeOf(id);
-      const was = JSON.stringify([copy, size, taken, isOut, [...trust.trusted()]]);
-      const had = unfit.get(id);
-      if (had?.was === was && (had.until > now() || (had.n === n && !had.passes))) continue;
+      const was = JSON.stringify([copy, taken, isOut, [...trust.trusted()]]);
+      const all = JSON.stringify([n, sync.sizeOf(id)]);
+      const last = unfit.get(id);
+      const isSoon = !!last && (last.until > now() || (last.had === all && !last.passes));
+      if (last?.was === was && isSoon) continue;
       const until = now() + 60 * 60_000;
       const got = isOut ? didNot("removed") : await desk.parts.alone(() => copying.brings(id));
       if (!got) {
@@ -313,7 +314,7 @@ export function syncDesk(o: SyncOptions) {
         !got.ok && ["apart", "strange", "named", "stopped", "removed", "damaged"].includes(got.why);
       // What the server had wrong can be right again without another change in it.
       const passes = !got.ok && ["stopped", "damaged"].includes(got.why);
-      if (waits) unfit.set(id, { was, n, why: got, until, passes });
+      if (waits) unfit.set(id, { was, had: all, why: got, until, passes });
       if (waits || unfit.delete(id)) o.changed();
     }
   }

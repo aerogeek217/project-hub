@@ -14,6 +14,7 @@ import {
   refusedConnection,
   two,
 } from "./fixtures/syncDesk";
+import { countsOn, removes } from "./fixtures/syncShared";
 import { good } from "./server/fixtures/cloud";
 
 /*
@@ -148,6 +149,35 @@ test("the same where a third one that isn't there worked on the project", async 
     expect([at.mode(id), at.why(id)?.doubt]).toEqual(["on", undefined]);
     expect(notes(at, id)).toEqual(all);
   }
+});
+
+test("whom the owner removed there still has a point in a project that isn't here, also after another server", async () => {
+  const { server, desk, laptop, kitchen, id, item } = await three();
+  // Only the laptop and the kitchen have this one.
+  const other = laptop.project("Hen house and run", "HH");
+  await laptop.syncs(other.id);
+  good(await kitchen.desk.copying.brings(other.id));
+  await laptop.does(other.id, comment(other.item, "From the laptop"));
+  await laptop.does(id, comment(item, "Here too"));
+  await rounds(2, laptop, desk, kitchen);
+  await removes(server, desk, laptop, kitchen);
+  await rounds(2, desk, kitchen);
+  desk.leaves();
+  good(await desk.asks(stop(id), hereOnly));
+  await desk.moves(await elsewhere());
+  await desk.desk.trusts.joins();
+  await rounds(1, desk);
+  // It comes back with a new key, as Hub always does it.
+  await desk.moves(server, newComputerKey());
+  await pairs(server, kitchen, desk);
+  await rounds(2, desk, kitchen);
+  const attic = await computerOn(server, "Attic");
+  await pairs(server, desk, attic);
+  await rounds(2, desk, kitchen, attic);
+  good(await attic.desk.copying.brings(other.id));
+  expect(notes(attic, other.id)).toEqual(["From the laptop"]);
+  expect(countsOn(attic, laptop.me.key)).toBe("removed");
+  expect([desk.failures, kitchen.failures, attic.failures]).toEqual([[], [], []]);
 });
 
 test("but nobody who is on that server counts by that", async () => {

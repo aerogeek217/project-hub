@@ -23,7 +23,7 @@ In the desktop app open **Settings → Agents** and choose **Manage access**. En
 
 **Revoke** ends one agent's access, and **Revoke all** ends everyone's. All but permanent access ends when Hub closes. Access to one project ends as well when you remove that project from Hub, and every agent then gets the reply it gets for an ID or a key that doesn't exist.
 
-The installers include the client, and **Agent access → Connect another program** shows its path. On Windows it is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. On macOS both are under `Project Hub.app/Contents/Resources/`, normally in `/Applications`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
+The installers include the client, and **Agent access → Connect another program** shows its path. It is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
 
 An agent's host may send titles and text it reads to its own provider. Check that provider's rules yourself.
 
@@ -396,7 +396,7 @@ For a long test, a build or something outside Hub (ADR 0089). Hub needs to know 
 **A program can say it,** such as a queue that runs your tests. Release first, then start the run with `since` from the reply, and let the queue run this when the run has ended. `standard` with `topic: "waiting"` gives it with your paths:
 
 ```sh
-ELECTRON_RUN_AS_NODE=1 '/Applications/Project Hub.app/Contents/MacOS/Project Hub' '/Applications/Project Hub.app/Contents/Resources/client.cjs' end-wait --grant-file '/path/agents/claude-0123abcd.grant' --project PROJECT-ID --issue PS-12 --since 2026-12-26T14:05:09.120Z --outcome no-result --note 'Out of memory after 2 hours'
+ELECTRON_RUN_AS_NODE=1 'C:/path/Project Hub/Project Hub.exe' 'C:/path/Project Hub/resources/client.cjs' end-wait --grant-file 'C:/path/agents/claude-0123abcd.grant' --project PROJECT-ID --issue PS-12 --since 2026-12-26T14:05:09.120Z --outcome no-result --note 'Out of memory after 2 hours'
 ```
 
 - It takes `--project`, `--session` and `--grant-file` as [`wait`](#waiting-for-news) does, and prints one line. Without `--since` it ends the wait that is there.
@@ -729,7 +729,7 @@ An agent that has nothing left to do, but expects something, starts a command in
 `standard` with `topic: "waiting"` gives the command for whoever asks, with the paths of this Hub and of a remembered access:
 
 ```sh
-ELECTRON_RUN_AS_NODE=1 '/Applications/Project Hub.app/Contents/MacOS/Project Hub' '/Applications/Project Hub.app/Contents/Resources/client.cjs' wait --grant-file '/path/agents/claude-0123abcd.grant' --project PROJECT-ID --session SESSION
+ELECTRON_RUN_AS_NODE=1 'C:/path/Project Hub/Project Hub.exe' 'C:/path/Project Hub/resources/client.cjs' wait --grant-file 'C:/path/agents/claude-0123abcd.grant' --project PROJECT-ID --session SESSION
 ```
 
 A grant that isn't remembered has no file. Leave `--grant-file` out, and have `PROJECT_HUB_GRANT` in the environment as for the CLI. The access has to be one that can write. Never put the grant itself on the command line.
