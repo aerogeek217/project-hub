@@ -130,6 +130,11 @@ export const syncStatus = z.strictObject({
    * where `large` means that they're more than it takes.
    */
   unsent: z.enum(["paused", "resumed", "lists", "large", "alone"]).optional(),
+  /**
+   * The agents are paused because this computer still changed something that all of them share after
+   * the owner had removed it, until the owner lets them go on.
+   */
+  held: z.string().optional(),
   /** What was changed here and wasn't saved, latest first, until the owner has seen it. */
   unsaved: unsaved.array().max(unsavedMost).optional(),
 });

@@ -164,7 +164,7 @@ export type Numbered = z.infer<typeof numbered>;
  */
 const upTo = reached.extend({ decided: moment.optional() });
 export type UpTo = z.infer<typeof upTo>;
-export const mostWith = 5;
+export const mostWith = 50;
 /**
  * What one computer says of another (ADR 0098): the owner compared its code there, so it's one of
  * theirs, or they removed it.

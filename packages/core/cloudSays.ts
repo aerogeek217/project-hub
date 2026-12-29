@@ -56,7 +56,7 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
     : undefined;
 }
 /** What the owner changes for all computers counts here at once, and elsewhere through the server. */
-export function unsentNote({ unsent }: SyncStatus): string | undefined {
+export function unsentNote({ unsent, held }: SyncStatus): string | undefined {
   const later = "Hub tells your server as soon as it can.";
   switch (unsent) {
     case "paused":
@@ -70,7 +70,9 @@ export function unsentNote({ unsent }: SyncStatus): string | undefined {
     case "large":
       return "Your lists have become too long for your server, so your other computers still have the older ones. Remove some entries that you don't need, such as old tags.";
     default:
-      return undefined;
+      return held === undefined
+        ? undefined
+        : `Your agents are paused because ${quoted(held)} changed something that all your computers share after you removed it. Check your lists in Settings and Escalate to me after in your projects. Then press Resume agents on the Agents page.`;
   }
 }
 /** In which projects something wasn't saved, whose texts are at the top of each. */

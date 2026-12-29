@@ -32,7 +32,7 @@ import {
   wholeRules,
 } from "../../packages/core/rulesText";
 import { markText, sayingText, settingsText, sharedText } from "../../packages/core/synced";
-import { follows, type SettingsChain, type Settled } from "../../packages/core/trust";
+import { follows, isAmong, type SettingsChain, type Settled } from "../../packages/core/trust";
 import { chained, hashOf, signedIt } from "../../packages/platform/signing";
 import { computerWords } from "./computers";
 import { limits } from "./limits";
@@ -363,12 +363,22 @@ export class Desk {
       ...(of === undefined && now.length < sizes.length ? { rest: sizes.slice(now.length) } : {}),
     };
   }
-  #marks(one: Mark, by: string, address: string) {
+  /**
+   * Keeps how far a computer says it is. Not where that names settings or a list that aren't here, as
+   * after the server was put back: the others would take that for something the server keeps from
+   * them, until that computer is on again. It gives them again first. Says whether it was kept.
+   */
+  #marks(one: Mark, by: string, address: string): boolean {
     const { signature, ...said } = one;
-    if (one.key !== by || !signedIt(by, markText(address, said), signature)) return;
+    if (one.key !== by || !signedIt(by, markText(address, said), signature)) return true;
+    const all = this.settled();
+    if (one.settings && !(all && isAmong(all, one.settings, settingsChain))) return false;
+    const [list] = this.#at.run("SELECT n FROM saying WHERE key=?", by);
+    if (one.says && Number(list?.n ?? 0) < one.says.n) return false;
     const [row] = this.#at.run("SELECT what FROM mark WHERE key=?", by);
-    if (row && mark.parse(JSON.parse(String(row.what))).at >= one.at) return;
+    if (row && mark.parse(JSON.parse(String(row.what))).at >= one.at) return true;
     this.#at.run("INSERT OR REPLACE INTO mark VALUES(?,?)", by, JSON.stringify(one));
+    return true;
   }
 
   /** Who has access on each computer that is joined, as it said last. */
@@ -404,7 +414,7 @@ export class Desk {
       this.#at.run("INSERT OR REPLACE INTO there VALUES(?,?)", by, JSON.stringify(agents));
       here.set(by, agents);
     }
-    if (mark) this.#marks(mark, by, address);
+    const isKept = !mark || this.#marks(mark, by, address);
     const all = this.#at.run("SELECT id,what,home,copy FROM project ORDER BY id");
     const others = [...here].filter(([computer]) => computer !== by && this.#isIn(computer));
     const { from } = this.#rules() ?? {};
@@ -419,6 +429,7 @@ export class Desk {
       settings: this.settings()?.n ?? 0,
       ...(this.settled() ? { settled: this.settled()?.settings.signature } : {}),
       says: Number(this.#kept("sayings") ?? 0),
+      ...(isKept ? {} : { unmarked: true as const }),
       ...(from ? { rules: rulesFrom.parse(from) } : {}),
       agents: [
         ...keys,

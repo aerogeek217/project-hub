@@ -157,6 +157,17 @@ test("a computer with a thousand made-up removals can still be removed, and so c
   const mark = { ...false_, signature: signText(laptop.me, markText(server.address, false_)) };
   good(await server.signed("POST", "/v1/news", { mark }, laptop.me));
   await rounds(2, desk, kitchen);
+  // The server doesn't have them either, so it doesn't pass that on.
+  for (const at of [desk, kitchen]) expect(await at.shows(id)).toMatchObject({ is: "current" });
+  // One that somebody took over can.
+  for (const { net } of [desk, kitchen])
+    net.after = async ({ url, method }, reply) => {
+      if (method !== "GET" || new URL(url).pathname !== "/v1/says") return undefined;
+      const said = await reply.json();
+      const marks = [...said.marks.filter((one: { key: string }) => one.key !== mark.key), mark];
+      return Response.json({ ...said, marks });
+    };
+  await rounds(2, desk, kitchen);
   for (const at of [desk, kitchen]) expect(await at.shows(id)).toMatchObject({ is: "closed" });
   await removes(server, desk, laptop, kitchen);
   await rounds(2, desk, kitchen);

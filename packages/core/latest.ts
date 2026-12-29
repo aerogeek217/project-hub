@@ -20,12 +20,12 @@ export const limitIn = (one: Change<number | null> | undefined): number | null |
 export const copiesIn = (one: Change<string[]> | undefined): string[] | undefined =>
   one && [...new Set(one.on.flatMap(({ to }) => to))].sort().slice(0, mostCopies);
 
+const keyOf = ({ id, to }: { id: string; to: unknown }) => `${id} ${JSON.stringify(to)}`;
 function together<T>(all: readonly Change<T>[]): Change<T> {
   const over = new Set(all.flatMap(({ off }) => off));
   const each = new Map<string, Change<T>["on"][number]>();
   // Two computers can hold a limit under the same ID and not agree how strict it is (trusting.ts).
-  for (const one of all.flatMap(({ on }) => on))
-    each.set(`${one.id} ${JSON.stringify(one.to)}`, one);
+  for (const one of all.flatMap(({ on }) => on)) each.set(keyOf(one), one);
   const left = [...each.values()].filter(({ id }) => !over.has(id));
   // Two can't each have come after the other, but somebody can say so. No limit is lost by that.
   const on = left.length ? left : [...each.values()];
@@ -49,7 +49,9 @@ export const notIn = <T>(ours: Each<T> = {}, all: Each<T> = {}): Record<string, 
   Object.fromEntries(
     Object.entries(ours).filter(([project, { on, off }]) => {
       const there = all[project];
-      const known = new Set([...(there?.off ?? []), ...(there?.on ?? []).map(({ id }) => id)]);
-      return on.some(({ id }) => !known.has(id)) || there?.on.some(({ id }) => off.includes(id));
+      const known = new Set(there?.on.map(keyOf));
+      const isKnown = (one: (typeof on)[number]) =>
+        there?.off.includes(one.id) || known.has(keyOf(one));
+      return !on.every(isKnown) || there?.on.some(({ id }) => off.includes(id));
     }),
   );

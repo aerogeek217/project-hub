@@ -337,7 +337,7 @@ export function syncDesk(o: SyncOptions) {
       stands({ why: barred() ?? "server" });
       return trouble;
     }
-    went();
+    went(news);
     await trust.hears(at, news);
     const isUsed = trust.shared(at.joined.address).length > 0;
     if (news.settings || isUsed) await trust.settles(at, news);

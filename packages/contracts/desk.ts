@@ -49,6 +49,8 @@ export const news = z.strictObject({
   settled: signature.optional(),
   /** Moves with everything that a computer says of the others. */
   says: count,
+  /** It didn't keep the mark, since it doesn't have what the computer went by. */
+  unmarked: z.literal(true).optional(),
   rules: rulesFrom.optional(),
   /** Every key in force, and every agent on one of the other computers. */
   agents: z
