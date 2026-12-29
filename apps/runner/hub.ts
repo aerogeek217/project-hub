@@ -5,6 +5,8 @@ import type { Project } from "../../packages/contracts";
 import { runnerClient, type tools } from "../../packages/contracts/clients";
 import { modelMost } from "../../packages/contracts/crew";
 import type { RunReport } from "../../packages/contracts/runs";
+import type { Item } from "../../packages/contracts/work";
+import { shutAt } from "../../packages/core/fromCloud";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
 
@@ -120,6 +122,8 @@ const look = z
     timeGate: some.optional(),
     later: some.optional(),
     readOnly: some.optional(),
+    /** It was handed out in the cloud, whether or not the owner has allowed it here (B106). */
+    fromCloud: some.optional(),
     plan: z.string().optional(),
     triage: some.optional(),
     wait: wakes,
@@ -231,6 +235,26 @@ export function talk(hub: Hub) {
     const parsed = look.safeParse(reply);
     if (!parsed.success) throw new NotAllowed("invalid");
     return parsed.data;
+  }
+  /** Whether something is so of an item, by the whole project. When that can't be read, it isn't. */
+  async function itemSays(
+    who: Who,
+    projectId: string,
+    id: string,
+    says: (p: Project, item: Item) => boolean,
+  ): Promise<boolean> {
+    const reply = await send(who, "project", { projectId });
+    if (!reply.ok) {
+      if (reply.reason === "unavailable") return false;
+      throw new NotAllowed(reply.reason);
+    }
+    try {
+      const p = reply.project as Project;
+      const item = workspace(p).items.get(id);
+      return !!item && says(p, item);
+    } catch {
+      return false;
+    }
   }
   /** Sends a write with the project's revision, and again when that was no longer right. */
   async function write(
@@ -359,21 +383,18 @@ export function talk(hub: Hub) {
      * Whether an item is assigned or handed to nobody but `me` (rule 3). `inspect` doesn't say
      * whom an item is assigned to, so this reads the project. When in doubt it is someone else's.
      */
-    async free(who: Who, projectId: string, id: string, me: string | undefined) {
-      const reply = await send(who, "project", { projectId });
-      if (!reply.ok) {
-        if (reply.reason === "unavailable") return false;
-        throw new NotAllowed(reply.reason);
-      }
-      try {
-        const item = workspace(reply.project as Project).items.get(id);
+    free: (who: Who, projectId: string, id: string, me: string | undefined) =>
+      itemSays(who, projectId, id, (_p, item) => {
         const mine = (w: { kind: string; name: string } | null | undefined) =>
           !w || (w.kind === "Agent" && w.name === me);
-        return !!item && mine(item.assignee) && mine(item.worker);
-      } catch {
-        return false;
-      }
-    },
+        return mine(item.assignee) && mine(item.worker);
+      }),
+    /**
+     * Whether the owner lets agents on this computer take an item that was handed out in the cloud
+     * (B106). `inspect` says only where it was handed out. When in doubt they don't.
+     */
+    openHere: (who: Who, projectId: string, id: string) =>
+      itemSays(who, projectId, id, (p, item) => shutAt(p, item) === undefined),
   };
 }
 export type Talk = ReturnType<typeof talk>;

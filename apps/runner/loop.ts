@@ -38,7 +38,14 @@ import {
   signalIn,
   turnPrefix,
 } from "./programs";
-import { type ProjectSettings, type Role, roleOf, type Service, type Settings } from "./settings";
+import {
+  type ProjectSettings,
+  type Role,
+  roleOf,
+  type Service,
+  type Settings,
+  workFolders,
+} from "./settings";
 import {
   logOf,
   pruneLogs,
@@ -179,7 +186,8 @@ const viewOf = (settings: Settings, state: State, lists: Lists, now: number) => 
 /** The last look at an item before a start: whether it is still ready, and nobody else's (rule 3). */
 async function lastLook(hub: Talk, who: Who, c: Candidate, before: Again | undefined) {
   const look = await hub.inspect(who, c.projectId, c.id);
-  const verdict = mayStart(c.role, look, c.why);
+  const openHere = !!look?.fromCloud && !look.mine && (await hub.openHere(who, c.projectId, c.id));
+  const verdict = mayStart(c.role, look, c.why, openHere);
   if (verdict !== "go" || c.role === "reviewer") return { look, verdict };
   // What `next` calls ready and what is assigned to the worker is known to be free. The rest was
   // only this agent's once, and may have been given to someone since.
@@ -998,6 +1006,7 @@ export class Runner {
       args: [...first, ...args],
       cwd,
       env: programEnv(env, settings.allowKeys).env,
+      never: workFolders(settings),
       log: logOf(settings.state, run.run),
       onLife: () => {
         one.life = now();
@@ -1013,7 +1022,8 @@ export class Runner {
     this.live.set(run.run, one);
     // At once, since the next line may say that it stops.
     this.d.say(
-      `${run.key ? `${run.key}: started` : "Started"} ${roleWords[run.role]} (${run.service}).`,
+      one.program.why ??
+        `${run.key ? `${run.key}: started` : "Started"} ${roleWords[run.role]} (${run.service}).`,
     );
     void one.program.over.then(({ code, failed }) => {
       run.over = {

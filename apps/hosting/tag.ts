@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { findProgram, pathOnly } from "../runner/find";
 
 /** Why something isn't done, in words for whoever asked for it. */
 export class Refused extends Error {}
@@ -8,7 +9,11 @@ export class Refused extends Error {}
 /** Without what a person set for themselves, which could hide a file from here. */
 const plain = ["--no-optional-locks", "-c", "core.excludesFile=", "-c", "core.fsmonitor=false"];
 function git(root: string, args: string[], input?: string) {
-  const run = spawnSync("git", [...plain, "-C", root, ...args], {
+  // This folder is what Git is to look at, so Git itself never comes from there.
+  const { path, why } = findProgram("git", process.env, [root]);
+  if (!path) throw new Refused(`${why} Install Git, or add its folder to your PATH.`);
+  const run = spawnSync(path, [...plain, "-C", root, ...args], {
+    env: pathOnly(process.env),
     ...{ encoding: "utf8", maxBuffer: 100_000_000, windowsHide: true },
     ...(input === undefined ? {} : { input }),
   });

@@ -128,6 +128,8 @@ test("a key is made for some projects, shown once, and gone when the owner is do
   await make.click();
   const made = page.getByRole("region", { name: "The key for Night shift" });
   await expect(made.getByRole("heading", { name: "The key for Night shift" })).toBeFocused();
+  // A copied key can stay on the computer, and nobody would think of that by themselves (B212).
+  await expect(made).toContainText("If your computer keeps a clipboard history, as Windows can,");
   await expect(made.getByText(secret, { exact: true })).toBeVisible();
   await expect(made.getByRole("button", { name: "Copy the key" })).toBeVisible();
   expect(desk.sent).toEqual([

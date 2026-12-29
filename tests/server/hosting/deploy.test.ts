@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { settingsIn, settingsOf } from "../../../apps/hosting/config";
 import { deploy, read } from "../../../apps/hosting/deploy";
 import { stage } from "../../../apps/hosting/stage";
@@ -104,6 +104,30 @@ describe("a tag", () => {
     repo.more.push("secret.ts");
     expect(repo.git("status", "--porcelain")).toBe("");
     await expect(run(["server-1"])).rejects.toThrow("secret.ts");
+  });
+  test.skipIf(process.platform !== "win32")("Git never comes out of that folder", () => {
+    const System32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    copyFileSync(join(System32, "whoami.exe"), join(repo.root, "git.exe"));
+    repo.git("add", ".");
+    repo.git("commit", "--quiet", "-m", "With a program in it");
+    repo.git("tag", "server-5");
+    const commit = repo.git("rev-parse", "HEAD");
+    const [before, path] = [process.cwd(), process.env.PATH];
+    // This one makes Windows leave the folder out by itself.
+    vi.stubEnv("NoDefaultCurrentDirectoryInExePath", undefined);
+    process.chdir(repo.root);
+    try {
+      expect(tagged(repo.root, "server-5").commit).toBe(commit);
+      vi.stubEnv("PATH", `.;;${repo.root};${path}`);
+      expect(tagged(repo.root, "server-5").commit).toBe(commit);
+      vi.stubEnv("PATH", `.;${repo.root}`);
+      expect(() => tagged(repo.root, "server-5")).toThrow("so it isn't started. Install Git");
+      vi.stubEnv("PATH", ".");
+      expect(() => tagged(repo.root, "server-5")).toThrow("git isn't in any folder on your PATH");
+    } finally {
+      process.chdir(before);
+      vi.unstubAllEnvs();
+    }
   });
   test("other packages than the tag's are refused", async () => {
     repo.write("node_modules/.pnpm/lock.yaml", "packages: { other: 1 }\n");

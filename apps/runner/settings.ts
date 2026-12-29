@@ -237,6 +237,12 @@ export function readSettings(path: string): Settings {
   return checkSettings(value);
 }
 
+/** Where agents work and leave files, so no program is ever taken from there by its name (B212). */
+export const workFolders = ({ state, projects }: Pick<Settings, "state" | "projects">) => [
+  state,
+  ...projects.map((p) => p.folder),
+];
+
 /** The service and the grant a role runs with, or nothing when it isn't set up. */
 export function roleOf(
   s: Settings,
