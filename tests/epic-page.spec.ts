@@ -227,7 +227,7 @@ test("a title and Enter add one issue after another to the epic (B152)", async (
   await expect(titles(page, "next")).toContainText(["Buy screws"]);
   // One that can't come says why, and nothing is made in its place.
   await field.fill("SY-4");
-  await expect(found.getByRole("option")).toContainText("It's in this epic already.");
+  await expect(found.getByRole("option")).toContainText("It's already in this epic.");
   await page.keyboard.press("Enter");
   await expect(view(page).locator(".epic-added")).toHaveText("SY-4 is already in this epic.");
   await expect(field).toHaveValue("SY-4");
@@ -460,7 +460,7 @@ test("the rest is under … in the row, or says there why it can't be done (B152
 
   // Why something is on hold is asked, since agents read it.
   await button(await menuOf(page, "SY-6 Wire the jack"), "Put on hold…").click();
-  const why = page.getByRole("dialog", { name: "Why put SY-6 on hold?" });
+  const why = page.getByRole("dialog", { name: "Why are you putting SY-6 on hold?" });
   await expect(why.getByRole("textbox", { name: "Reason" })).toBeFocused();
   await button(why, "Put on hold").press("Enter");
   await expect(why).toBeVisible();
@@ -669,7 +669,7 @@ test("X ticks, Shift takes all between, and Escape takes the ticks off first (W6
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  const why = page.getByRole("dialog", { name: "Why put 3 issues on hold?" });
+  const why = page.getByRole("dialog", { name: "Why are you putting 3 issues on hold?" });
   await why.getByRole("textbox", { name: "Reason" }).fill("Waiting for parts");
   await page.keyboard.press("Enter");
   for (const id of [knob, jack, pots])

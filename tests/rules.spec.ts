@@ -371,7 +371,7 @@ test("one yes confirms exactly the texts it names, each to open, with whose they
     /^Knots we tie ?Version 2 from .+, suggested by Builder and approved by you\.$/,
     /^Rules for Synth ?Version 1 from .+, written by you\.$/,
   ]);
-  await expect(pane(page)).toContainText("Your yes counts for exactly these 3, word for word");
+  await expect(pane(page)).toContainText("You're confirming exactly these 3, word for word");
   await shot(page, "confirm");
   // Each opens whole, and leads back.
   await pane(page).getByRole("button", { name: "Rules for Synth" }).click();

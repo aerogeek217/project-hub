@@ -158,10 +158,10 @@ test("after Undo a check is said to wait for whoever has it by now (B181)", asyn
     const by = checker ? { ...view, checker: () => checker } : view;
     return (await takeBack(ownerWrites(d), d.p, last(d), by)).text;
   };
-  expect(await says()).toBe("Undone. SY-1 waits for Checker's review again.");
+  expect(await says()).toBe("Undone. SY-1 is waiting for Checker's review again.");
   expect(await says({ mine: true })).toBe("Undone. SY-1 is waiting for your review again.");
   expect(await says({ mine: false, name: "Third" })).toBe(
-    "Undone. SY-1 waits for Third's review again.",
+    "Undone. SY-1 is waiting for Third's review again.",
   );
 });
 
