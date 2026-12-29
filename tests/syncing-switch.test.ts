@@ -475,8 +475,10 @@ describe("a project that was changed here since a backup from before it synced",
     await more(desk, false);
     tablet.later(61 * 60_000);
     await more(desk, true);
-    await tablet.does(id, comment(item, "Here too"));
-    await more(desk, true);
+    // What somebody writes on this computer doesn't make it fit either.
+    await more(tablet, false);
+    tablet.later(61 * 60_000);
+    await more(tablet, true);
     good(await tablet.asks(bring(id), theirs));
     expect([await others(), tablet.at(id)]).toEqual([[], desk.at(id)]);
     expect(tablet.failures).toEqual([]);

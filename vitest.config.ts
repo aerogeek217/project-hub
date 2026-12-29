@@ -23,7 +23,7 @@ const onlyThere = [
   /\.bench\./, // how fast it is
 ];
 const catalog = at("packages/sqlite/index.ts");
-const stand = at("tests/server/fixtures/over-server.ts").replaceAll("\\", "/");
+const stand = at("tests/server/fixtures/over-server.ts");
 /** The file that an import without its ending means, among those a test can have. */
 const fileOf = (from: string, path: string) =>
   [`${path}.ts`, `${path}/index.ts`]
@@ -55,7 +55,8 @@ function overServer() {
     name: "over-server",
     enforce: "pre",
     resolveId(name, importer) {
-      const here = importer && name.startsWith(".") && importer.replaceAll("\\", "/") !== stand;
+      // Windows has either slash in a path, and the stand-in would import itself for ever.
+      const here = importer && name.startsWith(".") && resolve(importer) !== stand;
       return here && fileOf(importer, name) === catalog ? stand : undefined;
     },
   };

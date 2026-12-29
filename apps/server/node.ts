@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { AccessStore } from "./access";
 import { counter } from "./counter";
 import { type Asks, doorOf } from "./door";
+import { limits } from "./limits";
 import { PictureStore } from "./pictures";
 import { ProjectStore } from "./project";
 import { type Host, serve } from "./serve";
@@ -88,7 +89,19 @@ export function storesIn(folder: string, setup?: string) {
     for (const end of ["", "-wal", "-shm"]) rmSync(path + end, { force: true });
     return open(path);
   };
-  const access = new AccessStore(storageOf(open(join(folder, "access.sqlite"))), setup);
+  const close = () => {
+    for (const db of files) db.close();
+  };
+  const first = () => {
+    try {
+      return new AccessStore(storageOf(open(join(folder, "access.sqlite"))), setup);
+    } catch (error) {
+      // Another server has these files. Nothing stays open here, or Windows wouldn't let go of them.
+      close();
+      throw error;
+    }
+  };
+  const access = first();
   /** Opens each file once. An ID can be any text, so its hash is the name of the file. */
   const kept = <T>(kind: string, make: (at: Storage, id: string) => T) => {
     const all = new Map<string, T>();
@@ -106,12 +119,36 @@ export function storesIn(folder: string, setup?: string) {
     access,
     project: kept("projects", (at, id) => new ProjectStore(at, id)),
     pictures: kept("pictures", (at) => new PictureStore(at)),
-    close() {
-      for (const db of files) db.close();
-    },
+    close,
   };
 }
 
+/** What was sent. Whoever stops reading it doesn't end the connection with that. */
+function bodyOf(from: IncomingMessage) {
+  const body = from.pipe(new PassThrough());
+  from.once("close", () => from.complete || body.destroy(new Error("cut off")));
+  return body;
+}
+/**
+ * Throws away for a moment what still comes. If the connection ended at once instead, the other side
+ * could lose the answer, as on Windows, where it then only hears that the connection was reset.
+ */
+function throwsAway(from: IncomingMessage): Promise<void> {
+  return new Promise((done) => {
+    let left = limits.unread.most;
+    const ends = () => {
+      clearTimeout(timer);
+      done();
+    };
+    const timer = setTimeout(ends, limits.unread.arrives);
+    from.unpipe();
+    from.on("data", (part: Buffer) => {
+      left -= part.length;
+      if (left < 0) ends();
+    });
+    from.once("end", ends).once("close", ends).resume();
+  });
+}
 /**
  * Answers on a port until it is closed. `address` is how computers reach it, when something with HTTPS
  * is in front. They sign it, so it's said here and never taken from what a request says. `behind` is
@@ -150,16 +187,21 @@ export async function listen(
     try {
       const request = new Request(new URL(reached + url), {
         ...{ method, headers },
-        ...(has ? { body: Readable.toWeb(from) as ReadableStream, duplex: "half" } : {}),
+        ...(has ? { body: Readable.toWeb(bodyOf(from)) as ReadableStream, duplex: "half" } : {}),
       } as RequestInit);
       // The last one in the header is from what is in front. Anybody can write those before it.
-      const said = behind ? headers.get(behind)?.split(",").at(-1)?.trim() : undefined;
-      const reply = await serve(request, to, Date.now(), behind ? said : from.socket.remoteAddress);
-      // What is still on its way was too much, and nobody reads it, so the connection ends with it.
-      const rest = has && !from.complete;
-      const more = rest ? { connection: "close" } : {};
-      answer.writeHead(reply.status, { ...Object.fromEntries(reply.headers), ...more });
-      answer.end(Buffer.from(await reply.arrayBuffer()), () => rest && from.destroy());
+      const by = behind
+        ? headers.get(behind)?.split(",").at(-1)?.trim()
+        : from.socket.remoteAddress;
+      const reply = await serve(request, to, Date.now(), by);
+      const said = Buffer.from(await reply.arrayBuffer());
+      const heads = Object.fromEntries(reply.headers);
+      if (!has || from.complete) return void answer.writeHead(reply.status, heads).end(said);
+      // What is still on its way was too much, and nobody reads it, so the connection ends after it.
+      const length = { "content-length": said.length, connection: "close" };
+      answer.writeHead(reply.status, { ...heads, ...length }).write(said);
+      await throwsAway(from);
+      answer.end(() => from.destroy());
     } catch {
       if (!answer.headersSent) answer.writeHead(400);
       answer.end();
