@@ -875,7 +875,7 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 
 - Hub writes a plugin into its data folder and opens a channel: a 0600 socket in a 0700 folder, or a named pipe on Windows. Every request and answer is signed with a secret that is made when the channel opens and removed when it closes. Hub never installs the plugin, runs `claude` or edits its settings.
 - An answer is only allow, or deny with Hub's fixed sentence and the owner's note. It can't add rules or change a tool's input.
-- A request shows only while the session says it waits for permission. It is checked again after the native confirmation and before a denial, and dropped if anything changed. It stays in memory for at most nine minutes. Tool input is the model's text, cut at 16 KiB.
+- A request shows only while the session says it waits for permission. It is checked again after the native confirmation and before a denial, and dropped if anything changed. It stays in memory for at most nine minutes. Tool input is the model's text, cut at 16 KiB, with direction marks and other hidden characters written out. The confirmation offers Allow only when all of it fits there. If not, it says how much is missing, and the owner answers in Claude Code or denies it (B212).
 - The user account is the boundary. A program that runs as the owner can read the secret and answer as Hub, but it could already run commands. On Windows the pipe has Node's default access list, and the signatures keep others from answering.
 
 **Markdown** in briefs, descriptions, notes and documents renders as React elements only (ADR 0040). Raw HTML stays text, links show their target and never open, and images never load. No HTML is built or inserted.
