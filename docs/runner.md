@@ -8,7 +8,7 @@ It is optional. Hub works the same without it, and you can still work by hand or
 
 - Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
-- Git, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
+- Git 2.40 or newer, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
 - A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
