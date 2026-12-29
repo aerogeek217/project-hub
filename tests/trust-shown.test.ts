@@ -162,7 +162,7 @@ test("under the code stands where it's still to be entered", () => {
   // One that goes by this computer all the same, since another one that counts there confirmed it.
   const through = { ...not, throughOther: true } as const;
   expect(say(of(laptop, through), of(tower))).toBe(
-    "Enter it on “Laptop”, in Settings under Sync. Until then what you do here only counts there because another of your computers vouches for this one.",
+    "So far, “Laptop” only knows this computer through another one. To be safe, enter this code there too, in Settings under Sync.",
   );
   expect(say(of(laptop, through), of(tower, not))).toBe(
     "Enter it on “Tower”, in Settings under Sync. Until then nothing done here counts there.",

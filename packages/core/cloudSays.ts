@@ -80,17 +80,18 @@ export function unsentNote({ unsent, held }: SyncStatus): string | undefined {
 export function unreachedNote({ unsent, unreached = [] }: SyncStatus): string | undefined {
   if (!unreached.length || unsent === "paused" || unsent === "alone") return undefined;
   const names = nameList(unreached.map((name) => quoted(name)));
-  const them = unreached.length === 1 ? "it" : "them";
-  // They may be paused all the same, by the owner or by another computer.
-  return `A pause on this computer doesn't reach ${names}, so agents there may still be working. If you still use ${them}, enter this computer's code there, under Settings, Sync. Otherwise remove ${them} here.`;
+  // It doesn't say that agents are working there: they may be paused by the owner or another computer.
+  return unreached.length === 1
+    ? `${names} doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on ${names}, in Settings under Sync, or remove ${names} if you don't use it any more.`
+    : `${names} don't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.`;
 }
 /** Which other computers nobody has confirmed here, and what that means. */
 export function unconfirmedNote({ unconfirmed = [] }: SyncStatus): string | undefined {
   if (!unconfirmed.length) return undefined;
   const names = nameList(unconfirmed.map((name) => quoted(name)));
-  const [are, them, codes] =
-    unconfirmed.length === 1 ? ["isn't", "it", "its code"] : ["aren't", "them", "their codes"];
-  return `${names} ${are} confirmed on this computer, so a pause there doesn't stop agents here, and one here may not stop agents there. If you still use ${them}, enter ${codes} here and this computer's code there, under Settings, Sync. Otherwise remove ${them} here.`;
+  return unconfirmed.length === 1
+    ? `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the other. Enter each one's code on the other, in Settings under Sync, or remove ${names} if you don't use it any more.`
+    : `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.`;
 }
 /** In which projects something wasn't saved, whose texts are at the top of each. */
 export function unsavedNote({ unsaved = [] }: SyncStatus): string | undefined {

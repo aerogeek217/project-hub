@@ -238,21 +238,21 @@ test("Hub says on every page whom a pause doesn't reach, and which code is missi
   const { desk } = await open(page, { unreached: ["Kitchen"] });
   const note = page.locator(".may-be-old");
   await expect(note.locator("p")).toHaveText(
-    "A pause on this computer doesn't reach “Kitchen”, so agents there may still be working. If you still use it, enter this computer's code there, under Settings, Sync. Otherwise remove it here.",
+    "“Kitchen” doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on “Kitchen”, in Settings under Sync, or remove “Kitchen” if you don't use it any more.",
   );
   await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
   await shot(page, "unreached");
   // On that computer itself.
   desk.status = { ...desk.status, unreached: undefined, unconfirmed: ["Laptop", "Desk"] };
   await news(page);
-  await expect(note).toContainText("“Laptop” and “Desk” aren't confirmed on this computer");
+  await expect(note).toContainText("This computer doesn't know “Laptop” and “Desk” yet");
   await shot(page, "unconfirmed");
   await page.setViewportSize({ width: 600, height: 800 });
   await shot(page, "unconfirmed-narrow");
   // Both at once have one button.
   desk.status = { ...desk.status, unreached: ["Kitchen"], unconfirmed: ["Tower"] };
   await news(page);
-  await expect(note).toContainText("“Tower” isn't confirmed on this computer");
+  await expect(note).toContainText("This computer doesn't know “Tower” yet");
   await expect(note.locator("p")).toHaveCount(2);
   await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
   await shot(page, "unheard-both");
@@ -260,7 +260,7 @@ test("Hub says on every page whom a pause doesn't reach, and which code is missi
   desk.status = { ...desk.status, unconfirmed: undefined, unreached: ["Kitchen"], unsent: "alone" };
   await news(page);
   await expect(note).toContainText("Your other computers don't know this one yet");
-  await expect(note).not.toContainText("A pause on this computer");
+  await expect(note).not.toContainText("“Kitchen” doesn't know this computer");
   desk.status = {
     ...desk.status,
     unreached: undefined,
@@ -268,7 +268,7 @@ test("Hub says on every page whom a pause doesn't reach, and which code is missi
     unconfirmed: ["Laptop"],
   };
   await news(page);
-  await expect(note).toContainText("“Laptop” isn't confirmed on this computer");
+  await expect(note).toContainText("This computer doesn't know “Laptop” yet");
   await note.getByRole("button", { name: "Open Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 });

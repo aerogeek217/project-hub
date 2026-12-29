@@ -33,14 +33,14 @@ test("a pause that doesn't reach a computer says so, until the code is entered t
   for (const at of all) await at.knows();
   await rounds(3, ...all);
   const here =
-    "“Laptop” and “Desk” aren't confirmed on this computer, so a pause there doesn't stop agents here, and one here may not stop agents there. If you still use them, enter their codes here and this computer's code there, under Settings, Sync. Otherwise remove them here.";
+    "This computer doesn't know “Laptop” and “Desk” yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.";
   expect(await says(kitchen)).toEqual([undefined, here]);
   // Nothing is paused, so there is nothing to say on the others yet.
   for (const at of [desk, laptop]) expect(await says(at)).toEqual(quiet);
 
   pause(laptop, true);
   const there =
-    "A pause on this computer doesn't reach “Kitchen”, so agents there may still be working. If you still use it, enter this computer's code there, under Settings, Sync. Otherwise remove it here.";
+    "“Kitchen” doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on “Kitchen”, in Settings under Sync, or remove “Kitchen” if you don't use it any more.";
   await looks(laptop);
   expect(await says(laptop)).toEqual([there, undefined]);
   await rounds(2, ...all);
