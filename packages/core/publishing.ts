@@ -33,8 +33,10 @@ export function nameFor(title: string) {
     .replace(/^-+|-+$/g, "");
   return goodName(plain) ? plain : "";
 }
+/** Where the site keeps its projects. The name comes after it. */
+export const homeOf = (domain: string) => `${domain}/projects/`;
 export const addressOf = ({ name, domain }: Pick<PublishedPlace, "name" | "domain">) =>
-  `${name}.${domain}`;
+  homeOf(domain) + name;
 /** Where the owner makes keys and links. Hub opens no web page, so this is there to copy. */
 export const adminOf = (domain: string) => `https://admin.${domain}/`;
 
@@ -67,6 +69,65 @@ export const privateName = (path: string) =>
   /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt|zip)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))(?:\.zip)?$/i.test(
     path,
   );
+/** The files that can ask for others by an address. */
+export const asksForFiles = (path: string) => /\.(?:html?|css|m?js)$/i.test(path);
+/*
+ * An address from the top of the site, such as `/app.js`. A project is in a folder of the site, so a
+ * browser looks for that in the wrong place. In tags, styles and import maps, and where code loads
+ * something by itself, that is certain. Any other text in code may still get its folder put before it.
+ */
+const inTags =
+  /\s(?:src|href|srcset|poster|data)\s{0,9}=\s{0,9}["']?\s{0,9}(\/(?!\/)[^\s"'<>,]+)/gi;
+const inStyles = /(?:\burl\(\s{0,9}["']?|@import\s{0,9}["'])\s{0,9}(\/(?!\/)[^\s"'()<>,]+)/gi;
+const inMaps = /:\s{0,9}"(\/(?!\/)[^\s"]+)"/g;
+const inCode =
+  /(?:\.(?:src|href|srcset|poster)\s{0,9}=|\bfrom|\bimport\s{0,9}\(?|\b(?:fetch|URL|Worker|Audio)\()\s{0,9}["'`](\/(?!\/)[^\s"'`<>\\]+)["'`]/g;
+const inQuotes = /(?<!\+\s{0,3})["'`](\/(?!\/)[^\s"'`<>\\]+)["'`]/g;
+/** This moves all addresses of a page to the top. */
+const baseAtTop = /<base\s[^<>]{0,200}?href\s{0,9}=\s{0,9}(?:"\/"|'\/'|\/[\s>])/i;
+const scripts = /(<script\b[^<>]{0,2000}>|<\/script\s{0,9}>)/i;
+
+/** What a file of a project asks for at the top of the site. `file` is one of the project's own. */
+export type FromTop = { file: string; sure: boolean };
+/** Goes only by files that are there: `has` knows them. */
+export function askedFromTop(
+  path: string,
+  text: string,
+  has: (path: string) => boolean,
+): FromTop | undefined {
+  let [tags, code, maps] = ["", "", ""];
+  if (/js$/i.test(path)) code = text;
+  else if (!/css$/i.test(path)) {
+    let script: string | undefined;
+    for (const part of text.split(scripts)) {
+      if (/^<\/script/i.test(part)) script = undefined;
+      else if (script === undefined) {
+        tags += part;
+        if (/^<script/i.test(part)) script = part;
+      } else if (/importmap/i.test(script)) maps += part;
+      else code += part;
+    }
+  }
+  const first = (where: string, places: RegExp, folders = true) => {
+    for (const [, asked = ""] of where.matchAll(places)) {
+      let at = asked.replace(/[?#].*$/, "").slice(1);
+      try {
+        at = decodeURIComponent(at);
+      } catch {
+        // It stands there as it is.
+      }
+      at = at.normalize("NFC").replace(/\/$/, "");
+      if (at && (has(at) || (folders && has(`${at}/index.html`)))) return `/${at}`;
+    }
+    return undefined;
+  };
+  const sure = baseAtTop.test(tags)
+    ? "/"
+    : (first(tags, inTags) ?? first(text, inStyles) ?? first(maps, inMaps) ?? first(code, inCode));
+  if (sure) return { file: sure, sure: true };
+  const maybe = first(tags + code, inQuotes, false);
+  return maybe ? { file: maybe, sure: false } : undefined;
+}
 /** How a private key starts, whatever its file is called. */
 export const privateStart = (text: string) =>
   /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text);
@@ -109,6 +170,8 @@ export function choosePrompt(
   before: PublishedPlace | undefined,
   /** The names of what is picked, for installers. */
   names: readonly string[] = [],
+  /** A file that may ask for another one where it isn't. */
+  unsure?: { path: string; file: string },
 ): Prompt {
   const what = place.installers
     ? "the installers in this folder"
@@ -122,6 +185,8 @@ export function choosePrompt(
       `From now on, Publish uploads ${what} to that address, except hidden files. Nothing is uploaded yet.`,
       place.installers &&
         `Your friends run these on their own computers, and Hub doesn't check them. The folder has these now: ${names.map(fileNamed).join(", ")}.`,
+      unsure &&
+        `Something may be missing there. ${fileNamed(unsure.path)} mentions ${fileNamed(unsure.file)}, and a browser may look for that at the top of your website instead of in this project. Try it yourself before you send the link.`,
       there
         ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
         : "Nobody can open it until you create a link for it on the site's admin page.",
@@ -162,6 +227,8 @@ export const publishStops: Record<PublishStop, string> = {
     "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
+  rooted:
+    'This looks for its files at the top of your website, and they won\'t be there. Build the project with relative addresses, such as assets/app.js instead of /assets/app.js. In Vite, set base to "./".',
   unsafe:
     "Hub can't publish this. Its name has a character that isn't allowed, possibly an invisible one, or it's a link to somewhere else.",
   private: "This looks like a key or a password, so Hub won't publish it. Take it out first.",

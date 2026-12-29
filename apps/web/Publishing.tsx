@@ -6,6 +6,7 @@ import {
   adminOf,
   foldNote,
   goodName,
+  homeOf,
   nameFor,
   onlineLine,
   publishStops,
@@ -183,6 +184,7 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
     >
       <label htmlFor={id}>Address</label>
       <div className="publish-name">
+        <span>{homeOf(state?.domain ?? "")}</span>
         <input
           id={id}
           ref={input}
@@ -198,7 +200,6 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
             setWrong(false);
           }}
         />
-        <span>.{state?.domain}</span>
       </div>
       {wrong && (
         <p id={`${id}-wrong`} role="alert">
