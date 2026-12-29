@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { changedSettings, type Files, filesIn } from "./agentFiles";
 import { command, type Reply } from "./command";
 import { findProgram } from "./find";
+import { askPrograms, gitEnv, gitWords, type Programs, programsIn, shown } from "./git";
 import { branchOf } from "./programs";
 import type { ProjectSettings } from "./settings";
 
 /**
- * A folder for each run (B122). Git is started without a shell and with the repository's hooks
- * off, and it never fetches, pushes, merges or deletes a branch.
+ * A folder for each run (B122). Git is started without a shell and starts nothing itself that a
+ * repository names (B212), and it never fetches, pushes, merges or deletes a branch.
  */
 /** A worktree the runner made. Only one that is written down like this is ever removed (rule 10). */
 export type Made = {
@@ -25,31 +27,27 @@ export type Made = {
 /** Git said no, or a folder is not what it should be. Its message is for the owner. */
 export class WorktreeError extends Error {}
 
-type Git = (folder: string, args: string[], whole?: boolean) => Promise<Reply>;
-/**
- * Git for one state folder. `noHooks` is a folder that never exists, so no hook is found there, and
- * Git itself is never taken from a folder in `never`.
- */
+type Git = (
+  folder: string,
+  args: string[],
+  o?: { whole?: boolean; input?: string },
+) => Promise<Reply>;
+/** Git itself is never taken from a folder in `never`. */
 const gitWithout =
-  (noHooks: string, stop: AbortSignal, never: readonly string[]): Git =>
-  (folder, args, whole) => {
-    const env: NodeJS.ProcessEnv = {};
-    // What points Git at another repository would send this to the wrong place.
-    for (const [name, value] of Object.entries(process.env))
-      if (!/^GIT_/i.test(name)) env[name] = value;
-    return command(
-      "git",
-      ["-C", folder, "-c", `core.hooksPath=${noHooks}`, "-c", "core.fsmonitor=false", ...args],
-      {
-        env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
-        // A first checkout of a large repository takes a while.
-        timeout: 600_000,
-        stop,
-        whole,
-        never,
-      },
-    );
-  };
+  (stop: AbortSignal, never: readonly string[]): Git =>
+  (folder, args, o) =>
+    command("git", ["-C", folder, ...gitWords, ...args], {
+      // A first checkout of a large repository takes a while.
+      ...{ env: gitEnv(), timeout: 600_000, stop, never, ...o },
+    });
+/** What Git's settings start in a folder. A command that reads or writes files there goes after `off`. */
+async function programs(git: Git, folder: string): Promise<Programs> {
+  const { ok, out } = await git(folder, askPrograms);
+  if (!ok) throw new WorktreeError("Git can't read the project's Git settings.");
+  const all = programsIn(out);
+  if (all.why) throw new WorktreeError(all.why);
+  return all;
+}
 /** Where a path leads, also when the folder itself was deleted. */
 const real = (path: string): string => {
   try {
@@ -84,9 +82,35 @@ const commitIn = async (git: Git, folder: string, ref: string) => {
 };
 const head = (branch: string) => `refs/heads/${branch}`;
 /** Whether nothing in a worktree is uncommitted. When Git can't say, it isn't clean. */
-async function clean(git: Git, path: string) {
-  const { ok, out } = await git(path, ["status", "--porcelain", "--untracked-files=all"]);
+async function clean(git: Git, path: string, off: string[]) {
+  // To look into a submodule Git would go by the settings in there.
+  const how = ["--porcelain", "--untracked-files=all", "--ignore-submodules=dirty"];
+  const { ok, out } = await git(path, [...off, "status", ...how]);
   return ok && !out.trim();
+}
+/** The files of a commit. */
+async function files(git: Git, folder: string, commit: string): Promise<Files> {
+  const { ok, out } = await git(folder, ["ls-tree", "-r", "-z", "--full-tree", commit]);
+  if (!ok) throw new WorktreeError("Git can't list the files of the project.");
+  return filesIn(out);
+}
+/**
+ * A commit needs a filter when some file has one that the settings know, such as Git LFS. Without it
+ * that file would be wrong in the worktree, so there is none then. An unknown one Git leaves out too.
+ */
+async function withoutFilters(git: Git, folder: string, commit: string, has: Files) {
+  const { filters, off } = await programs(git, folder);
+  if (!filters.size || !has.size) return off;
+  const ask = ["check-attr", "-z", `--source=${commit}`, "--stdin", "filter"];
+  const { ok, out } = await git(folder, ask, { input: [...has.keys()].join("\0") });
+  if (!ok) throw new WorktreeError("Git can't say which filters the project's files need.");
+  // Three words for each file: its name, `filter` and which one.
+  const needs = out.split("\0").find((word, i) => i % 3 === 2 && filters.has(word));
+  if (needs !== undefined)
+    throw new WorktreeError(
+      `Some files need the Git filter “${shown(needs)}”. The runner starts no filters, because an agent could have changed them, and without it those files would be wrong.`,
+    );
+  return off;
 }
 
 /** `never` are the folders where agents work, the projects' own among them. */
@@ -94,13 +118,40 @@ export function worktrees(state: string, make = true, never: readonly string[] =
   const root = join(state, "worktrees");
   if (make) mkdirSync(root, { recursive: true, mode: 0o700 });
   const stopped = new AbortController();
-  const git = gitWithout(join(root, "no-hooks"), stopped.signal, never);
+  const git = gitWithout(stopped.signal, never);
   const commitOf = (folder: string, ref: string) => commitIn(git, folder, ref);
   /** Git may still be at work in it from an earlier start, or was ended before it was done. */
   const notHalf = (one: Listed | undefined, key: string) => {
     if (one?.half)
       throw new WorktreeError(
         `The worktree of ${key} is only half made. docs/runner.md says how to remove it.`,
+      );
+  };
+  /**
+   * Refuses work that changed what an agent program reads as its settings, since the next agent would
+   * start among them: in a commit, or in the worktree when there is one. What is on the main branch by
+   * now is the owner's word too.
+   */
+  const sameSettings = async (
+    { folder, base }: ProjectSettings,
+    key: string,
+    commit: string,
+    now: Files | string,
+  ) => {
+    const { ok, out } = await git(folder, ["merge-base", commit, head(base)]);
+    const were = [await files(git, folder, head(base))];
+    if (ok) were.push(await files(git, folder, out.trim()));
+    let there: Parameters<typeof changedSettings>[1];
+    if (typeof now === "string") {
+      const list = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+      const { ok, out } = await git(now, list);
+      if (!ok) throw new WorktreeError(`Git can't list the files in the worktree of ${key}.`);
+      there = { folder: now, listed: out.split("\0") };
+    } else there = now;
+    const [first, ...more] = changedSettings(were, there);
+    if (first)
+      throw new WorktreeError(
+        `The work changed settings that agents start with: ${shown(first)}${more.length ? ` and ${more.length} more` : ""}. Look at them first. If you want the change, commit the same files on ${base}. If you don't, undo it on the branch ${branchOf(key)}${typeof now === "string" ? `, in ${now}` : ""}.`,
       );
   };
   return {
@@ -110,7 +161,8 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     workPath: (key: string) => join(root, key),
     checkPath: (key: string, run: string) => join(root, `${key}-check-${run.slice(0, 8)}`),
     /** The worktree of an item's work, made when it is missing and used again when it is there. */
-    async work({ folder, base }: ProjectSettings, key: string) {
+    async work(project: ProjectSettings, key: string) {
+      const { folder, base } = project;
       const path = join(root, key);
       const branch = head(branchOf(key));
       const all = await listed(git, folder);
@@ -118,7 +170,11 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       // Also when its folder was deleted by hand, since Git goes by what it wrote down itself.
       notHalf(here, key);
       if (existsSync(path)) {
-        if (here?.branch === branch) return path;
+        if (here?.branch === branch) {
+          const at = (await commitOf(path, "HEAD")) ?? head(base);
+          await sameSettings(project, key, at, path);
+          return path;
+        }
         throw new WorktreeError(
           here
             ? `The worktree of ${key} is on another branch than ${branchOf(key)}.`
@@ -128,10 +184,14 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       if (all.some((w) => w.branch === branch && w !== here))
         throw new WorktreeError(`${branchOf(key)} is checked out in another folder.`);
       const there = await commitOf(folder, branch);
-      if (!there && !(await commitOf(folder, head(base))))
-        throw new WorktreeError(`The project's folder has no branch ${base}.`);
+      const from = there ?? (await commitOf(folder, head(base)));
+      if (!from) throw new WorktreeError(`The project's folder has no branch ${base}.`);
+      const has = await files(git, folder, from);
+      const off = await withoutFilters(git, folder, from, has);
+      await sameSettings(project, key, from, has);
       // With -f only when our own folder was deleted by hand and Git still knows it.
       const { ok } = await git(folder, [
+        ...off,
         "worktree",
         "add",
         ...(here ? ["-f"] : []),
@@ -141,20 +201,27 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       return path;
     },
     /** A worktree to check an item's work in, on no branch, at the work or else at the main branch. */
-    async check({ folder, base }: ProjectSettings, key: string, run: string) {
+    async check(project: ProjectSettings, key: string, run: string) {
+      const { folder, base } = project;
       const path = this.checkPath(key, run);
       const all = await listed(git, folder);
       const here = all.find((w) => same(w.path, path));
       notHalf(here, key);
       if (existsSync(path)) {
         const at = here && (await commitOf(path, "HEAD"));
-        if (at) return { path, at };
+        if (at) {
+          await sameSettings(project, key, at, path);
+          return { path, at };
+        }
         throw new WorktreeError(`There's already a folder where the review of ${key} would go.`);
       }
       const at =
         (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
       if (!at) throw new WorktreeError(`The project's folder has no branch ${base}.`);
-      const { ok } = await git(folder, ["worktree", "add", "--detach", "--", path, at]);
+      const has = await files(git, folder, at);
+      const off = await withoutFilters(git, folder, at, has);
+      await sameSettings(project, key, at, has);
+      const { ok } = await git(folder, [...off, "worktree", "add", "--detach", "--", path, at]);
       if (!ok) throw new WorktreeError(`Git can't make a worktree to review ${key}.`);
       return { path, at };
     },
@@ -181,7 +248,9 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       // No longer what the runner made, so it isn't the runner's to remove.
       if (!here) return false;
       const now = await commitOf(path, "HEAD");
-      if (!now || !(await clean(git, path))) return false;
+      // Git looks at the files once more before it removes them, by the settings in there.
+      const { off } = await programs(git, path);
+      if (!now || !(await clean(git, path, off))) return false;
       if (kind === "check") {
         if (now !== at) return false;
       } else {
@@ -190,7 +259,8 @@ export function worktrees(state: string, make = true, never: readonly string[] =
           if (!(await git(folder, ["merge-base", "--is-ancestor", commit, head(base)])).ok)
             return false;
       }
-      return (await git(folder, ["worktree", "remove", "--", path], true)).ok;
+      const words = [...off, "worktree", "remove", "--", path];
+      return (await git(folder, words, { whole: true })).ok;
     },
     /** Removes a coordinator's folder, unless something was put in it. */
     leave(run: string) {
@@ -209,9 +279,16 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       if (!existsSync(folder)) return `The folder of project ${id} isn't there: ${folder}`;
       if (!(await git(folder, ["rev-parse", "--git-dir"])).ok)
         return `The folder of project ${id} isn't a Git repository: ${folder}`;
-      return (await commitOf(folder, head(base)))
-        ? undefined
-        : `The folder of project ${id} has no branch ${base}. Set base to its main branch.`;
+      const at = await commitOf(folder, head(base));
+      if (!at)
+        return `The folder of project ${id} has no branch ${base}. Set base to its main branch.`;
+      try {
+        await withoutFilters(git, folder, at, await files(git, folder, at));
+      } catch (error) {
+        if (!(error instanceof WorktreeError)) throw error;
+        return `The runner can't work in project ${id}. ${error.message} Until that's changed, take the project out of the runner's settings.`;
+      }
+      return undefined;
     },
   };
 }

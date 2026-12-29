@@ -1,5 +1,4 @@
-import { type ChildProcessByStdio, spawn } from "node:child_process";
-import type { Readable } from "node:stream";
+import { type ChildProcess, spawn } from "node:child_process";
 import { findProgram, pathOnly } from "./find";
 
 const windows = process.platform === "win32";
@@ -26,22 +25,24 @@ export function command(
     stop?: AbortSignal;
     /** Then it isn't ended but goes on alone, because half of what it does is worse than all. */
     whole?: boolean;
+    /** What it reads. */
+    input?: string;
     /** Folders where agents work, so no program is taken from there. */
     never?: readonly string[];
   },
 ): Promise<Reply> {
-  const { env, timeout, stop, whole, never } = o;
+  const { env, timeout, stop, whole, input, never } = o;
   return new Promise((done) => {
     let out = "";
     const { path } = findProgram(name, env, never);
     if (stop?.aborted || !path) return done({ ok: false, out });
-    let child: ChildProcessByStdio<null, Readable | null, null>;
+    let child: ChildProcess;
     try {
       child = spawn(path, args, {
         env: pathOnly(env),
         detached: !windows,
         windowsHide: true,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
       });
     } catch {
       return done({ ok: false, out });
@@ -73,6 +74,8 @@ export function command(
     timers.push(setTimeout(end, timeout));
     child.once("error", () => over(false));
     child.once("close", (code) => over(code === 0));
+    // It may end before it has read all of it, and says by its code whether that is an error.
+    child.stdin?.on("error", () => {}).end(input);
     // There is none when the system has no more files to give, which shows as an error.
     child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
       out += chunk;

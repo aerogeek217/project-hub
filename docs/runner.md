@@ -8,7 +8,7 @@ It is optional. Hub works the same without it, and you can still work by hand or
 
 - Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
-- Git, and each project in a Git repository on this computer.
+- Git, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
 - A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
@@ -72,6 +72,27 @@ It starts only an `.exe` or a `.com`. A `.cmd` file, which is what `npm` install
 
 An agent's own commands don't look in the folder they run in either. So to run a script from there, it has to write `.\build.cmd` and not `build.cmd`. Claude Code already works like that.
 
+### What Git starts
+
+The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
+
+- **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. The runner says so and doesn't start until you take that project out of its settings. If only the branch of one item needs a filter, only that item isn't started.
+- **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
+- **A partial clone** may lack files, and the runner's Git doesn't fetch them. Then it can't make the worktree. Fetch them yourself first.
+
+Line endings are as your settings say.
+
+### Settings that the work changed
+
+Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. That counts for files that aren't committed too, or that Git ignores. `CLAUDE.md` and `AGENTS.md` don't count, because they are only text for the agent.
+
+The runner says which file it is. Look at it first:
+
+- **If you want the change,** commit the same files on the main branch. The runner then goes on by itself.
+- **If you don't,** undo it on the item's branch or in its worktree.
+
+The settings in your main branch count as yours. If they start scripts of the project, keep those in `.claude` or `.codex` too, because only what is in there is compared.
+
 ### Keys an agent doesn't get
 
 The runner leaves these out of what an agent gets from your environment, and says at the start which ones, by name:
@@ -79,7 +100,7 @@ The runner leaves these out of what an agent gets from your environment, and say
 - API keys and paid providers, unless you set `allowKeys` (see [At a usage limit](#at-a-usage-limit)).
 - Keys, tokens and codes of Hub, Cloudflare and GitHub, such as `PROJECT_HUB_KEY`, `CLOUDFLARE_API_TOKEN` and `GITHUB_TOKEN`. An agent that the runner starts has its own connection to Hub, and it doesn't push or deploy.
 
-It goes by the names of the variables, so a key with another name, such as `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
+It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
 
 ### Choose permissions with care
 
@@ -220,6 +241,7 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 The runner has been tested with made-up agents only. These wait for the trial with real ones (B124):
 
+- **Settings that the work changed.** Which files count comes from the documents of Claude Code and Codex, and wasn't tried with either.
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.

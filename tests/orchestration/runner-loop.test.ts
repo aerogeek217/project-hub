@@ -543,6 +543,52 @@ trial(
 );
 
 trial(
+  "a check doesn't start among settings that the work brought along, and the owner reads why (B212)",
+  async (w) => {
+    const id = w.add();
+    const runner = w.runner();
+    await runner.pass();
+    const [worker] = await w.agents(1);
+    if (!worker) throw Error();
+    await w.claims(worker.run, id);
+    const settings = join(".claude", "settings.json");
+    mkdirSync(join(worker.cwd, ".claude"));
+    writeFileSync(join(worker.cwd, settings), '{ "hooks": {} }');
+    git(worker.cwd, "add", "-f", ".");
+    git(worker.cwd, "commit", "-q", "-m", "Work");
+    await w.reviews(worker.run, id);
+    w.does(worker.run, { exit: 0 });
+    await w.ended(runner);
+    await runner.pass();
+    await runner.pass();
+    expect(runner.running).toBe(0);
+    expect(w.reports.runs().filter((r) => r.role === "reviewer")).toEqual([]);
+    const said = w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("changed settings that agents start with: .claude/settings.json.");
+    expect(readdirSync(join(w.state, "worktrees"))).toEqual([w.key(id)]);
+    // Once the owner has the same on the main branch, it starts.
+    mkdirSync(join(w.repo, ".claude"));
+    writeFileSync(join(w.repo, settings), '{ "hooks": {} }');
+    git(w.repo, "add", "-f", ".");
+    git(w.repo, "commit", "-q", "-m", "The owner wants it");
+    await runner.pass();
+    await w.agents(2);
+    expect(w.reports.runs()[0]).toMatchObject({ item: id, role: "reviewer", state: "running" });
+  },
+  {
+    level: "delegated",
+    settings: ({ command, grants }) => ({
+      services: {
+        claude: { command, grantFile: grants.Runner },
+        codex: { command, grantFile: grants.Checker },
+      },
+      roles: { worker: "claude", reviewer: { service: "codex" } },
+    }),
+  },
+);
+
+trial(
   "a coordinator runs when little is ready, one at a time, and not again without a change (B123)",
   async (w) => {
     const runner = w.runner();

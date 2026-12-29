@@ -26,13 +26,13 @@ import {
   type Who,
   type Written,
 } from "./hub";
+import { programEnv } from "./keys";
 import { endCommand, type Started, type System, sameStart, type Unknown } from "./processes";
 import {
   branchOf,
   instruction,
   type Limit,
   programArguments,
-  programEnv,
   restUntil,
   roleWords,
   signalIn,

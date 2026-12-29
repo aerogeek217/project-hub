@@ -1,11 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { settingsIn, settingsOf } from "../../../apps/hosting/config";
 import { deploy, read } from "../../../apps/hosting/deploy";
 import { stage } from "../../../apps/hosting/stage";
-import { tagged } from "../../../apps/hosting/tag";
+import { sameAsTag, tagged } from "../../../apps/hosting/tag";
 import { runtimeDate } from "./host";
 import { checkout } from "./repo";
 
@@ -128,6 +137,40 @@ describe("a tag", () => {
       process.chdir(before);
       vi.unstubAllEnvs();
     }
+  });
+  test("Git starts nothing that its settings name", () => {
+    const ran = join(repo.root, "dist-server", "ran.txt");
+    const says = (what: string, then: string) =>
+      `sh -c 'echo ${what} >> "${ran.replaceAll("\\", "/")}"${then}'`;
+    mkdirSync(join(repo.root, "dist-server"), { recursive: true });
+    // A commit that says it is signed, since Git asks another program about those alone.
+    const text = `${repo.git("cat-file", "commit", "HEAD")}\n`;
+    const signature = "-----BEGIN PGP SIGNATURE-----\n \n made up\n -----END PGP SIGNATURE-----";
+    writeFileSync(
+      join(repo.root, "dist-server", "commit"),
+      text.replace("\n\n", `\ngpgsig ${signature}\n\n`),
+    );
+    const file = join("dist-server", "commit");
+    repo.git("update-ref", "HEAD", repo.git("hash-object", "-t", "commit", "-w", file));
+    repo.git("tag", "server-6");
+    repo.git("config", "log.showSignature", "true");
+    const gpg = join(repo.root, "dist-server", "gpg");
+    writeFileSync(gpg, `#!/bin/sh\necho gpg >> "${ran.replaceAll("\\", "/")}"\n`, { mode: 0o755 });
+    repo.git("config", "gpg.program", gpg);
+    repo.git("config", "hook.mine.event", "post-index-change");
+    repo.git("config", "hook.mine.command", says("hook", ""));
+    repo.git("config", "core.fsmonitor", says("watcher", ""));
+    repo.git("config", "filter.x.clean", says("filter", "; cat"));
+    repo.write(".git/info/attributes", "* filter=x\n");
+    const name = join(repo.root, "apps/server/cloudflare.ts");
+    const now = new Date(Date.now() + 5000);
+    utimesSync(name, now, now);
+    const tag = tagged(repo.root, "server-6");
+    expect(tag).toMatchObject({ subject: "The first server", inMain: false });
+    sameAsTag(repo.root, tag, [name]);
+    expect(existsSync(ran)).toBe(false);
+    repo.git("config", "includeIf.onbranch:x.path", "more");
+    expect(() => tagged(repo.root, "server-6")).toThrow("has an includeIf");
   });
   test("other packages than the tag's are refused", async () => {
     repo.write("node_modules/.pnpm/lock.yaml", "packages: { other: 1 }\n");

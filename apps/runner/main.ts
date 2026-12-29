@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { drive, type Outside } from "./drive";
 import { findProgram } from "./find";
 import { realHub } from "./hub";
+import { programEnv } from "./keys";
 import {
   clockTime,
   joinLimits,
@@ -16,7 +17,7 @@ import {
 } from "./limit";
 import { preview, Runner } from "./loop";
 import { system } from "./processes";
-import { programEnv, turnPrefix } from "./programs";
+import { turnPrefix } from "./programs";
 import { readSettings, type Service, type Settings, SettingsError, workFolders } from "./settings";
 import { emptyState, lockState, makeFolders, readState, StateError } from "./state";
 import { type Worktrees, worktrees } from "./worktrees";
