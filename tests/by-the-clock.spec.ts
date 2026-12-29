@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { coordinatorDesk, meanwhile, openShop } from "./fixtures/coordinator-page";
-import { expectNeedYou, openPart, openProject, says, view } from "./fixtures/nav";
+import { expectNeedYou, goTo, openPart, openProject, says, view } from "./fixtures/nav";
 
 /*
  * What changes without a write: whom finished work waits for goes by when Hub last heard from an
@@ -80,6 +80,32 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await page.clock.runFor(10_000);
   expect(d.stage(first)).toBe("Done");
   expect(d.stage(second)).toBe("Review");
+});
+
+test("what the owner opened under Worth a look stays, also when they were elsewhere (B211)", async ({
+  page,
+}) => {
+  const d = await coordinatorDesk();
+  d.who({ Planner: true });
+  const { ids } = d.checkout();
+  d.act({ type: "level", level: "delegated", coordinator: "Planner" }, -200);
+  d.send(ids[0] ?? "", "Builder", -30);
+  await openShop(page, d);
+  await view(page)
+    .getByText(/^Worth a look/)
+    .click();
+  await rows(page).filter({ hasText: "Shorten the address form" }).click();
+  await expect(is(page)).toContainText("Planner will review what Builder finished");
+  await goTo(page, "Issues");
+  d.who({ Planner: false });
+  await goTo(page, "Inbox");
+  await page.clock.runFor(1200);
+  await expect(is(page)).toHaveText("Builder finished this, and you have to review it.");
+  // The coordinator has it again, and nothing else waits.
+  d.who({ Planner: true });
+  await page.clock.runFor(1200);
+  await expect(is(page)).toContainText("Planner will review what Builder finished");
+  await expect(pane(page)).toContainText("Shorten the address form");
 });
 
 /** A session in which Planner finished one of two, that is over in half a minute. */

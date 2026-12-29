@@ -379,7 +379,10 @@ export function InboxPage({
   if (here && found) desk.last = last.current = { id: here, row: found };
   /** What is open has waited for the owner while it was, or has ended since they left the page (B211). */
   const waited = useRef(wasListed === "waits" || (wasListed && !found) ? id : undefined);
-  if (here && found && !found.look && !found.unsorted) waited.current = here;
+  /** What they opened themselves while it didn't wait, which no agent takes from the page. */
+  const chose = useRef(wasListed === "look" ? id : undefined);
+  if (here && found && !found.look && !found.unsorted && chose.current !== here)
+    waited.current = here;
   /** What they opened though it had ended, such as from the bar, to see what became of it. */
   const wanted = useRef<string>(undefined);
   if (found) wanted.current = undefined;
@@ -438,7 +441,10 @@ export function InboxPage({
     late.current = undefined;
     wanted.current = next && !find(next) ? next : undefined;
     setOpenId(next);
-    if (by === "owner") setMine(next);
+    if (by !== "owner") return;
+    setMine(next);
+    const to = next ? find(next) : undefined;
+    chose.current = to?.look || to?.unsorted ? next : undefined;
   };
   const away = !!stays && answered(stays);
   // Before anything is drawn, so the next row comes up at once and nothing flashes between.
@@ -592,7 +598,9 @@ export function InboxPage({
     mounted.current = true;
     if (!id) return;
     // Back where the owner was, and gone since without a word to say about it, or one of theirs.
-    if (!opened && !found && !unsent && !recordOf(projects, id)) {
+    // On a narrow page it would hide the list, which says where their reply to a message is.
+    const said = narrow && row?.opens.pane === "discuss";
+    if (!opened && !found && (!unsent || said) && !recordOf(projects, id)) {
       show(undefined);
       setUp(false);
       return;
@@ -606,6 +614,7 @@ export function InboxPage({
     else {
       show(to);
       if (wasListed) wanted.current = undefined;
+      if (wasListed) chose.current = wasListed === "look" ? to : undefined;
       // One that ended has no row to take the focus.
       if (narrow || !found) read();
     }
