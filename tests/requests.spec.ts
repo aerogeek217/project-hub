@@ -682,7 +682,8 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
     /^Review.*Filter sweep.*Synth.*Coordinator is reviewing this.*3 h/s,
   ]);
   await openRow(page, "Filter sweep");
-  const checker = "Coordinator will review what Builder finished, so there's nothing for you to do.";
+  const checker =
+    "Coordinator will review what Builder finished, so there's nothing for you to do.";
   await expect(says(details(page))).toHaveText(checker);
   await expect(details(page)).toContainText("3 h ago");
   await expect(details(page)).toContainText("Sweep is smooth");
