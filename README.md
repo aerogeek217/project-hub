@@ -1,8 +1,8 @@
 # Project Hub
 
-A local-first Windows and macOS workspace for projects spread across folders, drives and Git repositories. Find a project by its cover, see where you left off and pick up the next issue.
+A local-first Windows workspace for projects spread across folders, drives and Git repositories. Find a project by its cover, see where you left off and pick up the next issue.
 
-[Windows and macOS test builds](https://github.com/aerogeek217/project-hub/releases) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
+[Windows test builds](https://github.com/aerogeek217/project-hub/releases) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
 
 ![The Inbox: everything that waits for you in a list, and beside it a question from an agent with its options and the answer](docs/screenshots/inbox.png)
 
@@ -57,7 +57,7 @@ Track issues, dependencies, and who works on and reviews each one. Keep decision
 - **Your rules for agents.** Write once [how agents work with you](GUIDE.md#how-agents-work): what they may do, what they ask first and what they never do. Every agent you connect gets that, in every project. Only you can change it, and agents can suggest a change.
 - **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order, how a separate reviewer looks at finished work first, and how an optional runner takes the next issue. It's all off until you choose it.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
-- **Shortcuts** open an application you choose, a program on Windows or an app on macOS, optionally with one linked folder. Every launch requires confirmation.
+- **Shortcuts** open a program you choose, optionally with one linked folder. Every launch requires confirmation.
 - **Optional AI** can suggest titles for issues, a project's details and categories, group related projects with tags or design a cover pattern using OpenAI or Claude. It is off at first, and each paid request requires approval, except that pressing **Suggest a title** is enough. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
 
 <details>
@@ -69,9 +69,9 @@ Track issues, dependencies, and who works on and reviews each one. Keep decision
 
 ![Agents: three that are stuck and three at work, with what comes next and what was finished today](docs/screenshots/agents.png)
 
-## Try it on Windows or macOS
+## Try it on Windows
 
-Download the latest build from [Releases](https://github.com/aerogeek217/project-hub/releases) and [verify the checksum](GUIDE.md#desktop-builds-and-releases). On Windows, run **Project-Hub-Setup-<version>.exe**, or for a setup-free start extract all of **Project-Hub-<version>-win-x64-no-setup.zip** into a new local folder and open **Project Hub.exe**; it uses the same Windows profile and catalog, so close other copies first. On a Mac, open the DMG for your chip (arm64 for Apple silicon, x64 for Intel) and drag Project Hub to Applications; macOS 13 or later is required. Builds are not signed for distribution or notarized and are intended for testing. [How to open them](GUIDE.md#desktop-builds-and-releases).
+Download the latest build from [Releases](https://github.com/aerogeek217/project-hub/releases) and [verify the checksum](GUIDE.md#desktop-builds-and-releases). Run **Project-Hub-Setup-<version>.exe**, or for a setup-free start extract all of **Project-Hub-<version>-win-x64-no-setup.zip** into a new local folder and open **Project Hub.exe**; it uses the same Windows profile and catalog, so close other copies first. Builds are not signed for distribution and are intended for testing. [How to open them](GUIDE.md#desktop-builds-and-releases).
 
 The desktop app stores the catalog in local SQLite. No account or paid API key is required. [Back up the catalog](GUIDE.md#catalog-and-recovery) and keep separate backups of your project files.
 

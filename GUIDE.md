@@ -1,6 +1,6 @@
 # Project Hub guide
 
-Project Hub keeps all your projects together on your computer, on Windows or a Mac. You plan work, record decisions, let agents do some of it, and review what they did. It works offline. Only projects that you choose to [sync](#sync-projects) need a connection to be changed.
+Project Hub keeps all your projects together on your Windows computer. You plan work, record decisions, let agents do some of it, and review what they did. It works offline. Only projects that you choose to [sync](#sync-projects) need a connection to be changed.
 
 | I want to… | Read |
 |---|---|
@@ -80,7 +80,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **To review something yourself,** select **Require my review** when you add it, or later in its **Details**, under **Assignment**. Then no agent can close it.
 
-**To keep work on your computer,** because it needs a Mac, a device or a folder there, select **Only for agents on my computer** in the same section. Agents in the cloud then aren't offered it and can't start on it, or on anything under it. The box is there once this computer has joined a server. The coordinator usually takes care of this for you.
+**To keep work on your computer,** because it needs a program, a device or a folder there, select **Only for agents on my computer** in the same section. Agents in the cloud then aren't offered it and can't start on it, or on anything under it. The box is there once this computer has joined a server. The coordinator usually takes care of this for you.
 
 ### Undo
 
@@ -509,7 +509,7 @@ Hub can do this for Claude Code. Under **Settings → Agents**, below **Answer p
 
 **To open an issue from a chat,** click its number. When an agent names an issue in a chat on this computer, it writes the number as a link: your browser shows a short page, and Hub comes to the front with the issue. You can close the page. It works while Hub is open. It opens beside what you're doing. If you're writing in the issue that is already open, the new one waits until you've saved or closed that, and while you're typing it waits for a pause. Turn it off under **Settings → Agents**.
 
-**To open an app for a project,** add it under **Program shortcuts** in the project's Details: a program you trust, an .exe on Windows or an .app on a Mac. Hub asks before each start. After the app is updated, add it again.
+**To open an app for a project,** add it under **Program shortcuts** in the project's Details: an .exe that you trust. Hub asks before each start. After the app is updated, add it again.
 
 ## Link folders and repositories
 
@@ -563,7 +563,7 @@ Hub can show an agent's pull request beside the work, with whether its checks pa
 
 Hub then looks when you open a review or an issue, or press **Refresh**. **Turn off** stops it and deletes what was read.
 
-**For a private repository,** choose **Private repository…** in the same section and follow the steps. You make a key on GitHub that can only read, copy it and choose **Paste key**. This works for your repositories or those of an organization you are in, but not one you were only invited to. It needs Windows or a Mac with its Keychain. The key lasts 90 days, and the review tells you when it needs renewing. Removing it from Hub doesn't delete it on GitHub, so do that too. If Hub says that it couldn't delete something yet, it's off already. If you close Hub before it is done, do it again next time.
+**For a private repository,** choose **Private repository…** in the same section and follow the steps. You make a key on GitHub that can only read, copy it and choose **Paste key**. This works for your repositories or those of an organization you are in, but not one you were only invited to. The key lasts 90 days, and the review tells you when it needs renewing. Removing it from Hub doesn't delete it on GitHub, so do that too. If Hub says that it couldn't delete something yet, it's off already. If you close Hub before it is done, do it again next time.
 
 ## Publish a project for friends
 
@@ -572,7 +572,7 @@ Hub can put a project on a website of your own, where friends open it with a sec
 **Once on each computer:**
 
 1. On your website's admin page, press **Create key**, and copy the key.
-2. In Hub open **Settings → Publishing** and press **Paste key**. Hub locks the key away and clears the clipboard. It works on Windows, and on a Mac with its Keychain.
+2. In Hub open **Settings → Publishing** and press **Paste key**. Hub locks the key away and clears the clipboard.
 
 **Once for each project:**
 
@@ -657,7 +657,7 @@ Hub can ask OpenAI or Claude for a title for an issue, for what a project's deta
 
 1. Open **Settings → AI providers**, select **Use AI**, choose a provider, and enter its model and prices. Set the **Daily request limit** and the **Daily budget (US cents)**. Zero allows none.
 2. Choose what it may be used for: categories, tags, covers, titles for issues, a project's details. Then **Save settings**.
-3. Turn off clipboard history and sync, copy your key and choose **Paste key**. Hub keeps it encrypted. **Replace key** and **Remove key** change it here, but you have to revoke it with the provider yourself. A Mac may ask once whether Hub can use its Keychain. **Test connection** checks only the key and the model's name, so it doesn't show whether a suggestion would work. It sends none of your data.
+3. Turn off clipboard history and sync, copy your key and choose **Paste key**. Hub keeps it encrypted. **Replace key** and **Remove key** change it here, but you have to revoke it with the provider yourself. **Test connection** checks only the key and the model's name, so it doesn't show whether a suggestion would work. It sends none of your data.
 
 Under Import projects, select up to 25 and expand **Categorize selection with AI**. Hub sends folder names and what kind of project it found, and shows you the cost first. **Design a cover** sends only the project's title. Look at the result before you keep it.
 
@@ -671,7 +671,7 @@ Settings shows today's requests and an estimate of what they cost. The provider'
 
 ## Catalog and recovery
 
-Hub keeps everything in one file, catalog.sqlite, in `%APPDATA%\Project Hub` on Windows and `~/Library/Application Support/Project Hub` on a Mac.
+Hub keeps everything in one file, catalog.sqlite, in `%APPDATA%\Project Hub`.
 
 - **Backups.** Hub makes one a day while it runs, and one before each update that changes the catalog. **Settings → Backup → Back up now** makes one at once. They are in catalog.sqlite.backups beside the catalog. They aren't encrypted, and Hub never deletes one, so watch your disk space.
 - **To be safe if the disk fails,** copy a whole backup folder to another disk now and then, with its `artifacts` folder. Your project files aren't in it.
@@ -705,24 +705,23 @@ To restore an older backup, leave out the second line and use the backup's folde
 
 ### Install a build
 
-Builds are for testing. They aren't signed for distribution, so Windows and macOS warn you.
+Builds are for testing. They aren't signed for distribution, so Windows warns you.
 
-- **Check the download.** On Windows, run `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` and compare it with SHA256SUMS.txt. On a Mac, run `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` in the download folder. This only finds a damaged file.
-- **On a Mac,** open the app once, then choose **Open Anyway** in System Settings, Privacy & Security. After an update macOS may ask once about its Keychain entry. Allow it, or enter your keys again.
-- **On Windows without setup,** close Hub, extract all of `Project-Hub-<version>-win-x64-no-setup.zip` into a new folder and start `Project Hub.exe` there. It uses the same catalog and settings.
+- **Check the download.** Run `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` and compare it with SHA256SUMS.txt. This only finds a damaged file.
+- **Without setup,** close Hub, extract all of `Project-Hub-<version>-win-x64-no-setup.zip` into a new folder and start `Project Hub.exe` there. It uses the same catalog and settings.
 - **If setup hangs,** look for a hidden window, then cancel it. If the disk is quiet and it still doesn't answer, restart Windows. Don't run two installers, and don't delete the old installation or your data.
 - **Before an update,** copy the whole `Project Hub` data folder while Hub is closed if you want to be able to go back.
 
 ### Make a build
 
-**Verify** runs on every pull request, on pushes to main and by hand, on Linux, Windows and macOS, but not when only `docs/` or the top-level `.md` files changed. It runs `pnpm check`, checks the standalone catalog and starts the app in smoke mode. It makes no installers.
+**Verify** runs on every pull request, on pushes to main and by hand, on Linux and Windows, but not when only `docs/` or the top-level `.md` files changed. It runs `pnpm check`, checks the standalone catalog and starts the app in smoke mode. It makes no installers.
 
-**Release** makes the installers ([ADR 0042](docs/adr/0042-on-demand-release-builds.md)). Start it from a commit whose Verify run is green.
+**Release** makes the installer for Windows ([ADR 0042](docs/adr/0042-on-demand-release-builds.md)). Start it from a commit whose Verify run is green.
 
-- **A test build.** In Actions, open **Release**, choose **Run workflow** and a branch. Download project-hub-windows-x64 or project-hub-macos within 14 days. Nothing is published.
-- **A release.** Change `version` in package.json, merge, tag that commit and push the tag: `git tag v0.20.0 && git push origin v0.20.0`. The tag must match the version. GitHub then gets a prerelease with the installers, ZIPs, DMGs and SHA256SUMS.txt.
+- **A test build.** In Actions, open **Release**, choose **Run workflow** and a branch. Download project-hub-windows-x64 within 14 days. Nothing is published.
+- **A release.** Change `version` in package.json, merge, tag that commit and push the tag: `git tag v0.20.0 && git push origin v0.20.0`. The tag must match the version. GitHub then gets a prerelease with the installer, a ZIP and SHA256SUMS.txt.
 
-Windows gets an x64 installer and a ZIP, and both are started in the run. macOS gets a DMG and a ZIP for Apple silicon and Intel. The Intel app is built but not started. Before you share a build widely, do the checks B01 and B39 in [BACKLOG](BACKLOG.md), on a test account. A full release also needs signing, a review of licenses, and a record of the upgrade and the way back. Signing isn't done yet.
+The installer and the ZIP are for x64, and both are started in the run. There are no builds for a Mac since 29 December 2026 ([ADR 0034](docs/adr/0034-macos-target.md)). Before you share a build widely, do the check B01 in [BACKLOG](BACKLOG.md), on a test account. A full release also needs signing, a review of licenses, and a record of the upgrade and the way back. Signing isn't done yet.
 
 ## Setup
 

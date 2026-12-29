@@ -20,11 +20,11 @@ A full example, with a worker in Claude Code and a reviewer in Codex:
 ```json
 {
   "hub": {
-    "runtime": "/Applications/Project Hub.app/Contents/MacOS/Project Hub",
-    "script": "/Applications/Project Hub.app/Contents/Resources/client.cjs"
+    "runtime": "C:/path/Project Hub/Project Hub.exe",
+    "script": "C:/path/Project Hub/resources/client.cjs"
   },
   "projects": [
-    { "id": "11111111-2222-4333-8444-555555555555", "folder": "/Users/me/code/synth", "base": "main" }
+    { "id": "11111111-2222-4333-8444-555555555555", "folder": "C:/code/synth", "base": "main" }
   ],
   "services": {
     "claude": {

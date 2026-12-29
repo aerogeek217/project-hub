@@ -23,8 +23,7 @@
     "e2e": "playwright test",
     "check": "pnpm check:code && pnpm e2e",
     "check:code": "biome check . && tsc --noEmit && pnpm test && pnpm test:agents && pnpm test:server && pnpm build",
-    "package:win": "pnpm build && electron-builder --win nsis --x64 --publish never",
-    "package:mac": "pnpm build && electron-builder --mac --publish never"
+    "package:win": "pnpm build && electron-builder --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "io.projecthub.desktop",
@@ -50,23 +49,6 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false
-    },
-    "mac": {
-      "target": [
-        {"target":"dmg","arch":["arm64","x64"]},
-        {"target":"zip","arch":["arm64","x64"]}
-      ],
-      "category": "public.app-category.productivity",
-      "darkModeSupport": true,
-      "minimumSystemVersion": "13.0",
-      "identity": "-",
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
-      "notarize": false,
-      "artifactName": "Project-Hub-${version}-mac-${arch}.${ext}"
-    },
-    "dmg": {
-      "title": "Project Hub ${version}"
     }
   },
   "devDependencies": {
