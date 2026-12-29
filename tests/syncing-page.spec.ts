@@ -232,6 +232,47 @@ test("Hub says on every page while the server doesn't have Pause all agents", as
   await expect(note).toBeHidden();
 });
 
+test("Hub says on every page whom a pause doesn't reach, and which code is missing", async ({
+  page,
+}) => {
+  const { desk } = await open(page, { unreached: ["Kitchen"] });
+  const note = page.locator(".may-be-old");
+  await expect(note.locator("p")).toHaveText(
+    "A pause on this computer doesn't reach “Kitchen”, so agents there may still be working. If you still use it, enter this computer's code there, under Settings, Sync. Otherwise remove it here.",
+  );
+  await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
+  await shot(page, "unreached");
+  // On that computer itself.
+  desk.status = { ...desk.status, unreached: undefined, unconfirmed: ["Laptop", "Desk"] };
+  await news(page);
+  await expect(note).toContainText("“Laptop” and “Desk” aren't confirmed on this computer");
+  await shot(page, "unconfirmed");
+  await page.setViewportSize({ width: 600, height: 800 });
+  await shot(page, "unconfirmed-narrow");
+  // Both at once have one button.
+  desk.status = { ...desk.status, unreached: ["Kitchen"], unconfirmed: ["Tower"] };
+  await news(page);
+  await expect(note).toContainText("“Tower” isn't confirmed on this computer");
+  await expect(note.locator("p")).toHaveCount(2);
+  await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
+  await shot(page, "unheard-both");
+  // One sentence is enough while a pause doesn't get anywhere at all.
+  desk.status = { ...desk.status, unconfirmed: undefined, unreached: ["Kitchen"], unsent: "alone" };
+  await news(page);
+  await expect(note).toContainText("Your other computers don't know this one yet");
+  await expect(note).not.toContainText("A pause on this computer");
+  desk.status = {
+    ...desk.status,
+    unreached: undefined,
+    unsent: undefined,
+    unconfirmed: ["Laptop"],
+  };
+  await news(page);
+  await expect(note).toContainText("“Laptop” isn't confirmed on this computer");
+  await note.getByRole("button", { name: "Open Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});
+
 test("an idea says before it goes into a project that syncs that it leaves the computer", async ({
   page,
 }) => {

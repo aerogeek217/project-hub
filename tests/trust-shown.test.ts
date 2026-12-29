@@ -159,6 +159,14 @@ test("under the code stands where it's still to be entered", () => {
   expect(say(of(laptop, not), of(tower, { ...not, counts: "unknown" }))).toMatch(
     /^Enter it on “Laptop” and “Tower”, in /,
   );
+  // One that goes by this computer all the same, since another one that counts there confirmed it.
+  const through = { ...not, throughOther: true } as const;
+  expect(say(of(laptop, through), of(tower))).toBe(
+    "Enter it on “Laptop”, in Settings under Sync. Until then what you do here only counts there because another of your computers vouches for this one.",
+  );
+  expect(say(of(laptop, through), of(tower, not))).toBe(
+    "Enter it on “Tower”, in Settings under Sync. Until then nothing done here counts there.",
+  );
   // Nobody has to go to one that was removed or that may be somebody else's by now.
   expect(say(of(laptop, { ...not, counts: "disputed", removedBy: [tower] }), of(tower))).toBe(
     "Your other computers have confirmed it.",

@@ -610,6 +610,7 @@ The server isn't on the internet yet, and the steps to set one up come here with
 1. On your first computer, enter the address of your server and press **Join…**. Hub shows a code. Put it into the server's settings as `HUB_SETUP_CODE`.
 2. On each other computer, do the same. Enter the code that it shows on a computer that has joined, under **Add a computer**.
 3. The new computer then asks which other computer is yours. Enter the code that the other one shows under **This computer's code**. From then on, what you do on one of them counts on both.
+4. With three or more computers, enter each one's code on all the others. A computer that you set up again has a new code, so enter that one on all the others too. If a pause can't reach one of them because a code is missing, Hub says so on every page. Enter the code, or remove a computer that you no longer use.
 
 If you no longer have one of them, press **Remove…** beside its name. Its copies stay on it, but nothing it does counts after that. If it still changed something and another of your computers had already gone on from there, Hub pauses your agents once and says so on every page. Check your lists in Settings and **Escalate to me after** in your projects, and then press **Resume agents**. If a computer that counts hasn't been heard from for two days, Hub says since when.
 

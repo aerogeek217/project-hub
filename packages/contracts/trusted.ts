@@ -46,6 +46,8 @@ export const trustedComputer = z.strictObject({
   heard: moment.optional(),
   /** Whether it has confirmed this one. While it hasn't, it takes nothing that was done here. */
   confirmedThis: z.boolean(),
+  /** It takes what was done here although it hasn't: another one that counts there has. */
+  throughOther: z.literal(true).optional(),
   /**
    * Whom the owner has to decide about when they remove this one: those that count only because this
    * one confirmed them, and those that only this one removed. Neither stays unless the owner says so.

@@ -3,6 +3,7 @@ import type { SyncStatus } from "../contracts/syncing";
 import type { Item } from "../contracts/work";
 import { handedAt, shutAt } from "./fromCloud";
 import { listed, quoted } from "./requests";
+import { nameList } from "./runningWork";
 import { workspace } from "./work";
 
 /*
@@ -74,6 +75,22 @@ export function unsentNote({ unsent, held }: SyncStatus): string | undefined {
         ? undefined
         : `Your agents are paused because ${quoted(held)} changed something that all your computers share after you removed it. Check your lists in Settings and Escalate to me after in your projects. Then press Resume agents on the Agents page.`;
   }
+}
+/** Whom Pause all agents doesn't reach. While it doesn't get anywhere, `unsentNote` says so. */
+export function unreachedNote({ unsent, unreached = [] }: SyncStatus): string | undefined {
+  if (!unreached.length || unsent === "paused" || unsent === "alone") return undefined;
+  const names = nameList(unreached.map((name) => quoted(name)));
+  const them = unreached.length === 1 ? "it" : "them";
+  // They may be paused all the same, by the owner or by another computer.
+  return `A pause on this computer doesn't reach ${names}, so agents there may still be working. If you still use ${them}, enter this computer's code there, under Settings, Sync. Otherwise remove ${them} here.`;
+}
+/** Which other computers nobody has confirmed here, and what that means. */
+export function unconfirmedNote({ unconfirmed = [] }: SyncStatus): string | undefined {
+  if (!unconfirmed.length) return undefined;
+  const names = nameList(unconfirmed.map((name) => quoted(name)));
+  const [are, them, codes] =
+    unconfirmed.length === 1 ? ["isn't", "it", "its code"] : ["aren't", "them", "their codes"];
+  return `${names} ${are} confirmed on this computer, so a pause there doesn't stop agents here, and one here may not stop agents there. If you still use ${them}, enter ${codes} here and this computer's code there, under Settings, Sync. Otherwise remove ${them} here.`;
 }
 /** In which projects something wasn't saved, whose texts are at the top of each. */
 export function unsavedNote({ unsaved = [] }: SyncStatus): string | undefined {

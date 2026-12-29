@@ -99,6 +99,8 @@ export async function computerOn(
     taking: undefined as (() => unknown) | undefined,
     /** What the owner or an agent does while a backup is made, which has nothing of that. */
     saving: undefined as (() => unknown) | undefined,
+    /** How often the window was told that something changed. */
+    news: 0,
   };
   const told: string[] = [];
   const failures: unknown[] = [];
@@ -137,7 +139,7 @@ export async function computerOn(
         await own.saving?.();
       },
       removed: () => void told.push("removed"),
-      changed: () => {},
+      changed: () => void own.news++,
       failed: (error) => void failures.push(error),
       now: () => Date.now() + clock,
       pause: async () => {},

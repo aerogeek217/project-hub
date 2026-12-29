@@ -10,6 +10,8 @@ import {
   type Elsewhere,
   elsewhereWords,
   syncNote,
+  unconfirmedNote,
+  unreachedNote,
   unsavedNote,
   unsentNote,
 } from "../../packages/core/cloudSays";
@@ -41,6 +43,8 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
   const text = syncNote(status);
   const unsent = unsentNote(status);
   const unsaved = unsavedNote(status);
+  const unreached = unreachedNote(status);
+  const unconfirmed = unconfirmedNote(status);
   return (
     <>
       {text && (
@@ -62,6 +66,15 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
         </>
       )}
       {unsent && <p className="alone">{unsent}</p>}
+      {unreached && <p className={unconfirmed && "alone"}>{unreached}</p>}
+      {unconfirmed && <p>{unconfirmed}</p>}
+      {(unreached || unconfirmed) && (
+        <div className="actions">
+          <button type="button" className="primary" onClick={openSync}>
+            Open Settings
+          </button>
+        </div>
+      )}
       {unsaved && <p className="alone">{unsaved}</p>}
     </>
   );

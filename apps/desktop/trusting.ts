@@ -283,6 +283,8 @@ export function trustingDesk(o: TrustingOptions) {
   let waitsFor: { hash: string; at: number } | undefined;
   /** What the server has of Pause all agents, once it said so. */
   let given: Pause | undefined;
+  /** Whether each of the others goes by this computer, until something that they say changes. */
+  let hearing: { of: readonly Saying[]; all: Map<string, boolean> } | undefined;
   /** The settings that it took last, until it gave them again. */
   let put: string | undefined;
   /** Whether it said that it has them, and didn't. */
@@ -493,6 +495,30 @@ export function trustingDesk(o: TrustingOptions) {
   const formerIn = ({ key: by, former }: Pick<TrustFile, "key" | "former">): Statement[] =>
     former.map(({ key: about, name, at }) => ({ kind: "trusts", by, about, name, at }));
   const isIn = (key: string) => trusted().has(key) && !trusted().get(key)?.until;
+  /**
+   * Whether that computer takes what is done here, worked out from what they all say, as it does it
+   * itself. It needn't have confirmed this one, as long as another one that counts there has.
+   */
+  function goesByThis(key: string): boolean {
+    const had = load();
+    if (!had) return false;
+    if (hearing?.of !== had.lists) hearing = { of: had.lists, all: new Map() };
+    const known = hearing.all.get(key);
+    if (known !== undefined) return known;
+    const mine = trustedBy(key, saidIn(had.lists)).get(had.key);
+    const goes = !!mine && !mine.until;
+    hearing.all.set(key, goes);
+    return goes;
+  }
+  /**
+   * The others that the server lists and that weren't removed, once this computer shares a pause with
+   * them. It still does so after the last project stopped syncing here.
+   */
+  function sharedWith(): JoinedComputer[] {
+    const had = load();
+    if (!had || (!basis(had) && !shared().length)) return [];
+    return o.computers().filter(({ key, removed }) => key !== had.key && removed === undefined);
+  }
 
   /** In which projects here each computer signed something. */
   const wrote = () => {
@@ -1726,14 +1752,16 @@ export function trustingDesk(o: TrustingOptions) {
         .filter((one) => one.kind === "removes" && removedBy.includes(one.by))
         .map((one) => one.at);
       const said = all.get(key)?.name || spokenOf(key)[0]?.name;
+      const confirmedThis =
+        confirms?.has(key) ||
+        !!statements.get(me)?.some((one) => one.by === key && one.kind === "trusts");
       return {
         ...{ key, code: codeFor(key), counts, removedBy },
         name: key === me ? name : (names.get(key) ?? (said || "Unknown")),
         confirmedBy: by("trusts", key, isIn),
         ...(at.length ? { removedAt: Math.min(...at) } : {}),
-        confirmedThis:
-          confirms?.has(key) ||
-          !!statements.get(me)?.some((one) => one.by === key && one.kind === "trusts"),
+        confirmedThis,
+        ...(counts === "counts" && !confirmedThis && goesByThis(key) ? { throughOther: true } : {}),
         ...(marked.has(key) && key !== me ? { heard: marked.get(key) } : {}),
         leaves: counts === "counts" || counts === "disputed" ? leaves(had, key) : [],
       };
@@ -1875,6 +1903,19 @@ export function trustingDesk(o: TrustingOptions) {
       if (on.length) return there.length ? undefined : true;
       return there.some((id) => off.includes(id)) ? false : undefined;
     },
+    /**
+     * The names of those that Pause all agents doesn't reach from here, since this computer doesn't
+     * count there. One that doesn't count here is in `unconfirmed`, as what it says isn't known.
+     */
+    unreached: (): string[] =>
+      o.own.paused()
+        ? sharedWith().flatMap(({ key, name }) =>
+            isIn(key) && !confirms?.has(key) && !goesByThis(key) ? [name] : [],
+          )
+        : [],
+    /** The names of those in the server that nobody who counts here has confirmed. */
+    unconfirmed: (): string[] =>
+      sharedWith().flatMap(({ key, name }) => (trusted().has(key) ? [] : [name])),
     /** Whether this one may take a copy: it was let in, and knows how far everything is since then. */
     canBegin(joined: number): boolean {
       const had = load();

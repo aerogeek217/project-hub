@@ -148,6 +148,7 @@ export function syncSwitch(o: SwitchOptions) {
     });
     const unsent = isIn ? desk.unsent() : undefined;
     const held = isIn ? desk.trust.heldBy() : undefined;
+    const { unreached, unconfirmed } = isIn ? desk.apart() : { unreached: [], unconfirmed: [] };
     const unsaved = sync.unsaved(unsavedMost).flatMap((one) => {
       const title = store.get(one.projectId)?.title;
       return title === undefined ? [] : [{ ...one, title }];
@@ -168,6 +169,8 @@ export function syncSwitch(o: SwitchOptions) {
       out: !isIn && projects.some(({ state }) => state.is !== "off"),
       ...(unsent ? { unsent } : {}),
       ...(held === undefined ? {} : { held }),
+      ...(unreached.length ? { unreached } : {}),
+      ...(unconfirmed.length ? { unconfirmed } : {}),
       ...(unsaved.length ? { unsaved } : {}),
     };
   }
