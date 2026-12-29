@@ -89,8 +89,9 @@ function secretsOf(db: DatabaseSync, id: string) {
   const title = String(db.prepare("SELECT title FROM project WHERE id=?").get(id)?.title);
   const place = ({ path: at, ...r }: Row) => {
     for (const one of [at, r.id, r.rootDevice, r.device, r.fileId]) say(one);
-    // The folder can have the name of the project, which the owner chose for it.
-    for (const part of String(at).split(/[\\/]+/)) if (part && part !== title) say(part);
+    // The folder can have the name of the project, which the owner chose for it. One letter is in any
+    // text, and hosted Windows has its temp folder in such a folder. The whole path is looked for too.
+    for (const part of String(at).split(/[\\/]+/)) if (part.length > 1 && part !== title) say(part);
   };
   for (const row of db.prepare("SELECT * FROM project_location WHERE projectId=?").all(id))
     place(row);
