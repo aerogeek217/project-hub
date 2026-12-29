@@ -12,11 +12,11 @@ import {
   wantsCoordinator,
 } from "../../apps/runner/choose";
 import type { Look, NextRow, QueueRow } from "../../apps/runner/hub";
+import { programEnv } from "../../apps/runner/keys";
 import {
   codexTime,
   instruction,
   programArguments,
-  programEnv,
   restUntil,
   signalIn,
   turnPrefix,
@@ -240,13 +240,16 @@ test("no run gets a key of Hub, Cloudflare or GitHub, and the rest of the enviro
     ...["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "CF_API_TOKEN", "CF_ACCESS_CLIENT_SECRET"],
     ...["GITHUB_TOKEN", "GH_TOKEN", "gh_enterprise_token", "GITHUB_PAT", "TUNNEL_TOKEN"],
     ...["GITHUB_PERSONAL_ACCESS_TOKEN", "HOMEBREW_GITHUB_API_TOKEN", "GITHUB_APP_PRIVATE_KEY"],
+    ...["GITHUBTOKEN", "GITHUB_AUTH", "GITHUB_OAUTH", "GIT_TOKEN", "WRANGLER_AUTH"],
+    ...["CLOUDFLARED_TOKEN", "VITE_CLOUDFLARE_TOKEN"],
   ];
   // What isn't a key, what heavy jobs take turns by, and what a project's own tests may need.
   const stay = [
     ...["Path", "PROJECT_HUB_TURNS", "PROJECT_HUB_TURN", "PROJECT_HUB_PROFILE", "HUB_STORAGE"],
     ...["CLOUDFLARE_ACCOUNT_ID", "GITHUB_REPOSITORY", "GITHUB_ACTIONS", "GITHUB_PATH", "GH_HOST"],
     ...["CLAUDE_CODE_OAUTH_TOKEN", "NPM_TOKEN", "HUGGING_FACE_HUB_TOKEN", "DATABASE_PASSWORD"],
-    ...["SSH_AUTH_SOCK", "MONKEY", "HUB_KEYBOARD"],
+    ...["SSH_AUTH_SOCK", "MONKEY", "HUB_KEYBOARD", "HUB_ROUNDS", "SSH_TUNNEL_PASSWORD"],
+    ...["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_AUTHOR_NAME", "GIT_ASKPASS", "GITLAB_TOKEN"],
   ];
   const from = Object.fromEntries([...keys, ...stay].map((name) => [name, "made up"]));
   // Neither is a reason to give a run one of these: they pay for nothing.
@@ -256,6 +259,16 @@ test("no run gets a key of Hub, Cloudflare or GitHub, and the rest of the enviro
     expect(unneeded).toEqual([...keys].sort());
     expect(left).toEqual([]);
   }
+  // A key of Hub or GitHub is known by its form too, whatever the variable is called.
+  const [any, hex] = ["Aa0_-".repeat(9).slice(0, 43), "0a".repeat(32)];
+  const known = {
+    ...{ HUB_SERVICE_LIMITED: `hub_${any}`, HUBSITE_PUBLISH: `hubsite_publish.example.com_${hex}` },
+    ...{ PUBLISH_KEY: `github_pat_${"a".repeat(30)}`, MINE: `ghp_${"a".repeat(36)}` },
+  };
+  const other = { HUB_SERVICE: "https://hub.example.com", NAME: "hub_name", PUBLISH: hex };
+  expect(programEnv({ ...known, ...other }, false)).toEqual({
+    ...{ env: other, left: [], unneeded: Object.keys(known).sort() },
+  });
 });
 
 test("a usage limit is read from what each program prints, and the rest is a sign of life (B123)", () => {

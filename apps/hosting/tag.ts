@@ -2,18 +2,19 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { findProgram, pathOnly } from "../runner/find";
+import { askPrograms, gitEnv, gitWords, programsIn } from "../runner/git";
 
 /** Why something isn't done, in words for whoever asked for it. */
 export class Refused extends Error {}
 
 /** Without what a person set for themselves, which could hide a file from here. */
-const plain = ["--no-optional-locks", "-c", "core.excludesFile=", "-c", "core.fsmonitor=false"];
+const plain = [...gitWords, "-c", "core.excludesFile="];
 function git(root: string, args: string[], input?: string) {
   // This folder is what Git is to look at, so Git itself never comes from there.
   const { path, why } = findProgram("git", process.env, [root]);
   if (!path) throw new Refused(`${why} Install Git, or add its folder to your PATH.`);
   const run = spawnSync(path, [...plain, "-C", root, ...args], {
-    env: pathOnly(process.env),
+    env: pathOnly(gitEnv()),
     ...{ encoding: "utf8", maxBuffer: 100_000_000, windowsHide: true },
     ...(input === undefined ? {} : { input }),
   });
@@ -25,6 +26,12 @@ const asked = (root: string, ...args: string[]) => {
   if (!ok) throw new Refused(`Git couldn't say: ${args.join(" ")}`);
   return said.trim();
 };
+/** What goes before a command that reads the files here, so that it starts none of the programs in Git's settings. */
+function startsNothing(root: string) {
+  const { off, why } = programsIn(asked(root, ...askPrograms));
+  if (why) throw new Refused(why);
+  return off;
+}
 
 export type Tagged = {
   tag: string;
@@ -50,12 +57,15 @@ export function tagged(root: string, tag: string): Tagged {
     throw new Refused(
       `This folder is at ${head.slice(0, 8)}, and ${tag} is ${commit.slice(0, 8)}. Check the tag out first: git switch --detach ${tag}`,
     );
-  const changed = asked(root, "status", "--porcelain", "--untracked-files=all");
+  // To look into a submodule Git would go by the settings in there.
+  const how = ["--porcelain", "--untracked-files=all", "--ignore-submodules=dirty"];
+  const changed = asked(root, ...startsNothing(root), "status", ...how);
   if (changed)
     throw new Refused(`Something here isn't as it is in ${tag}:\n${changed.slice(0, 1000)}`);
-  const [date = "", subject = ""] = asked(root, "log", "-1", "--format=%cs%n%s", commit).split(
-    "\n",
-  );
+  const [date = "", subject = ""] = asked(
+    root,
+    ...["log", "-1", "--no-show-signature", "--format=%cs%n%s", commit],
+  ).split("\n");
   const main = ["merge-base", "--is-ancestor", commit, "refs/remotes/origin/main"];
   return { tag, commit, date, subject, inMain: git(root, main).ok };
 }
@@ -73,7 +83,8 @@ export function sameAsTag(root: string, { tag, commit }: Tagged, files: readonly
         return name ? [[name, hash] as const] : [];
       }),
   );
-  const { ok, said } = git(root, ["hash-object", "--stdin-paths"], `${names.join("\n")}\n`);
+  const hash = [...startsNothing(root), "hash-object", "--stdin-paths"];
+  const { ok, said } = git(root, hash, `${names.join("\n")}\n`);
   if (!ok) throw new Refused("Git couldn't read the files of the server.");
   const hashes = said.trim().split("\n");
   const other = names.filter((name, i) => there.get(name) !== hashes[i]?.trim());

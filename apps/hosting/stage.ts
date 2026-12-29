@@ -42,8 +42,8 @@ const own = [
     ...["config.ts", "deploy.ts", "goes-back.mjs", "back.ts", "hub.mjs", "stage.ts", "tag.ts"],
     "wrangler.jsonc",
   ].map((name) => `apps/hosting/${name}`),
-  // It finds Git.
-  "apps/runner/find.ts",
+  // They find Git and start it.
+  ...["find.ts", "git.ts", "keys.ts"].map((name) => `apps/runner/${name}`),
 ];
 
 /**
