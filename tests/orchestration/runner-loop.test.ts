@@ -682,6 +682,60 @@ trial("a service that can't be used is not the item's fault (B123)", async (w) =
   expect(states(w)).toEqual(["failed", "failed"]);
 });
 
+trial(
+  "work that somebody in the cloud changed waits until the owner allows it here (B106, B212)",
+  async (w) => {
+    const [changed, plain] = [w.add(), w.add()];
+    const runner = w.runner();
+    await runner.pass();
+    const agents = await w.agents(2);
+    const by = new Map(w.reports.runs().map((r) => [r.item, r.run]));
+    for (const id of [changed, plain]) {
+      const run = by.get(id) ?? "";
+      expect(await w.claims(run, id)).toMatchObject({ ok: true });
+      w.does(run, { exit: 1 });
+    }
+    await w.ended(runner);
+    await runner.pass();
+    expect(agents).toHaveLength(2);
+    expect(runner.state.again).toMatchObject([{ tries: 1 }, { tries: 1 }]);
+    // Someone there says something else is to be done, while nobody here has it.
+    const fields = { ...fieldsOf(w.item(changed) as Item), description: "Do this instead" };
+    const night = `key-${crypto.randomUUID()}/s1`;
+    w.work(w.id, { type: "edit", id: changed, fields } as never, night, "Night shift");
+    w.later(minute);
+    await runner.pass();
+    await w.agents(3);
+    expect(runner.state.runs.map((r) => r.id)).toEqual([plain]);
+    expect(runner.state.again).toMatchObject([{ id: changed, tries: 1 }]);
+    const lines = await preview(w.deps(), runner.state);
+    expect(lines.find((line) => line.startsWith(w.key(changed)))).toContain("would not start");
+    // Once they allow it, it goes on where it was.
+    w.db.sync.allowCloud(w.id, { item: changed });
+    await runner.pass();
+    await w.agents(4);
+    expect(runner.state.runs.map((r) => r.id).sort()).toEqual([changed, plain].sort());
+  },
+  {
+    settings: ({ command, grants }) => ({
+      atOnce: 3,
+      services: { claude: { command, grantFile: grants.Runner, atOnce: 3 } },
+    }),
+  },
+);
+
+trial("a dry run says that work from the cloud waits for the owner (B106, B212)", async (w) => {
+  const id = w.add();
+  const fields = { ...fieldsOf(w.item(id) as Item), description: "Do this instead" };
+  const night = `key-${crypto.randomUUID()}/s1`;
+  w.work(w.id, { type: "edit", id, fields } as never, night, "Night shift");
+  const [first, second] = await preview(w.deps(), emptyState());
+  expect(first).toBe("Nothing would start now.");
+  expect(second).toBe(
+    `${w.key(id)}: would not start, because it was handed out in the cloud, and you haven't allowed agents here to take it.`,
+  );
+});
+
 trial("a folder or branch that isn't the runner's is left as it is (rule 10)", async (w) => {
   const [first, second] = [w.add(), w.add()];
   const [one, two] = [w.key(first), w.key(second)];

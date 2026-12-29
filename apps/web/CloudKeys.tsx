@@ -268,7 +268,8 @@ function MadeKey(o: {
       </h4>
       <p>
         Copy it now. Hub keeps no copy, so it can't show it again. Whoever has the key can use it,
-        so don't put it in a chat or in a file that others see.
+        so don't put it in a chat or in a file that others see. If your computer keeps a clipboard
+        history, as Windows can, delete the key from there too.
       </p>
       <CopyText text={o.made.key} label="the key" />
       <Setup name={o.name} address={o.address} runtime={o.runtime} secret={o.made.key} />

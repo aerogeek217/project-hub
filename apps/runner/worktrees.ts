@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { command, type Reply } from "./command";
+import { findProgram } from "./find";
 import { branchOf } from "./programs";
 import type { ProjectSettings } from "./settings";
 
@@ -25,9 +26,12 @@ export type Made = {
 export class WorktreeError extends Error {}
 
 type Git = (folder: string, args: string[], whole?: boolean) => Promise<Reply>;
-/** Git for one state folder. `noHooks` is a folder that never exists, so no hook is found there. */
+/**
+ * Git for one state folder. `noHooks` is a folder that never exists, so no hook is found there, and
+ * Git itself is never taken from a folder in `never`.
+ */
 const gitWithout =
-  (noHooks: string, stop: AbortSignal): Git =>
+  (noHooks: string, stop: AbortSignal, never: readonly string[]): Git =>
   (folder, args, whole) => {
     const env: NodeJS.ProcessEnv = {};
     // What points Git at another repository would send this to the wrong place.
@@ -42,6 +46,7 @@ const gitWithout =
         timeout: 600_000,
         stop,
         whole,
+        never,
       },
     );
   };
@@ -84,11 +89,12 @@ async function clean(git: Git, path: string) {
   return ok && !out.trim();
 }
 
-export function worktrees(state: string, make = true) {
+/** `never` are the folders where agents work, the projects' own among them. */
+export function worktrees(state: string, make = true, never: readonly string[] = [state]) {
   const root = join(state, "worktrees");
   if (make) mkdirSync(root, { recursive: true, mode: 0o700 });
   const stopped = new AbortController();
-  const git = gitWithout(join(root, "no-hooks"), stopped.signal);
+  const git = gitWithout(join(root, "no-hooks"), stopped.signal, never);
   const commitOf = (folder: string, ref: string) => commitIn(git, folder, ref);
   /** Git may still be at work in it from an earlier start, or was ended before it was done. */
   const notHalf = (one: Listed | undefined, key: string) => {
@@ -198,6 +204,8 @@ export function worktrees(state: string, make = true) {
     },
     /** What is wrong with a project's folder, for the owner, or nothing. */
     async wrong({ id, folder, base }: ProjectSettings) {
+      const { why } = findProgram("git", process.env, never);
+      if (why) return `${why} Install Git, or add its folder to your PATH.`;
       if (!existsSync(folder)) return `The folder of project ${id} isn't there: ${folder}`;
       if (!(await git(folder, ["rev-parse", "--git-dir"])).ok)
         return `The folder of project ${id} isn't a Git repository: ${folder}`;

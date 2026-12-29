@@ -3,6 +3,7 @@ import { closeSync, openSync, writeSync } from "node:fs";
 import { uptime } from "node:os";
 import type { Readable } from "node:stream";
 import { command } from "./command";
+import { findProgram, ofWindows, pathOnly } from "./find";
 
 /**
  * Starting, finding and stopping the programs of runs (B122). No shell reads a word of it. Each
@@ -20,8 +21,11 @@ export type Started = {
   over: Promise<{ code: number | null; failed?: true }>;
   /** Asks it and everything it started to stop, or with `force` ends them. */
   stop: (force: boolean) => Promise<void>;
+  /** Why there was nothing to start, as a sentence for the owner. */
+  why?: string;
 };
 export type Start = (o: {
+  /** Its name or its whole path. A name is never looked up in `cwd` or in `never`. */
   command: string;
   args: string[];
   cwd: string;
@@ -31,6 +35,8 @@ export type Start = (o: {
   onLine: (line: string) => void;
   /** Any output at all. */
   onLife: () => void;
+  /** Other folders where agents work. */
+  never?: readonly string[];
 }) => Started;
 
 const ask = (name: string, args: string[]) =>
@@ -39,11 +45,13 @@ const ask = (name: string, args: string[]) =>
     timeout: windows ? 20_000 : 5000,
   });
 const powershell = (script: string) =>
-  ask("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
+  ask(ofWindows("WindowsPowerShell\\v1.0\\powershell.exe"), [
+    ...["-NoProfile", "-NonInteractive", "-Command", script],
+  ]);
 
 async function stopTree(pid: number, force: boolean) {
   if (windows) {
-    await ask("taskkill", ["/PID", String(pid), "/T", ...(force ? ["/F"] : [])]);
+    await ask(ofWindows("taskkill.exe"), ["/PID", String(pid), "/T", ...(force ? ["/F"] : [])]);
     return;
   }
   try {
@@ -103,15 +111,18 @@ function lines(onLine: (line: string) => void) {
   };
 }
 
-export const start: Start = ({ command, args, cwd, env, log, onLine, onLife }) => {
+const none = { over: Promise.resolve({ code: null, failed: true as const }), async stop() {} };
+export const start: Start = ({ command, args, cwd, env, log, onLine, onLife, never = [] }) => {
+  const { path, why } = findProgram(command, env, [cwd, ...never]);
+  if (!path) return { ...none, why };
   // Only the owner may read it: it holds whatever the agent printed.
   const file = openSync(log, "a", 0o600);
   let left = logBytes;
   let child: ChildProcessByStdio<null, Readable, Readable>;
   try {
-    child = spawn(command, args, {
+    child = spawn(path, args, {
       cwd,
-      env,
+      env: pathOnly(env),
       detached: !windows,
       windowsHide: true,
       shell: false,
@@ -120,7 +131,7 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife }) =
   } catch {
     // Windows refuses some files here, such as a script that needs a shell.
     closeSync(file);
-    return { over: Promise.resolve({ code: null, failed: true }), async stop() {} };
+    return none;
   }
   const { pid } = child;
   const read = lines(onLine);

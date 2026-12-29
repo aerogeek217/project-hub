@@ -25,7 +25,7 @@ Jobs go in the order they came. While a job waits, it says once who has the turn
 
 A job may start another job with `hub-turn`. If they use the same turn, the second runs at once, because the first has the turn already.
 
-**On Windows** a command such as `pnpm` is a script, which has to be started like this: `hub-turn -- cmd /c pnpm test`.
+**On Windows** a command such as `pnpm` is a script, which has to be started like this: `hub-turn -- cmd /c pnpm test`. A name alone is looked up in your PATH, and never in the folder you're in, also by what the job starts itself. To start a program from that folder, write its path, such as `hub-turn -- .\tool.exe`.
 
 ## See who has the turn
 

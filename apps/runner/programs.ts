@@ -126,20 +126,33 @@ const others = new Set(
   ),
 );
 /**
+ * The keys of Hub, Cloudflare and GitHub, by whose they are and what they are, so that one with a new
+ * name is among them (B212). Only those three: a project's tests can need a key of anybody else, and
+ * Claude Code's own sign-in can be a variable too. `HUB` counts at the start alone, since others have
+ * a hub as well, such as Hugging Face.
+ */
+const whose = /^(?:(?:PROJECT_)?HUB|CLOUDFLARE|CF|WRANGLER|TUNNEL|GH)_|(?:^|_)GITHUB_/;
+const isKey =
+  /_(?:KEYS?|TOKENS?|SECRETS?|PASSWORDS?|PASSWD|PASSPHRASE|PAT|CODES?|CREDENTIALS?|CRED|GRANTS?)(?:_|$)/;
+/**
  * The environment a run gets: the runner's own without API keys and paid providers, so that a
- * run can't become a bill unnoticed (rule 7). `left` names the keys and providers taken out.
+ * run can't become a bill unnoticed (rule 7), and without keys that no run needs, since it neither
+ * pushes nor deploys and has a connection to Hub of its own. `left` names the keys and providers
+ * taken out, and `unneeded` those other keys.
  */
 export function programEnv(from: NodeJS.ProcessEnv, allowKeys: boolean) {
   const env: NodeJS.ProcessEnv = {};
   const left: string[] = [];
+  const unneeded: string[] = [];
   for (const [name, value] of Object.entries(from)) {
     // Windows doesn't care how the name of a variable is written.
     const upper = name.toUpperCase();
     if (others.has(upper)) continue;
     if ((keyNames.has(upper) && !allowKeys) || clouds.test(upper)) left.push(name);
+    else if (whose.test(upper) && isKey.test(upper)) unneeded.push(name);
     else env[name] = value;
   }
-  return { env, left: left.sort() };
+  return { env, left: left.sort(), unneeded: unneeded.sort() };
 }
 
 export type Limit = {

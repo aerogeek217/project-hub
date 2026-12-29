@@ -5,6 +5,7 @@ import { constants } from "node:os";
 import { basename } from "node:path";
 import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
+import { findProgram, pathOnly } from "../runner/find";
 import {
   addHeld,
   defaultName,
@@ -157,7 +158,11 @@ function onSignal(signal: NodeJS.Signals) {
   child.kill(signal);
 }
 
-/** Runs the job without a shell and gives its exit code. */
+/**
+ * Runs the job without a shell and gives its exit code. A name alone is looked up in PATH, and never
+ * in the folder this runs in, where Windows would look first (B212). With a slash in it, it's the
+ * caller's own word for one file.
+ */
 function runJob(
   command: string,
   args: string[],
@@ -165,17 +170,20 @@ function runJob(
   began: (pid: number) => void,
 ): Promise<number> {
   return new Promise((done) => {
-    const failed = (error: NodeJS.ErrnoException) => {
-      const why = error.code === "ENOENT" ? "it wasn't found" : (error.code ?? error.message);
+    const refused = (why: string) => {
       const hint =
         process.platform === "win32"
           ? " For a command such as pnpm, write: hub-turn -- cmd /c pnpm"
           : "";
-      say(`couldn't start ${inert(basename(command))}: ${why}.${hint}`);
+      say(`couldn't start ${inert(basename(command))}: ${inert(why)}${hint}`);
       done(exits.start);
     };
+    const failed = (error: NodeJS.ErrnoException) =>
+      refused(error.code === "ENOENT" ? "it wasn't found." : `${error.code ?? error.message}.`);
+    const found = /[\\/]/.test(command) ? { path: command } : findProgram(command, env);
+    if (found.path === undefined) return refused(found.why);
     try {
-      const job = spawn(command, args, { stdio: "inherit", env });
+      const job = spawn(found.path, args, { stdio: "inherit", env: pathOnly(env) });
       // A signal that couldn't be sent comes here too. The job is still running then.
       job.on("error", (error) => job.pid === undefined && failed(error));
       job.on("exit", (code, signal) =>

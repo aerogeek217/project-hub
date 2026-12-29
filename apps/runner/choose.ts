@@ -55,6 +55,7 @@ export type View = {
 };
 const live = (until: string | null | undefined, now: number) => !!until && Date.parse(until) > now;
 const barWords: Record<string, string> = {
+  cloud: "it was handed out in the cloud, and you haven't allowed agents here to take it",
   inactive: "its project is paused or finished",
   held: "it is on hold",
   over: "its time is over",
@@ -172,17 +173,29 @@ export type Verdict =
   | "wait"
   /** It is finished, gone or someone else's. The runner has no more to do with it. */
   | "drop";
-/** The last look at an item before a start. `look` is as the new run's session sees it. */
-export function mayStart(role: Candidate["role"], look: Look | undefined, why: Why): Verdict {
+/**
+ * The last look at an item before a start. `look` is as the new run's session sees it. `openHere` is
+ * whether agents on this computer may take what was handed out in the cloud, and counts only there.
+ */
+export function mayStart(
+  role: Candidate["role"],
+  look: Look | undefined,
+  why: Why,
+  openHere = false,
+): Verdict {
   if (!look || look.triage) return "drop";
   if (look.readOnly) return "wait";
-  if (role === "reviewer") return look.stage !== "Review" ? "drop" : look.hold ? "wait" : "go";
+  // A run that was interrupted may still have it, and finishes what it was given. The owner may still
+  // allow the rest, so that waits. A review waits as well, since to review something is to run it.
+  const shut = look.fromCloud && !look.mine && !openHere;
+  if (role === "reviewer")
+    return look.stage !== "Review" ? "drop" : look.hold || shut ? "wait" : "go";
   if (look.stage !== "To do" && look.stage !== "Doing") return "drop";
   if (look.taken) return "drop";
   // What was handed to someone isn't ready for anybody else. `next` knows its own name.
   if (look.handedTo && why !== "next") return "drop";
   if (look.hold || look.blockedBy || look.reservedBy || look.timeGate || look.later) return "wait";
-  if (waits(look)) return "wait";
+  if (shut || waits(look)) return "wait";
   return look.plan && look.plan !== "approved" ? "wait" : "go";
 }
 

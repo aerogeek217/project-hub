@@ -23,7 +23,7 @@ export function checkout(tag: string) {
     writeFileSync(join(root, name), text);
   };
   cpSync(join(here, "apps/hosting"), join(root, "apps/hosting"), { recursive: true });
-  for (const name of ["package.json", "apps/server/bundle.mjs"])
+  for (const name of ["package.json", "apps/server/bundle.mjs", "apps/runner/find.ts"])
     write(name, readFileSync(join(here, name), "utf8"));
   write("pnpm-lock.yaml", "packages: {}\n");
   write("node_modules/.pnpm/lock.yaml", "packages: {}\n");

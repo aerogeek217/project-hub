@@ -1,9 +1,18 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { ofWindows } from "../../apps/runner/find";
 import { endCommand, system } from "../../apps/runner/processes";
 import { emptyState, lockState, writeState } from "../../apps/runner/state";
 import { evilMark, until, type World, world } from "./fixtures/runnerWorld";
@@ -35,7 +44,7 @@ function begin(
   writeFileSync(file, JSON.stringify({ ...w.settings, ...more }));
   const words = [...under, process.execPath, ...node, script, "--settings", file, ...flags];
   const child = spawn(words[0] ?? "", words.slice(1), {
-    env: { ...process.env, OPENAI_API_KEY: "made-up-value" },
+    env: { ...process.env, OPENAI_API_KEY: "made-up-value", PROJECT_HUB_KEY: "made-up-value" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const said = { out: "", err: "" };
@@ -61,6 +70,7 @@ test(
       expect(dry.said.out).toContain(`${w.key(id)}: would start a worker (claude)`);
       // Which key was left out is said by its name, and never with its value.
       expect(dry.said.out).toContain("OPENAI_API_KEY");
+      expect(dry.said.out).toContain("because no run needs them: PROJECT_HUB_KEY");
       expect(dry.said.out + dry.said.err).not.toMatch(/made-up-value|ExperimentalWarning/);
       expect(dry.said.out).not.toMatch(evilMark);
       expect(existsSync(state)).toBe(false);
@@ -75,6 +85,43 @@ test(
       expect(nowhere.said.err).toContain("isn't a Git repository");
       expect(w.reports.runs()).toEqual([]);
     } finally {
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test.skipIf(process.platform !== "win32")(
+  "without its programs in PATH nothing starts, whatever is in the folder one is in (B212)",
+  async () => {
+    const w = await world();
+    const before = process.cwd();
+    const path = process.env.PATH;
+    try {
+      const id = w.add();
+      for (const name of ["claude.exe", "git.exe"])
+        copyFileSync(ofWindows("whoami.exe"), join(w.repo, name));
+      // Windows leaves the folder out by itself with this one.
+      vi.stubEnv("NoDefaultCurrentDirectoryInExePath", undefined);
+      process.chdir(w.repo);
+      const services = { claude: { command: ["claude"], grantFile: w.grants.Runner } };
+      vi.stubEnv("PATH", `.;${w.repo};${path}`);
+      const dry = begin(w, ["--dry-run"]);
+      expect(await dry.over, dry.said.err).toBe(0);
+      expect(dry.said.out).toContain(`${w.key(id)}: would start`);
+      vi.stubEnv("PATH", ".");
+      const noGit = begin(w);
+      expect(await noGit.over).toBe(2);
+      expect(noGit.said.err).toContain("git isn't in any folder on your PATH. Install Git");
+      const none = begin(w, ["--no-limit"], { services });
+      expect(await none.over).toBe(2);
+      expect(none.said.err).toContain(
+        "claude isn't in any folder on your PATH. Put the full path of its .exe in services.claude.command",
+      );
+      expect(w.reports.runs()).toEqual([]);
+    } finally {
+      process.chdir(before);
+      vi.unstubAllEnvs();
       await w.close();
     }
   },

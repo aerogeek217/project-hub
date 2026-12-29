@@ -3,6 +3,7 @@ import { write } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { drive, type Outside } from "./drive";
+import { findProgram } from "./find";
 import { realHub } from "./hub";
 import {
   clockTime,
@@ -16,7 +17,7 @@ import {
 import { preview, Runner } from "./loop";
 import { system } from "./processes";
 import { programEnv, turnPrefix } from "./programs";
-import { readSettings, type Service, type Settings, SettingsError } from "./settings";
+import { readSettings, type Service, type Settings, SettingsError, workFolders } from "./settings";
 import { emptyState, lockState, makeFolders, readState, StateError } from "./state";
 import { type Worktrees, worktrees } from "./worktrees";
 
@@ -69,6 +70,11 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** What has to be right before anything starts, in the owner's words. */
 async function wrongWith(settings: Settings, trees: Pick<Worktrees, "wrong">) {
+  for (const [name, { command }] of Object.entries(settings.services)) {
+    const { why } = findProgram(command[0] ?? "", process.env, workFolders(settings));
+    if (why)
+      return `${why} Put the full path of its .exe in services.${name}.command, or node and the full path of the program's own script.`;
+  }
   for (const project of settings.projects) {
     const wrong = await trees.wrong(project);
     if (wrong) return wrong;
@@ -77,9 +83,11 @@ async function wrongWith(settings: Settings, trees: Pick<Worktrees, "wrong">) {
 }
 function introduce(settings: Settings) {
   const names = Object.keys(settings.services) as Service[];
-  const { left } = programEnv(process.env, settings.allowKeys);
+  const { left, unneeded } = programEnv(process.env, settings.allowKeys);
   if (left.length)
     say(`Left out of what is started, so that no run is billed by use: ${left.join(", ")}.`);
+  if (unneeded.length)
+    say(`Left out of what is started, because no run needs them: ${unneeded.join(", ")}.`);
   if (settings.turn && !turnPrefix(settings.turn))
     say(
       "Heavy jobs of the agents don't take turns. On Windows that needs the runner to be started with Node 24.",
@@ -107,7 +115,8 @@ async function main(argv: string[]): Promise<number> {
   const end = readLimit(given, began);
   if (given["dry-run"]) {
     const settings = readSettings(resolve(given.settings));
-    const wrong = await wrongWith(settings, worktrees(settings.state, false));
+    const trees = worktrees(settings.state, false, workFolders(settings));
+    const wrong = await wrongWith(settings, trees);
     if (wrong) throw new SettingsError(wrong);
     introduce(settings);
     if (end !== undefined) say(limitLine(end, began, true));
@@ -146,7 +155,7 @@ const read = (args: string[]) =>
   }).values;
 
 async function run(settings: Settings, given: { once?: boolean; forget?: boolean }, end: number) {
-  const trees = worktrees(settings.state);
+  const trees = worktrees(settings.state, true, workFolders(settings));
   const wrong = await wrongWith(settings, trees);
   if (wrong) throw new SettingsError(wrong);
   const clock = { now: Date.now, wait, say };
