@@ -101,7 +101,7 @@ for (const first of ["the lines", "the details"])
     alter(id, "Paint", "Other");
     await store.compareStates(0);
     if (first === "the lines") {
-      expect(store.differs()).toEqual([{ id, title }]);
+      expect(store.differs()).toEqual([{ id, title, changed: true }]);
       loseDetails();
     }
     expect(JSON.stringify(store.get(id))).toContain("Paint");
@@ -139,7 +139,7 @@ test("what was wrong stays so when the details come back, until the owner has it
   expect(store.differs()).toEqual([{ id, title, lost: true }]);
   back();
   await store.compareStates(0);
-  expect(store.differs()).toEqual([{ id, title }]);
+  expect(store.differs()).toEqual([{ id, title, changed: true }]);
   expect(JSON.stringify(store.get(id))).not.toContain("Other");
   expect(store.rebuildState(id)).toBe(true);
   expect(store.differs()).toEqual([]);
@@ -194,7 +194,7 @@ test("a wrong line is found up to the part of the history that the disk doesn't 
     zero("history", (leaves) => leaves - 1);
   });
   await store.compareStates(0);
-  expect(store.differs()).toEqual([{ id, title }]);
+  expect(store.differs()).toEqual([{ id, title, changed: true }]);
   expect(() => store.get(id)).toThrow();
 });
 
@@ -208,9 +208,9 @@ test("a difference is said although the disk fails once in the same look", async
   await store.compareStates(0);
   failing.back();
   expect(failing.met).toEqual([266]);
-  expect(store.differs()).toEqual([{ id, title }]);
+  expect(store.differs()).toEqual([{ id, title, changed: true }]);
   await restart();
-  expect(store.differs()).toEqual([{ id, title }]);
+  expect(store.differs()).toEqual([{ id, title, changed: true }]);
 });
 
 test("a project that can't be read at all costs a write to another one next to nothing", async () => {

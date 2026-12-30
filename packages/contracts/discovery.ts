@@ -132,6 +132,16 @@ export const aiSettings = z.strictObject({
   attempts: z.int().min(0).max(100),
 });
 export type AISettings = z.infer<typeof aiSettings>;
+/**
+ * The models Hub starts with, and their prices in US dollars for a million tokens, as the providers
+ * gave them on 29 December 2026 (PH-105). They are cheap ones, since what Hub asks for is small.
+ * docs/adr/0020-provider-settings.md has the pages. A model that is replaced here goes to `old` in
+ * packages/core/suggest.ts, so that whoever saved it hears of it.
+ */
+const current = {
+  OpenAI: { model: "gpt-6-luna", input: 0.1, output: 0.5 },
+  Claude: { model: "claude-haiku-5-5", input: 0.1, output: 0.5 },
+};
 /** How the AI settings start: off, with prices the owner has to check. */
 export function initialAI(): AISettings {
   return {
@@ -142,8 +152,8 @@ export function initialAI(): AISettings {
     titles: false,
     details: false,
     preferred: "OpenAI",
-    OpenAI: { model: "gpt-4.1-mini", input: 0.4, output: 1.6 },
-    Claude: { model: "claude-sonnet-4-6", input: 3, output: 15 },
+    OpenAI: { ...current.OpenAI },
+    Claude: { ...current.Claude },
     dailyCents: 50,
     attempts: 10,
   };
@@ -248,6 +258,11 @@ export const discovery = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("unlink"), ...target }),
 ]);
 export type Discovery = z.infer<typeof discovery>;
+/**
+ * What costs money and that Hub does without asking first, as the owner agreed to it once, for a
+ * button of theirs. No agent gets it, since nobody would be asked (PH-106).
+ */
+export const withoutAsking: ReadonlySet<unknown> = new Set<Discovery["action"]>(["title"]);
 export type Candidate = z.infer<typeof candidate>;
 export type Report = z.infer<typeof report>;
 export type Selection = z.infer<typeof selection>;

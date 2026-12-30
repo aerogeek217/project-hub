@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Differing } from "../../packages/contracts";
 import { checkStates } from "./catalog";
-import { DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
+import { ChangedHistory, DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
 
 const noBackup =
   "The backup wasn't saved. Check that there's enough free disk space, then try again.";
@@ -70,7 +70,13 @@ function SavedStates() {
       {found.map((one) => (
         <div className="actions" key={one.id}>
           <span>
-            The saved state of <bdi>{one.title}</bdi> doesn't match its history.
+            {one.changed ? (
+              <ChangedHistory of={[one]} />
+            ) : (
+              <>
+                The saved state of <bdi>{one.title}</bdi> doesn't match its history.
+              </>
+            )}
           </span>
           <button type="button" disabled={busy} onClick={() => void rebuild([one])}>
             Rebuild it

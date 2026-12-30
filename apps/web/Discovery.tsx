@@ -627,7 +627,7 @@ export function CoverDesigner({
                 projectId: project.id,
                 revision: project.revision,
               });
-              if (result.kind !== "design") return say(failure(result));
+              if (result.kind !== "design") return say(failure(result, provider));
               const { tone, shape } = result.design;
               const canvas = document.createElement("canvas");
               canvas.width = 960;

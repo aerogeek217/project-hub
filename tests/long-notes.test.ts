@@ -250,7 +250,7 @@ test("a note that goes on from another start than the state has says that they d
   db.close();
   expect(store.differs()).toEqual([]);
   expect(store.notes(projectId, [at.first]).get(at.first)).toBe("Something else");
-  expect(store.differs()).toEqual([{ id: projectId, title: "Shed" }]);
+  expect(store.differs()).toEqual([{ id: projectId, title: "Shed", changed: true }]);
   expect(notes.first).not.toBe("Something else");
 });
 

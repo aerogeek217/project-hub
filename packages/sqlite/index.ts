@@ -59,7 +59,7 @@ import { computerTable, elsewhere, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
 import { ofSqlite, unreadable } from "./damage";
 import { readKept, readPicture, takePicture, writeKept } from "./pictures";
-import { saveBackup } from "./recovery";
+import { keepReplaced, saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
 import { buildStates, markStates, mendStates, savedState, wholeHistory } from "./state";
 import { syncShelf, syncTables } from "./synced";
@@ -991,13 +991,18 @@ export async function openCatalog(
       }, which);
     /**
      * Those whose saved state isn't what their history gives, without the ones that are out of Hub.
-     * `lost` says that details of a folder or a launch are what is missing (B104), and `damaged`
-     * that it is the history that can't be read.
+     * `lost` says that details of a folder or a launch are what is missing (B104), `changed` that it
+     * is most likely the history that isn't as it was (PH-141), and `damaged` that it can't be read.
      */
     function differs(): Differing[] {
-      return state.differs().flatMap(({ projectId: id, lost, damaged }) => {
+      return state.differs().flatMap(({ projectId: id, lost, damaged, changed }) => {
         const title = nameOf(id);
-        const how = { ...(lost ? { lost } : {}), ...(damaged ? { damaged } : {}) };
+        const how = {
+          ...(lost ? { lost } : {}),
+          ...(damaged ? { damaged } : {}),
+          // Without those details nothing can be rebuilt, so the window says that alone.
+          ...(changed && !lost ? { changed } : {}),
+        };
         return title === undefined ? [] : [{ id, title, ...how }];
       });
     }
@@ -1852,15 +1857,26 @@ export async function openCatalog(
       /**
        * Makes a project's saved state anew, and says why that didn't work: there is no room for it,
        * or a part of the file is damaged, and then only a backup helps, as it does when the details
-       * of a folder or a launch are what is missing.
+       * of a folder or a launch are what is missing. What was there is kept in a file beside the
+       * backups, since it can be the better one of the two, and without that nothing is replaced (PH-141).
        */
       rebuildState(projectId: string): true | "full" | "damaged" | "lost" | "failed" {
         try {
-          transaction(db, () => state.rebuild(projectId));
+          const rows = state.rows(projectId);
+          transaction(db, () => {
+            state.rebuild(projectId);
+            if (!rows.length || path === ":memory:") return;
+            const key = db
+              .prepare("SELECT key FROM project_key WHERE projectId=? AND current=1")
+              .get(projectId)?.key;
+            const project = { id: projectId, title: titleOf.get(projectId)?.title, key };
+            keepReplaced(path, project, rows, state.against(projectId, rows));
+          });
         } catch (error) {
           // Nothing brings that back, so it is said in place of what the rebuild was for (B104).
           if (state.foundLost(projectId, error)) return "lost";
-          return error instanceof DiskFull ? "full" : unreadable(error) ? "damaged" : "failed";
+          const full = error instanceof DiskFull || (error as { code?: string }).code === "ENOSPC";
+          return full ? "full" : unreadable(error) ? "damaged" : "failed";
         }
         state.right(projectId);
         return true;

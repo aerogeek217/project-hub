@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { bringDictionary, checkSpelling, dictionary } from "../apps/desktop/spelling";
 
-/* The dictionary Hub brings along, so that a start fetches none (B90, S01). tests/start.mjs starts
+/* The dictionary Hub brings along, so that a start fetches none (B90). tests/start.mjs starts
    the app itself and reads what it asked the network for. */
 const from = "apps/desktop/dictionaries";
 const ours = readFileSync(join(from, dictionary));

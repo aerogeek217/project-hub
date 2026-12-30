@@ -934,6 +934,32 @@ test("a project whose saved state differs is named until the owner has it rebuil
   hub.close();
 });
 
+test("a history that was probably damaged is said, and not that nothing is lost (PH-141)", async ({
+  page,
+}) => {
+  const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
+  await ready(page);
+  const box = page.locator(".may-be-old");
+  await expect(box).toBeEmpty();
+  hub.store.differ(hub.id, 1, "changed");
+  const said =
+    "Part of the history of Radio has probably been damaged on the disk, so some of what you see may be wrong.";
+  await expect(box).toHaveText(
+    `${said} The saved state still has what was there before. If you rebuild it, Hub keeps a copy of the old one with your backups. For help, see Catalog and recovery in Hub's guide.Rebuild it`,
+    soon,
+  );
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText(said);
+  await expect(dialog).not.toContainText("doesn't match its history");
+  await dialog.getByRole("button", { name: "Rebuild it" }).click();
+  await expect(dialog).toContainText("Every saved state matches its history.");
+  await expect(box).toBeEmpty(soon);
+  hub.close();
+});
+
 test("details of a folder that are missing are said, with nothing to press, and not made up (B104)", async ({
   page,
 }) => {
@@ -949,7 +975,7 @@ test("details of a folder that are missing are said, with nothing to press, and 
         { ...at, action: "attach", kind: "folder" },
         { ...place, id: crypto.randomUUID(), rootDevice: "1", device: "1", fileId: "2" },
       );
-      hub.store.differ(hub.id, 1, true);
+      hub.store.differ(hub.id, 1, "lost");
       // As the store gives such an entry when its details aren't there.
       const { list } = hub;
       hub.list = (had) => {

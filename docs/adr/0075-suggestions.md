@@ -16,6 +16,6 @@ Accepted for B146, with H05 and H10. Extends ADR 0020.
 - **Details stand beside the form.** Each goes into its field with a press and comes back out with Undo, and labels join those that are there. Nothing is saved before the form is.
 - **The answer is untrusted.** Main takes plain text of a limited length, a title on one line, and labels of at most 40 characters without a comma, and refuses an answer that has the key in it.
 
-**Rejected.** Filling the fields at once: it would write over what the owner typed. Sending more files of the project: that is more than anyone reads in a confirmation. Suggesting while the owner types: it would cost money and send text nobody asked to send. A title for what agents write: they have a model already, and the guide tells them how to title.
+**Rejected.** Filling the fields at once: it would write over what the owner typed. Sending more files of the project: that is more than anyone reads in a confirmation. Suggesting while the owner types: it would cost money and send text nobody asked to send. A title for what agents write: they have a model already, and the guide tells them how to title. So the once for all approval covers the owner's own button, and an agent that sends the same request is refused, not asked about (PH-106).
 
 **Migration.** The settings file gets `titles` and `details`, which are off when they aren't there. No schema change. Roll back with the build before, after removing both from housekeeping.json, since older builds refuse a setting they don't know.

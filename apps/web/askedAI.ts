@@ -3,6 +3,7 @@ import type { DiscoveryResult } from "../../packages/contracts";
 import type { AIState } from "../../packages/contracts/discovery";
 import { askedFor } from "../../packages/core/suggest";
 import { discover } from "./catalog";
+import { noSuggestion } from "./discoveryWords";
 
 /** What Hub may ask a model for, as main last said. A window asks once, and Settings tells it more. */
 let known: AIState | undefined;
@@ -25,17 +26,14 @@ const watch = (tell: () => void) => {
 };
 
 type Problem = Extract<DiscoveryResult, { kind: "error" }>["reason"];
-/** Why nothing came of it. `nothing` is what the provider gave, when that is the reason. */
-export const failed = (from: string, reason: Problem, nothing: string) =>
-  reason === "quota"
-    ? "This could take you past today's limit. You can raise the limit in Settings, under AI providers."
-    : reason === "cut"
-      ? `${from}'s answer was too long and got cut off. Try again, or choose another model in Settings, under AI providers. You may still be charged for this one.`
-      : reason === "credential" || reason === "disabled"
-        ? "Your AI settings have changed. Check them in Settings, under AI providers."
-        : reason === "changed"
-          ? "Hub is still busy with another request. Try again in a moment."
-          : `${from} didn't suggest ${nothing}.`;
+/** Why nothing came of a suggestion for what the owner types. */
+export const failed = (from: string, reason: Problem) =>
+  noSuggestion(from)[reason] ??
+  (reason === "credential" || reason === "disabled"
+    ? "Your AI settings have changed. Check them in Settings, under AI providers."
+    : reason === "changed"
+      ? "Hub is still busy with another request. Try again in a moment."
+      : "That didn't work, and Hub can't tell why. Try again.");
 
 /** Who is asked for this (B146), or undefined when the owner hasn't turned it on or saved a key. */
 export function useAsked(what: "titles" | "details") {

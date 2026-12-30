@@ -125,11 +125,7 @@ export function SuggestDetails({
       return;
     }
     const reason = result.kind === "error" ? result.reason : "invalid";
-    say(
-      reason === "cancelled"
-        ? "Nothing was sent."
-        : failed(from, reason, "anything usable. Try again, or fill in the details yourself"),
-    );
+    say(reason === "cancelled" ? "Nothing was sent." : failed(from, reason));
     look(reason);
   }
   const rows = names.flatMap((name) => {
