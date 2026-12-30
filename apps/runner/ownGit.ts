@@ -120,7 +120,9 @@ export async function ownGit(
   const [part = "", index = "", objects = "", ...info] = places.out.split(/\r?\n/);
   if (!places.ok || !found.ok || ![part, index, objects].every((one) => one && isNear(one)))
     throw no();
+  // A list of files can also remember which new ones there were, and whoever works there can write that.
   const words = ["-c", "core.splitIndex=false", "-c", "index.sparse=false"];
+  words.push("-c", "core.untrackedCache=false");
   for (const one of found.out.split("\0")) {
     const [key = "", value] = one.split(/\n(.*)/s);
     const name = key.slice("core.".length);

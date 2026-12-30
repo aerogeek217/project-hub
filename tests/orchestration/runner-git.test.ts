@@ -895,6 +895,36 @@ describe("no agent starts among settings that the work brought along", () => {
     expect(await again()).toBe(path);
     expect(await trees.remove(made)).toBe(true);
   });
+  test("a short list of files, one with a memory and long names hold no worktree up", async () => {
+    write("sub/a.txt", "made up\n");
+    commit(repo, "A folder");
+    const ways: Record<string, (path: string) => void> = {
+      // Git gives advice about it.
+      short: (path) => git(path, "sparse-checkout", "set", "--cone", "--sparse-index", "sub"),
+      // Git finds that it remembers the files of a folder with another name.
+      memory: (path) => {
+        git(path, "update-index", "--force-untracked-cache");
+        expect(git(path, "status", "--porcelain")).toBe("");
+      },
+      // It fits, but not while the runner has the folder under a longer name to look at it.
+      long: (path) => {
+        const long = 255 - path.length - 1;
+        const file = `${"d".repeat(24)}/`
+          .repeat(9)
+          .slice(0, long - 20)
+          .replace(/\/$/, "d");
+        write(`${file}/`.padEnd(long, "f"), "made up\n", path);
+        commit(path, "A long name");
+        git(repo, "merge", "-q", "hub/ps-1");
+      },
+    };
+    for (const [how, change] of Object.entries(ways)) {
+      const path = await again();
+      change(path);
+      expect([how, await again().catch(String)]).toEqual([how, path]);
+      expect([how, await trees.remove({ ...work, folder: repo, path })]).toEqual([how, true]);
+    }
+  });
   test("a folder that was made again beside the worktree is named, and nothing is lost", async () => {
     const path = await again();
     write("late.txt", "hours of work\n", path);

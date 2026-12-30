@@ -214,10 +214,12 @@ const ofLists =
   /^(?:warning: (?:unrecognized (?:negative )?pattern|disabling cone pattern matching|your sparse-checkout file may|ignoring overly l|negative patterns are)|use '\\!' for |(?!warning: |error: |fatal: ).* (?:is not a valid attribute name|not allowed): .*:\d+$)/i;
 /**
  * Whether Git warned of something else. What it can't open it leaves out of its answer, and only a warning
- * says so. So after one that isn't known here nobody can say that nothing is missing.
+ * says so. So after one that isn't known here nobody can say that nothing is missing. A hint is advice.
  */
 const isBlind = ({ said = "" }: Reply) =>
-  said.split(/\r?\n/).some((line) => line && !ofLists.test(line));
+  said.split(/\r?\n/).some((line) => line && !line.startsWith("hint: ") && !ofLists.test(line));
+/** Windows has files with longer paths than Git opens by itself, and it should see those too. */
+const longToo = ["-c", "core.longpaths=true"];
 /**
  * A file's name for a line that the owner reads. An agent may have made it up, and one that isn't plain
  * could pass for a part of the sentence.
@@ -571,7 +573,7 @@ export function worktrees(
       // Each name comes after a letter, which is an S for what a sparse checkout leaves out. Of what Git
       // knows itself there are three words more in between, the first of which is the kind of file.
       const list = async () => {
-        const words = ["ls-files", "-t", "--stage", "-z", "--cached", "--others"];
+        const words = [...longToo, "ls-files", "-t", "--stage", "-z", "--cached", "--others"];
         if (!fresh) words.push("--exclude-standard");
         const reply = await git(now, words, { warns: true });
         const { ok, out } = reply;
@@ -750,7 +752,7 @@ export function worktrees(
   const uncommitted = async (own: Own, files: string) => {
     // To look into a submodule Git would go by the settings in there.
     const how = ["--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=dirty"];
-    const reply = await own.git(files, ["status", ...how], { warns: true });
+    const reply = await own.git(files, [...longToo, "status", ...how], { warns: true });
     if (!reply.ok || isBlind(reply) || (await isFilled(own, files))) return undefined;
     return reply.out.split("\0").filter(Boolean);
   };
