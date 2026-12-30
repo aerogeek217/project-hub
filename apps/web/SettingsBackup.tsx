@@ -1,34 +1,19 @@
 import { useState } from "react";
 import type { Differing } from "../../packages/contracts";
+import { BackupFolders } from "./BackupFolders";
 import { checkStates } from "./catalog";
 import { ChangedHistory, DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
 
-const noBackup =
-  "The backup wasn't saved. Check that there's enough free disk space, then try again.";
-/** A manual snapshot of the catalog (B58). */
+/** The backups of the catalog (B58), and whether what Hub saved of each project is right (B160). */
 export function BackupSettings() {
-  const [state, set] = useState("");
-  async function save() {
-    set("Saving…");
-    try {
-      set((await window.portfolio?.backup()) ? "The backup is saved." : noBackup);
-    } catch {
-      set(noBackup);
-    }
-  }
   return (
     <div className="reading settings-backup">
       <p>
-        Save a copy of everything in Hub now. Hub also saves one every day. The copies aren't
-        encrypted, and they stay until you delete them. Keep one somewhere else than on this
-        computer too.
+        Hub saves a copy of everything once a day, and you can save one yourself at any time. The
+        copies aren't encrypted, and Hub never deletes one. It's best to keep them on another disk,
+        in case this one fails.
       </p>
-      <div className="actions">
-        <button type="button" disabled={state === "Saving…"} onClick={save}>
-          Back up now
-        </button>
-        <small role="status">{state}</small>
-      </div>
+      <BackupFolders />
       <SavedStates />
     </div>
   );

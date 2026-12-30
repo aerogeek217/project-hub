@@ -156,7 +156,7 @@ Few steps rewrite anything that was stored. Those up to 13 rebuild the project t
 
 ## Backups and exports
 
-- **A backup** (format 1) is catalog.sqlite, the managed files named by their SHA-256, and a manifest with the schema version, the database's digest and the ordered list of files. The manifest is written last (ADR 0003, 0004).
+- **A backup** (format 1) is catalog.sqlite, the managed files named by their SHA-256, and a manifest with the schema version, the database's digest and the ordered list of files. The manifest is written last (ADR 0003, 0004). Its folder has the date by the computer's own clock, the kind and an ID. The one before an upgrade is always beside the catalog, and the others are in the folder the owner chose.
 - With each backup Hub compares the saved states and computer_entry in the copy with the histories. What differs is said in the copy and in Hub, and the backup counts all the same.
 - Covers and kept pictures are managed files, for old revisions too. Snapshot and restore check that each one that is named is there. Removing a cover only clears the reference.
 - **A restore** goes into a new directory, refuses links, paths that lead out, sizes that are too large and missing files, checks the database, and upgrades the copy. The old one is kept. Folders that aren't there are reported, to be linked again. README has the steps.
@@ -170,6 +170,7 @@ None of these is in the catalog, backups, exports or logs. Deleting one resets i
 | File | What it holds |
 |---|---|
 | harness-v1.json, harness-links-v1.json | Whether harness sessions are on and the port. Manual links from a session to a project and item, removed once the session is gone (ADR 0028) |
+| backups-v1.json | The folder the owner chose for backups, and up to five they had before. Without the file they go beside the catalog, in catalog.sqlite.backups (PH-158) |
 | links-v1.json | Whether links from a chat open here. On without the file, off if it can't be read (B128) |
 | workflow-v1.json, runs-v1.json | What the owner switched on for working with agents. The last 200 agent runs, each for seven days after it ended: IDs, times and fixed words (ADR 0065) |
 | rules-v1.json | Readable only by the owner. One digest for each of their rules, documents and marks, of what they approved here last, and no text. Without the file agents get no rules until the owner has confirmed them (B156) |

@@ -64,7 +64,6 @@ import { claudeEntry, localFolders, localReader } from "../../packages/platform/
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
-import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { AgentRules } from "./agentRules";
 import {
   agentName,
@@ -79,6 +78,7 @@ import {
 } from "./agents";
 import { approvalDesk } from "./approvals";
 import { background, trayPixels } from "./background";
+import { backupDesk } from "./backups";
 import { commitsSource } from "./commits";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
@@ -177,14 +177,23 @@ app
       (projectId) => there(projectId),
       () => [ownHome],
     );
+    // Where backups go, which the owner chooses for this computer (PH-158). Never a client method.
+    let pickFolder: () => Promise<string | undefined> = async () => undefined;
+    const backups = backupDesk({
+      ...{ path, profile: app.getPath("userData"), differs: store.doubt },
+      choose: () => pickFolder(),
+      open: shell.openPath,
+    });
     if (!smoke) {
       const schedule = () =>
-        dailyBackup(path, store.doubt).catch(() =>
-          dialog.showErrorBox(
-            "Hub couldn't make today's backup",
-            "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
-          ),
-        );
+        backups
+          .daily()
+          .catch(() =>
+            dialog.showErrorBox(
+              "Hub couldn't make today's backup",
+              "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
+            ),
+          );
       await schedule();
       setInterval(schedule, 3600000).unref();
     }
@@ -487,7 +496,7 @@ app
       },
       agents: (ids) => agentsHere(agents.status().grants, ids, store.sync.aliasFor),
       rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
-      backup: async () => void (await saveBackup(path, "manual", store.doubt)),
+      backup: async () => void (await backups.save()),
       removed: joined.removed,
       heard: joined.heard,
       changed: () => news(),
@@ -779,11 +788,25 @@ app
       event.authorize();
       if (args.length || smoke) throw Error("Invalid request");
       try {
-        await saveBackup(path, "manual", store.doubt);
+        await backups.save();
         return true;
       } catch {
         return false;
       }
+    });
+    pickFolder = async () => {
+      const picked = await dialog.showOpenDialog(win, {
+        title: "Choose a folder for Hub's backups",
+        properties: ["openDirectory", "createDirectory", "dontAddToRecent"],
+      });
+      return picked.canceled ? undefined : picked.filePaths[0];
+    };
+    ipcMain.handle("portfolio:backups", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || smoke) throw Error("Invalid request");
+      const reply = await backups.request(args[0]);
+      authorize(event);
+      return reply;
     });
     register("publish", publishAsked(publishing));
     register("checkLocations", async (event, ...args) => {

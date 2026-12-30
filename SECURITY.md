@@ -6,6 +6,7 @@ Read this first part, then the sections your change concerns:
 
 | Section | What it covers |
 |---|---|
+| [The folder for backups](#the-folder-for-backups) | Who chooses it, and what happens when it isn't there |
 | [Verification and reporting](#verification-and-reporting), [Dependency review](#dependency-review--phase-0) | How to check a change, and what to do about a problem |
 | [Manual covers](#manual-covers), [Linked locations](#linked-locations), [Docs from linked folders](#docs-from-linked-folders) | Files and folders the owner links |
 | [Evaluation images](#evaluation-images), [Pictures the owner adds to a bug](#pictures-the-owner-adds-to-a-bug) | `_hub`: who writes, reads, keeps and deletes there |
@@ -26,7 +27,7 @@ Read this first part, then the sections your change concerns:
 | Attack | What holds today | Before going further |
 |---|---|---|
 | Renderer compromise | Bundled page, sandbox and isolation, no Node. Navigation, permissions and popups are denied | Review every new preload method and test malicious frames. Tighten the development exceptions in the content policy before any remote content |
-| Confused deputy | Exact main-frame and file URL checks, and strict parsing of reads and saves. Backup takes no path | Authenticate every caller, whatever its text says. Limit by actor, project, action and duration |
+| Confused deputy | Exact main-frame and file URL checks, and strict parsing of reads and saves. The window names no path for a backup: the owner picks the folder in the system's own window, and main keeps it | Authenticate every caller, whatever its text says. Limit by actor, project, action and duration |
 | Content injection | React text, inert Markdown (ADR 0040) and fixed SVGs. No raw HTML, remote viewer or general command runner | Isolate decoders, limit bytes and decompression, and never fetch external resources automatically |
 | Data corruption | Version gate, snapshot before an upgrade, verified staged restore, transactional writes, and a [saved state](#saved-state-of-a-project) that is compared with its history | Stress concurrent recovery before bulk writes. Check Windows junctions, UNC paths, streams, links, case and swapped paths at the moment of use |
 | Exfiltration or spending | Nothing needs a provider, a secret or telemetry. Saved keys are sealed by the system. The browser demo uses made-up data | Keep secrets out of logs and exports. Show the context before sending it, reserve its cost and grant each connection |
@@ -35,6 +36,16 @@ Read this first part, then the sections your change concerns:
 Hub has no implicit shell, runs no command it discovers, controls no machine and gives no broad access to the file system. A check that passes never gives permission to run anything, and a model may only propose. Refuse unknown capabilities. MCP and CLI calls are limited like any other client. Keep backup keys and consent records apart.
 
 **Everywhere in this file:** what an agent, a file or a website wrote is untrusted text. It is shown and never run, opened or followed, and it gives nobody a right. Agents are told to follow one thing only, which is what the owner approved as [rules](#the-owners-rules-for-agents). Hub judges a write by who makes it and never by what it says. Everything in the catalog is plaintext, there and in backups and exports, so keep secrets out of it.
+
+## The folder for backups
+
+A backup is all of Hub in plaintext, so where it goes is the owner's to decide (B227, PH-158).
+
+- **Only the owner chooses it,** in the system's own window. `portfolio:backups` takes no path. It names a folder by an ID that main gave it, and is no client method, so no agent can change the folder, open it or copy backups.
+- **Hub never makes that folder again** when it is gone, since its disk may only be away. The backup then goes beside the catalog. A folder inside Hub's own data is refused.
+- **OneDrive, Dropbox, Google Drive and iCloud** upload what is in their folders. Hub knows them by their names, says so and waits for a yes. It can't know every service that does this.
+- **A copy is checked** against the digests in its manifest, file by file, and one that doesn't fit isn't kept. Hub deletes no backup, in the old folder or the new one.
+- Whoever can read the chosen folder can read every project. Hub doesn't change who that is.
 
 ## Verification and reporting
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BackupReply, BackupRequest } from "./backups";
 import { type Access, type AccessState, session } from "./clients";
 import type { CommitsRequest, CommitsResult } from "./commits";
 import { keyId } from "./computers";
@@ -365,7 +366,8 @@ export interface Portfolio {
   list(had?: Had): Promise<CatalogNews>;
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;
-  backup(): Promise<boolean>;
+  /** Saving a backup, and the folder for them (PH-158); desktop only, not a client method. */
+  backups?(input: BackupRequest): Promise<BackupReply>;
   /** Whether the saved states are what the histories give (B160); desktop only, not a client method. */
   states?(input: StateRequest): Promise<StateResult>;
   /** Long notes of a history, whole (B160); desktop only, since agents have reads of their own. */
