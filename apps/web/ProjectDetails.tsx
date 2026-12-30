@@ -657,6 +657,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
       {entries.slice(0, limit).map((entry) => {
         const { github, location, computer } = entry;
         const paths = [location?.before?.path, location?.after?.path].filter((path) => !!path);
+        const same = paths.length > 1 && paths[0] === paths[1];
         return (
           <article key={entry.revision}>
             <small>{moment(entry.at)}</small>
@@ -670,10 +671,12 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
               <p>
                 {location.before
                   ? location.after
-                    ? "Linked folder changed: "
+                    ? same
+                      ? "Now linked as a Git repository: "
+                      : "Linked folder changed: "
                     : "No longer linked: "
                   : "Linked: "}
-                <bdi>{paths.join(" → ")}</bdi>
+                <bdi>{(same ? paths.slice(1) : paths).join(" → ")}</bdi>
               </p>
             )}
             {computer && <p>This computer doesn't have the details.</p>}

@@ -64,7 +64,7 @@ export type PullsSourceOptions = {
   /** Whether the owner took a project out of Hub, whose permission then waits for it (B145). */
   removed?(projectId: string): boolean;
   /** Links a repository to the project in the catalog. Throws `Conflict` when the project changed. */
-  record(projectId: string, revision: number, remote: Remote): unknown;
+  record(projectId: string, revision: number, remote: Remote, agent?: string): unknown;
   keys: GithubKeys;
   request: typeof fetch;
   now?: () => number;
@@ -549,9 +549,10 @@ export function pullsSource(o: PullsSourceOptions) {
     return serial(queueOf(account), () => readAndLink(cmd, account, stopped));
   }
   async function readAndLink(
-    cmd: Extract<PullsRequest, { type: "link" }>,
+    cmd: Omit<Extract<PullsRequest, { type: "link" }>, "type">,
     account: string,
     stopped: (why: GithubStop) => PullsResult,
+    by?: { agent: string; holds: () => boolean },
   ) {
     open();
     const p = projectOf(cmd.projectId);
@@ -562,7 +563,7 @@ export function pullsSource(o: PullsSourceOptions) {
     if (within(used.refusedAt, pauseMs, now())) return stopped("refused");
     // What agents write about the project meanwhile is no reason to refuse this (B141).
     const newest = () => untouched(projectOf(p.id), cmd.revision, "github");
-    const holds = () => same(used) && !!newest();
+    const holds = () => same(used) && !!newest() && (by?.holds() ?? true);
     const got = await guarded({ projectId: p.id, account }, holds, async (options) => {
       const secret = await keys.open(used);
       options.signal.throwIfAborted();
@@ -578,10 +579,10 @@ export function pullsSource(o: PullsSourceOptions) {
     keys.note(used, got.key);
     if (got.problem?.reason === "public") published(cmd.repo);
     if (!got.remote) return stopped(got.problem?.reason ?? "unreadable");
-    const left = same(used) && newest();
+    const left = holds() && newest();
     if (!left) return late();
     try {
-      await o.record(p.id, left.revision, got.remote);
+      await o.record(p.id, left.revision, got.remote, by?.agent);
     } catch (error) {
       if (error instanceof Conflict || error instanceof SyncClosed) return stopped("changed");
       throw error;
@@ -730,6 +731,23 @@ export function pullsSource(o: PullsSourceOptions) {
       const allowed = permission(p);
       const queue = allowed?.key ? queueOf(accountOf(allowed.repo)) : p.id;
       return serial(queue, () => check(p.id, itemIds, !!cmd.refresh));
+    },
+    /**
+     * Links the private repository that the project's own folder belongs to, for an agent on this
+     * computer (PH-186). It isn't on any channel: agentLinks.ts alone calls it, with a name that it
+     * read from the folder. It needs a key that the owner saved for the account.
+     */
+    async linkFor(
+      cmd: { projectId: string; revision: number; repo: string },
+      by: { agent: string; holds: () => boolean },
+    ): Promise<GithubStop | undefined> {
+      open();
+      const { id } = projectOf(cmd.projectId);
+      const account = accountOf(cmd.repo);
+      if (!keys.held(account)) return "missing";
+      const stopped = (why: GithubStop) => view(id, [], why);
+      const run = () => readAndLink(cmd, account, stopped, by);
+      return (await serial(queueOf(account), run)).stopped;
     },
     /** The owner's GitHub keys, for the window: saved, replaced or removed, never shown. */
     async keys(input: unknown, confirm: Confirm): Promise<GithubKeysResult> {

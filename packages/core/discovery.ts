@@ -7,7 +7,7 @@ import {
   selection,
 } from "../contracts/discovery";
 import type { Location } from "../contracts/locations";
-import { applyChange, Conflict, details } from "./index";
+import { applyChange, by, Conflict, details } from "./index";
 import { applyLocation } from "./locations";
 
 // Tiny offline nearest-neighbour model. Input vocabulary is only known marker types.
@@ -69,12 +69,13 @@ export function recordRemote(
   revision: number,
   value: Remote | null,
   at: string,
+  agent?: string,
 ) {
   if (!current || current.revision !== revision) throw new Conflict();
   const data = details(current);
   return extended(current.history, { ...current, revision: revision + 1 }, [
     {
-      actor: "Owner",
+      ...by(agent),
       before: data,
       after: data,
       revision: revision + 1,

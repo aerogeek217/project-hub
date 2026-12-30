@@ -45,6 +45,7 @@ async function desk() {
     ...{ path, profile, opened, usual: `${path}.backups` },
     ask: (input: unknown) => d.request(input),
     daily: () => d.daily(),
+    places: () => d.places(),
     choose(dir: string | undefined) {
       picks = dir;
       return d.request({ do: "choose" });
@@ -268,6 +269,19 @@ test("a folder that a service uploads only counts once the owner says so", async
   expect((await d.ask({ do: "look" })).folders[0].folder).toBe(d.usual);
   await d.choose(drive);
   expect((await d.ask({ do: "use" })).folders[0].folder).toBe(drive);
+});
+
+test("Hub knows every place its backups are in, so that no agent links one (PH-186)", async () => {
+  const d = await desk();
+  expect(await d.places()).toEqual([]);
+  await d.daily();
+  expect(await d.places()).toEqual([d.usual]);
+  const [first, second] = [folder(), folder()];
+  for (const one of [first, second]) await d.choose(one);
+  expect((await d.places()).sort()).toEqual([d.usual, first, second].sort());
+  // One that isn't there now can neither hold a folder that is nor lie in it.
+  rmSync(first, { recursive: true });
+  expect((await d.places()).sort()).toEqual([d.usual, second].sort());
 });
 
 test("the window can name no folder, only one that Hub told it of", async () => {

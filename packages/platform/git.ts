@@ -32,6 +32,17 @@ export async function gitStatus(ref: Location): Promise<Status> {
   }
 }
 
+/**
+ * The repository on GitHub that a linked Git folder belongs to: its `origin`, or its first remote
+ * where none has that name (PH-186). Nothing when it has none there. It throws when it can't be read.
+ */
+export async function repositoryOf(ref: Location): Promise<string | undefined> {
+  if (ref.kind !== "git" || ref.platform !== process.platform) throw Error("Invalid root");
+  const device = BigInt((await inspectLocation(ref.path, "git", ref)).device);
+  const git = new Folder(join(ref.path, ".git"), device, new Budget(5_000));
+  return tracking(git.read("config", 1024 * 1024)?.data.toString() ?? "", "")?.repo;
+}
+
 // Read only simple local remote and upstream declarations. Never resolve includes or rewrites.
 export function tracking(config: string, branch: string): Status["tracking"] {
   const urls = new Map<string, string>();

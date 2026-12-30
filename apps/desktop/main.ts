@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { get } from "node:http";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   app,
@@ -65,6 +65,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { readPicture } from "../../packages/sqlite/pictures";
+import { agentLinks } from "./agentLinks";
 import { AgentRules } from "./agentRules";
 import {
   agentName,
@@ -782,7 +783,9 @@ app
       )
         return { ok: false, reason: "invalid" };
       const jpeg = args[1];
-      return through(() => saveReply(() => store.save(parsed.data, jpeg, agentName(event))));
+      return through(() =>
+        saveReply(() => store.save(parsed.data, jpeg, agentName(event)), agentName(event)),
+      );
     });
     register("cover", (event, ...args) => {
       event.authorize();
@@ -825,6 +828,18 @@ app
         await Promise.all(project.locations.map(async (r) => [r.id, await checkLocation(r)])),
       );
     });
+    // What an agent links by itself, for its own project (PH-186, ADR 0207).
+    const linking = agentLinks({
+      store,
+      places: async () => ({
+        home: ownHome,
+        hub: [profile, dirname(hubRoot), hubRoot, ...(await backups.places())],
+      }),
+      withKey: pulls.linkFor,
+      linked: pulls.tidy,
+      request: askGithub,
+      through,
+    });
     register("manageLocation", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || smoke) throw Error("Invalid request");
@@ -850,6 +865,8 @@ app
           });
         },
       };
+      if (event.client && linking.takes(args[0]))
+        return linking.run(event, args[0], prompts.confirm);
       return manageLocation(store, args[0], prompts, through);
     });
     let granting = false;

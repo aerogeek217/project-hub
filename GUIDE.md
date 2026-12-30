@@ -54,7 +54,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 |---|---|---|
 | **Decision** | A question from an agent, a suggested requirement, or a project you wanted to come back to | For a question, **Answer** with an option or in your words, **Ask a question…**, or **Dismiss**. For a requirement, **Approve the requirement**, **Edit…** or **Drop**, see [Requirements](#requirements). For a project, **Snooze 7 days** or open it |
 | **Review** | Finished work to review, or a plan before an agent starts | **Approve and close**, **Approve with follow-ups…** or **Send back to fix…**. For a plan, **Approve and start** or **Send back…** |
-| **Permission** | Something an agent may only do with your yes, such as linking a folder | **Allow…**, then confirm, or **Deny…** with a comment |
+| **Permission** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
 | **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, a message there with `@Owner` in it, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as read** if you don't have to answer |
 | **Session** | A session that waits for you | Answer it where it runs |
@@ -522,6 +522,8 @@ Open a project's **Details**, expand **Folders and repositories**, then choose *
 
 If a drive is away, go on in Hub, and refresh once it's back. Hub moves no folders. If you moved one, choose **Change link** and compare both paths. **Unlink** takes only the link away. Neither changes your files. Hub doesn't back up what is in the folders, so do that yourself.
 
+**Agents can link their own project's folder** without asking you, if it's a Git repository on this computer that no other project has. They can link its GitHub repository too. The project's history says which agent did it. They still need your yes to change or remove a link, or to link something again that you unlinked.
+
 ## Import projects
 
 Choose **Import projects…** in the search or under **…** on Projects, and pick a folder. Hub looks for signs of projects, such as Git, code, electronics, CAD, readmes and photos, and shows what it finds as a tree. **Only what you select is imported,** and your files are never changed.
@@ -551,7 +553,7 @@ Open a project's **Details** and expand **Git and GitHub**.
 - **Compare with GitHub** asks GitHub once whether your branch has the same last commit. For a private repository copy a token that can only read and choose **Compare using token**.
 - **Link this repository** keeps the public facts of a repository, given as owner/name. **Refresh** reads them again. **Unlink** removes the link.
 
-Hub asks before each request, and never fetches, pushes or changes a repository.
+Hub asks you before each request, except when an agent links the repository that its project's folder belongs to. For a private repository that needs a key you've saved, as described below. Hub never fetches, pushes or changes a repository.
 
 ### See whether finished work is merged
 

@@ -6,7 +6,7 @@ import {
   LocationError,
   location,
 } from "../contracts/locations";
-import { Conflict, details } from "./index";
+import { by, Conflict, details } from "./index";
 import { foldPath } from "./paths";
 
 export function sameDirectory(left: Location, right: Location) {
@@ -18,6 +18,18 @@ export function duplicate(a: Location, b: Location) {
   if (a.platform !== b.platform) return false;
   return sameDirectory(a, b) || foldPath(a.path, a.platform) === foldPath(b.path, b.platform);
 }
+/** The same folder in the same place, so nobody moved or replaced it. */
+export const samePlace = (a: Location, b: Location) =>
+  sameDirectory(a, b) && foldPath(a.path, a.platform) === foldPath(b.path, b.platform);
+/**
+ * Whether the project had this folder and it was unlinked. Only the owner can do that, so an agent
+ * doesn't link it again without asking them (PH-186).
+ */
+export const tookOut = (p: Pick<Project, "history">, folder: Location) =>
+  p.history.some(
+    ({ location: d }) =>
+      !!d?.before && duplicate(d.before, folder) && !(d.after && duplicate(d.after, folder)),
+  );
 export function previousLocation(current: Project | undefined, action: LocationAction) {
   if (!current || current.id !== action.projectId || current.revision !== action.expectedRevision)
     throw new Conflict();
@@ -31,10 +43,14 @@ export function propose(
   action: LocationAction,
   candidate: Location | null,
 ): LocationDelta {
-  const before = previousLocation(current, action);
-  if (action.action === "detach") return { before, after: null };
-  const kind = action.action === "attach" ? action.kind : before?.kind;
+  const had = previousLocation(current, action);
+  if (action.action === "detach") return { before: had, after: null };
+  const kind = action.action === "attach" ? action.kind : had?.kind;
   const selected = location.parse(candidate);
+  // A plain folder that is linked as the repository it is becomes one, in the same place (PH-186).
+  const plain = (r: Location) => r.kind === "folder" && duplicate(r, selected);
+  const before =
+    action.action === "attach" && kind === "git" ? (current.locations.find(plain) ?? null) : had;
   if (selected.kind !== kind) throw new LocationError("invalid-git");
   if (!before && current.locations.length >= 64) throw new LocationError("limit");
   const after = { ...selected, id: before?.id ?? selected.id };
@@ -55,11 +71,12 @@ export function applyLocation(
   action: LocationAction,
   candidate: Location | null,
   at: string,
+  agent?: string,
 ) {
   const delta = propose(current, action, candidate);
   const revision = current.revision + 1;
   const data = details(current);
-  const item = { revision, at, actor: "Owner", before: data, after: data, location: delta };
+  const item = { revision, at, ...by(agent), before: data, after: data, location: delta };
   const locations = updateList(current.locations, delta);
   return extended(current.history, { ...current, revision, locations }, [item]);
 }

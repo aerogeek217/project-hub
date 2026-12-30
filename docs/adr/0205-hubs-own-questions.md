@@ -21,7 +21,7 @@ Before something that only the owner may allow, Hub asks outside its page, so th
 | Give an agent access, for an hour, until Hub quits or for good | An agent could let in another one |
 | Allow a command that a Claude Code session asks for | It runs on the computer |
 | Allow a scan, a shortcut to a program, a paid request or a provider's key | It reads folders, starts programs or costs money |
-| Link, move or open a folder | It changes or reads files outside Hub |
+| Link, move or open a folder, but for the Git repository an agent links for its own project (ADR 0207) | It changes or reads files outside Hub |
 | Link a private repository, save or remove a GitHub key | It uses the owner's GitHub account |
 | Choose what is published, save or remove its key | It puts files on the internet |
 | Join or remove a computer, leave the server | It decides who reads the projects |

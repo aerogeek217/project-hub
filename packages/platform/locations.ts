@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat } from "node:fs/promises";
-import { join, parse, sep } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { dirname, join, normalize, parse, sep } from "node:path";
 import { type Availability, type Location, LocationError } from "../contracts/locations";
 
 function unsafe(): never {
@@ -22,6 +22,12 @@ export function validatePath(path: string, platform: string) {
     )
       unsafe();
   }
+}
+/** A path as an agent may write it, with `/` on Windows or a separator at the end, as Hub keeps it. */
+export function plainPath(path: string) {
+  const plain = normalize(path);
+  const { root } = parse(plain);
+  return plain.length > root.length && plain.endsWith(sep) ? plain.slice(0, -1) : plain;
 }
 function absent(error: unknown) {
   const code = (error as NodeJS.ErrnoException)?.code;
@@ -93,6 +99,50 @@ async function inspect(
     platform: process.platform,
     id: previous?.id ?? randomUUID(),
   };
+}
+/** Whether a folder's `.git` is a file, as in a worktree or a submodule. */
+export async function isWorktree(path: string) {
+  try {
+    return (await lstat(join(path, ".git"))).isFile();
+  } catch {
+    return false;
+  }
+}
+/** What tells a folder from any other, for it and each one above it, however the path is written. */
+async function chain(path: string) {
+  const all: string[] = [];
+  for (let at = path; ; at = dirname(at)) {
+    const { dev, ino } = await lstat(at, { bigint: true });
+    all.push(`${dev}:${ino}`);
+    if (dirname(at) === at) return all;
+  }
+}
+/**
+ * Why an agent can't link a folder by itself (PH-186): it is a whole drive, it is or holds the
+ * owner's home folder, or it is, holds or lies in one of Hub's own. A folder of those that isn't
+ * there is passed over. If one can't be looked at, this throws, and nothing is linked.
+ */
+export async function ownPlace(
+  folder: Pick<Location, "path">,
+  places: { home: string; hub: readonly string[] },
+): Promise<"drive" | "home" | "hub" | undefined> {
+  if (parse(folder.path).root === folder.path) return "drive";
+  const above = await chain(folder.path);
+  const at = above[0] ?? "";
+  const real = async (path: string) => {
+    try {
+      return await chain(await realpath(path));
+    } catch (error) {
+      if (absent(error)) return undefined;
+      throw error;
+    }
+  };
+  if ((await real(places.home))?.includes(at)) return "home";
+  for (const path of places.hub) {
+    const hub = await real(path);
+    if (hub && (hub.includes(at) || above.includes(hub[0] ?? ""))) return "hub";
+  }
+  return undefined;
 }
 export async function inspectLocation(path: string, kind: Location["kind"], previous?: Location) {
   try {
