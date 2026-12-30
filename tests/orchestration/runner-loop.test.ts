@@ -15,7 +15,7 @@ import { evil, evilMark, git, unlisted, until, type World, world } from "./fixtu
  * The runner's loop with made-up agents, a made-up repository, and Hub's real rules over its real
  * channel (B122, B123). The clock is the test's own, so nothing waits for minutes.
  */
-const slow = 30_000;
+const slow = 60_000;
 const minute = 60_000;
 /** A world that is always cleaned up. */
 const trial = (

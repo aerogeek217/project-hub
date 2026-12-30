@@ -38,6 +38,7 @@ import {
   signalIn,
   turnPrefix,
 } from "./programs";
+import { noteStarted, type Ran, type Rest, stillRuns } from "./rest";
 import {
   type ProjectSettings,
   type Role,
@@ -235,6 +236,14 @@ export class Runner {
   private said = new Map<string, string>();
   /** Items that were refused: until when, and what that hung on. */
   private refused = new Map<string, { until: number; stand: string }>();
+  /** Every agent of this start, for what the runner says at its end. */
+  private ran: Ran[] = [];
+  /** Looking at what those that are being stopped have started, while that goes on. */
+  private seeing?: Promise<void>;
+  /** Whether it has said what still runs, or won't, since the owner wants it to end at once. */
+  private saidRuns = false;
+  /** The computer's clock was set back, so times don't show what came first. */
+  private turned = false;
   private d: Deps;
   constructor(d: Deps) {
     this.d = { ...d, say: quietly(d.say) };
@@ -309,6 +318,7 @@ export class Runner {
     for (const [i, r] of runs.entries()) {
       // While it goes on, or may, a second program for the same run would work beside it.
       if (there[i]) continue;
+      this.wasLeft(r);
       this.left.delete(r.run);
       state.runs = state.runs.filter((other) => other !== r);
       if (r.role === "coordinator" || !r.id || !r.key) {
@@ -324,6 +334,13 @@ export class Runner {
       }
       this.save();
     }
+  }
+  /** Remembers an agent of an earlier runner that has ended, for what it may have left running. */
+  private wasLeft(r: RunState) {
+    const { pid = r.pid, began = r.began ?? r.at } = this.left.get(r.run) ?? {};
+    if (pid === undefined || this.d.system.restarted(began)) return;
+    const ended = this.d.now();
+    this.ran.push({ pid, from: began, to: began, ended, seen: new Map(), earlier: true });
   }
   /** The program of a run that an earlier runner started, if it still runs. */
   private async find(r: RunState) {
@@ -460,6 +477,7 @@ export class Runner {
     const at = this.d.now();
     const slept = Math.max(0, at - this.looked - second);
     if (slept > nap || at < this.looked) {
+      if (this.looked - at > second) this.turned = true;
       const moved = (time: number) => Math.min(time + slept, at);
       for (const one of this.live.values()) {
         one.life = moved(one.life);
@@ -532,8 +550,24 @@ export class Runner {
     one.asked = this.d.now();
     one.run.stopped = why;
     void one.program.stop(false);
+    this.see();
     const because = stopWords[why === "owner" ? this.why : why];
     return [`${one.run.key ?? "The coordinator"}: stopping, because ${because}.`];
+  }
+  /**
+   * Notes what the agents have started, while those that are being stopped are still there. Later on
+   * nothing may show any more who started a program.
+   */
+  private see() {
+    this.seeing ??= this.d.system
+      .list()
+      .then((all) => {
+        if (all !== "unknown") for (const ran of this.ran) if (!ran.ended) noteStarted(all, ran);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.seeing = undefined;
+      });
   }
   private end(one: Live, why: NonNullable<RunState["stopped"]>) {
     for (const line of this.ask(one, why)) {
@@ -1018,6 +1052,7 @@ export class Runner {
       return undefined;
     }
     const one: Live = { run, life: now(), told: now(), program: { async stop() {}, over: never } };
+    const from = now();
     one.program = system.start({
       command,
       args: [...first, ...args],
@@ -1037,12 +1072,17 @@ export class Runner {
       },
     });
     this.live.set(run.run, one);
+    const { pid } = one.program;
+    const mine: Ran = { pid: pid ?? 0, from, to: now(), seen: new Map() };
+    if (run.key) mine.key = run.key;
+    if (pid !== undefined) this.ran.push(mine);
     // At once, since the next line may say that it stops.
     this.d.say(
       one.program.why ??
         `${run.key ? `${run.key}: started` : "Started"} ${roleWords[run.role]} (${run.service}).`,
     );
-    void one.program.over.then(({ code, failed }) => {
+    void one.program.over.then(({ code, failed, at }) => {
+      mine.ended = at ?? now();
       run.over = {
         code,
         ...(failed ? { failed } : {}),
@@ -1162,7 +1202,7 @@ export class Runner {
    */
   stop(why?: Why): Promise<void> {
     // Whatever stops it may find that out in the middle of stopping, such as a full disk.
-    if (!this.stopping) this.stopped = this.halt(why);
+    if (!this.stopping) this.stopped = this.halt(why).finally(() => this.sayRuns());
     return this.stopped ?? Promise.resolve();
   }
   private async halt(why?: Why) {
@@ -1249,6 +1289,52 @@ export class Runner {
     const so = r.key && "its claim stays";
     this.d.say(pid === undefined ? unseen(r, so) : unended(r, pid, so));
   }
+  /**
+   * Says whether anything that the agents started still runs, as its last word. It ends none of it,
+   * because a number alone doesn't show for certain whose a program is.
+   */
+  private async sayRuns() {
+    const { say, system, wait } = this.d;
+    const own = this.ran.some((one) => !one.earlier);
+    if (!this.ran.length || this.saidRuns) return;
+    await this.seeing;
+    const find = async () => {
+      const all = await system.list();
+      return all === "unknown" ? all : stillRuns(all, this.ran);
+    };
+    let found = await find();
+    const some = found !== "unknown" && found.ours.length + found.maybe.length > 0;
+    // What an agent used, such as Hub's client, may need a moment to end after it.
+    if (some && this.grace === patience) {
+      await wait(3 * second);
+      found = await find();
+    }
+    if (this.saidRuns) return;
+    this.saidRuns = true;
+    const { ours, maybe }: Rest = found === "unknown" ? { ours: [], maybe: [] } : found;
+    for (const one of ours) {
+      this.trouble = true;
+      say(
+        `${one.key ?? "The coordinator"}: ${named(one)}, which its agent started, is still running. To end it, type: ${endCommand(one.pid, one.leads)}`,
+      );
+    }
+    if (found === "unknown" || this.turned) {
+      const why = found === "unknown" ? "the computer didn't answer" : "its clock was set back";
+      const what = ours.length ? "anything else" : "anything";
+      if (own)
+        say(
+          `The runner can't tell whether ${what} that its agents started is still running, because ${why}. To make sure, restart the computer.`,
+        );
+    } else if (maybe.length) {
+      const names = maybe.slice(0, mostNamed).map(named).join(", ");
+      const more = maybe.length > mostNamed ? ` and ${maybe.length - mostNamed} more` : "";
+      say(
+        `The runner can't tell whether an agent started these, which are still running: ${names}${more}. They began while one was at work. Look at them ${lookAt} before you end any.`,
+      );
+    } else if (own && !ours.length && !this.live.size)
+      // An agent that couldn't be ended was named above, and what it started goes on with it.
+      say("The runner found nothing still running that its agents started.");
+  }
   /** Gives programs less time to end, such as when the system gives the runner little. */
   hurry(grace: number) {
     this.grace = Math.min(this.grace, grace);
@@ -1258,8 +1344,10 @@ export class Runner {
    * has been told, or after a moment. What it couldn't look at by then is named.
    */
   async kill() {
-    const { system, wait } = this.d;
+    const { say, system, wait } = this.d;
     this.stopping = true;
+    const looked = this.saidRuns;
+    this.saidRuns = true;
     const ends = [...this.live.values()].map((one) => one.program.stop(true));
     const unsure = new Set(this.state.runs.filter((r) => !r.over && !this.live.has(r.run)));
     for (const r of unsure) {
@@ -1278,8 +1366,16 @@ export class Runner {
     }
     await Promise.race([Promise.allSettled(ends), wait(killWait)]);
     for (const r of unsure) this.sayStays(r);
+    if (!looked && this.ran.some((one) => !one.earlier))
+      say("The runner didn't look whether anything else that its agents started is still running.");
   }
 }
+/** How many programs are named that may be an agent's. */
+const mostNamed = 20;
+const lookAt = process.platform === "win32" ? "in Task Manager" : "with ps";
+/** A program's name and number. An agent may have made up the name, so only a plain one is shown. */
+const named = ({ name, pid }: { name: string; pid: number }) =>
+  `${/^[\w.+-]{1,40}$/.test(name) ? name : "a program"} (${pid})`;
 /** What the owner reads about a program that nothing ends, and how they can end it. */
 const unended = ({ key }: RunState, pid: number, so?: string) =>
   `${key ?? "The coordinator"}: its agent couldn't be ended and may still be working${so ? `, so ${so}` : ""}. To end it yourself, type: ${endCommand(pid)}`;

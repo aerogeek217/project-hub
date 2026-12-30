@@ -234,6 +234,37 @@ test(
 );
 
 test(
+  "its last lines name what an agent left running, which goes on (PH-120)",
+  async () => {
+    const w = await world();
+    let left: number[] = [];
+    try {
+      const id = w.add();
+      w.everyone({ apart: true, exit: 0 });
+      const { over, said } = begin(w, ["--once", "--for", "1h"]);
+      const code = await over;
+      const [run = ""] = w.reports.runs().map((r) => r.run);
+      left = JSON.parse(readFileSync(join(w.plans, `${run}.apart`), "utf8")) as number[];
+      const [own, lost] = left;
+      const last = said.out.trim().split("\n");
+      expect(last.pop()).toMatch(/ Stopped\.$/);
+      // This computer may have others that nobody can tell from it.
+      expect(last.pop()).toMatch(new RegExp(`can't tell whether an agent .*\\(${lost}\\)`));
+      if (process.platform === "win32") {
+        const its = `${w.key(id)}: node.exe (${own}), which its agent started, is still running.`;
+        expect(last.pop()).toContain(`${its} To end it, type: taskkill /F /T /PID ${own}`);
+        expect(code).toBe(1);
+      }
+      for (const pid of left) expect(await system.startedAt(pid)).toBeTypeOf("number");
+    } finally {
+      for (const pid of left) process.kill(pid, "SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test(
   "without one clear limit it is refused before anything is read or written (B165)",
   async () => {
     const w = await world();

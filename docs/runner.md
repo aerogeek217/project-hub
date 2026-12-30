@@ -167,18 +167,30 @@ At the start it says when it will stop, with the date when that isn't today. The
 - A start that was half done isn't made. Its folder is there for the next time.
 - Its last lines name an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
 - They also name an agent that couldn't be ended, with the command to end it yourself. Do that soon, because it may still be working. If the command doesn't help either, restart the computer.
+- The very last one says [whether anything that the agents started still runs](#what-the-agents-leave-running).
 
-**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still be running. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would run past the time.
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still be running. It doesn't look for what else the agents started. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would run past the time.
 
 **When it can't write its file,** such as on a full disk, it stops its runs in the same way and says why. Without that file it couldn't clear up after a crash.
 
-The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended or may still be running, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
+The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended or may still be running, when something that an agent started is still running, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
 
 **If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. If a time comes twice that night, the next one counts. If it is skipped, the moment after it counts.
 
 **Pause all agents** in Hub keeps new runs from starting. Those that run keep running, but can't change anything in Hub.
 
 **Agent runs** in the Overview of **Agents** shows each run and how it ended.
+
+### What the agents leave running
+
+An agent can start programs that go on without it, such as a test server in the background. The runner ends an agent together with what it knows belongs to it, but some programs get away from that. So before it says "Stopped.", it looks at every program on this computer:
+
+- **It found nothing.** Then it says so.
+- **It knows that an agent started a program.** It names it, with the command to end it.
+- **It can't tell.** These programs began while an agent was at work, and what started them has ended. Much of what runs in Git Bash looks like that, and so does a program that you opened yourself through a launcher. The runner names them with their numbers. Look at one in Task Manager before you end it.
+- **The computer didn't answer, or its clock was set back.** Then the runner says that it can't tell. After a restart of the computer nothing is left.
+
+The runner ends none of these programs, because it can't be certain enough that they aren't yours. It also can't see that an agent asked Windows itself to start something, such as a scheduled task or a service.
 
 ## What it does with an item
 
@@ -212,7 +224,7 @@ Sometimes it can't be sure that the session has ended, such as when the computer
 
 What the session had started, such as a test run, ends with it. If the session itself had already ended, the runner can't be sure what is left of it. Then it says that something may still be running, with the command to end it.
 
-On Windows a session ends together with the runner, so usually none is left. A command that the session had started may keep running, such as a long test run. The runner doesn't look for those, so end them yourself.
+On Windows a session ends together with the runner, so usually none is left. A command that the session had started may keep running, such as a long test run. When the next runner ends, it names those that it finds.
 
 Only one runner can use a `state` folder. A second one says so and ends.
 
@@ -257,7 +269,7 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
-- **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a separate group keeps running. We don't know yet whether Claude Code or Codex do that.
+- **Commands that an agent starts apart from itself.** Claude Code gives each shell command a separate process group. We don't know yet whether it ends them all when the runner stops it. [The runner's last lines](#what-the-agents-leave-running) show it.
 - **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
 - **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. An agent that says with `progress` how long its work waits isn't stopped before then. Raise `silentMinutes` if it happens to others.
 - **Windows.** A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's program.

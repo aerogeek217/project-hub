@@ -1039,7 +1039,7 @@ trial(
     change.start?.({} as never);
     const since: number[] = [];
     await starts(programs.at(-1)?.pid ?? 0, { restarted: (then) => since.push(then) > 0 });
-    expect(since).toEqual([at]);
+    expect(new Set(since)).toEqual(new Set([at]));
     expect(w.lines.join("\n")).not.toMatch(/certain|couldn't/);
     // As the system itself says it.
     expect(system.restarted(Date.now())).toBe(false);
