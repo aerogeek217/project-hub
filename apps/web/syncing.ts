@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { changedEvent } from "../../packages/contracts";
 import {
   type SyncReply,
@@ -54,6 +54,23 @@ const doneOf = (reply: SyncReply): SyncDone => (reply.ok ? { ok: true } : reply)
 /** The same, for whoever only wants to know whether it was done. */
 export const doSync = async (input: SyncRequest) => doneOf(await askSync(input));
 
+/**
+ * The projects whose owner still hears, once they are on the server, that agents in the cloud can get
+ * access (PH-181). It's only in memory, since they can give it at any time under Agent access.
+ */
+const offered = new Set<string>();
+function offers(projectId: string, still: boolean) {
+  if (offered.has(projectId) === still) return;
+  if (still) offered.add(projectId);
+  else offered.delete(projectId);
+  for (const heard of [...listening]) heard();
+}
+/** Whether that is still to be said of a project, and how to end it. */
+export function useOffered(projectId: string) {
+  const is = useSyncExternalStore(watch, () => offered.has(projectId));
+  return [is, useCallback(() => offers(projectId, false), [projectId])] as const;
+}
+
 function actionsOf(projectId: string): SyncActions {
   return {
     async offer() {
@@ -62,8 +79,12 @@ function actionsOf(projectId: string): SyncActions {
       if (!reply.offer) throw Error("The desktop didn't say what would be sent");
       return { ok: true, offer: reply.offer };
     },
-    start: ({ computers, cloudWork }) =>
-      doSync({ type: "start", projectId, computers: [...computers], cloudWork }),
+    async start({ computers, cloudWork }) {
+      const type = "start" as const;
+      const done = await doSync({ type, projectId, computers: [...computers], cloudWork });
+      if (done.ok) offers(projectId, true);
+      return done;
+    },
     stop: () => doSync({ type: "stop", projectId }),
     takeBack: () => doSync({ type: "takeBack", projectId }),
     settle: () => doSync({ type: "settle", projectId }),

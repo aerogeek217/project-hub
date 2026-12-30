@@ -83,10 +83,17 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const nothingThere: OnlyThere = { moved: [], unnamed: 0, lone: [] };
 /**
- * `keys`: so many keys that were made on it are in use. `hasLeft`: it isn't in the server any more, as
- * when it left by itself, and only this computer still has to know that it's out.
+ * `keys`: so many keys that were made on it are in use, or got a project there where `changed` says
+ * so. `hasLeft`: it isn't in the server any more, as when it left by itself, and only this computer
+ * still has to know that it's out.
  */
-export const removePrompt = (name: string, keys = 0, only = nothingThere, hasLeft = false) => ({
+export const removePrompt = (
+  name: string,
+  keys = 0,
+  only = nothingThere,
+  hasLeft = false,
+  changed = false,
+) => ({
   message: hasLeft
     ? `Remove ${named(name)} from your computers?`
     : `Remove ${named(name)} from the server?`,
@@ -94,7 +101,7 @@ export const removePrompt = (name: string, keys = 0, only = nothingThere, hasLef
     .map((one) => `${one}\n\n`)
     .join(
       "",
-    )}${hasLeft ? "Your server says that it isn't in there any more. Once you remove it here too, nothing new from it counts, and Hub stops asking you about it." : "It gets and sends nothing more from now on."} The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
+    )}${hasLeft ? "Your server says that it isn't in there any more. Once you remove it here too, nothing new from it counts, and Hub stops asking you about it." : "It gets and sends nothing more from now on."} The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? `A key for an agent that was made${changed ? " or changed" : ""} on it goes` : `${keys} keys for agents that were made${changed ? " or changed" : ""} on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
   yes: "Remove",
 });
 export const leavePrompt = (last: boolean) => ({
@@ -150,6 +157,12 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     keyEnds: "The last day has to be today or later, and within a year.",
     keyProjects: "One of those projects is no longer on the server. Try again.",
     keyGone: "That key was revoked or has ended.",
+    keyOlder:
+      "Your server needs the newer version of Hub before the projects of a key can change. Until it has that, make another key.",
+    keyNone: "A key needs at least one project. If nobody should use it any more, revoke it.",
+    keyFull: "A key can have at most 50 projects.",
+    keyChanges:
+      "Projects were added to keys or removed two hundred times within a day, which is the most. Look through the list for changes that you don't know, and go on tomorrow.",
   }[stop];
 }
 

@@ -10,7 +10,7 @@ import {
   signedHeads,
 } from "../../packages/contracts/computers";
 import { asking, cloudRules } from "../../packages/contracts/desk";
-import { endingKey, newKey } from "../../packages/contracts/keys";
+import { changingKey, endingKey, newKey } from "../../packages/contracts/keys";
 import { agentCall } from "../../packages/contracts/server";
 import { type Listed, saying, settled } from "../../packages/contracts/sync";
 import { nested } from "../../packages/core/arriving";
@@ -23,7 +23,7 @@ import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
 import type { Desk } from "./desk";
 import type { ProjectDoor } from "./door";
-import { type Entered, type Keys, keyWords, type Turned, tooMany } from "./keys";
+import { type Entered, elsewhere, type Keys, keyWords, type Turned, tooMany } from "./keys";
 import { changes, limits, prices } from "./limits";
 import { type Pays, refused, speak } from "./mcp";
 import type { Paid } from "./meter";
@@ -47,7 +47,7 @@ type Door<T> = {
 };
 export interface Host {
   access: Door<Pick<AccessStore, "tools" | "left" | "compared">>;
-  keys: Door<Pick<Keys, "enter" | "spend" | "make" | "end" | "list">>;
+  keys: Door<Pick<Keys, "enter" | "spend" | "make" | "end" | "change" | "list" | "changes">>;
   desk: Door<
     Pick<Desk, "lists" | "projects" | "settled" | "sets" | "rules" | "reads" | "connects"> &
       Pick<Desk, "says" | "said" | "hasRoom">
@@ -84,6 +84,7 @@ export const serveWords = {
   number: "Say from which entry on, as a number.",
   key: "Say what the key is for: its hash, the agent's name, its level, its projects and when it ends.",
   ending: "Say which key.",
+  changing: "Say which key, and which projects it gets and which it loses.",
   settings: "Send the owner's lists and defaults, with their number and the signature.",
   rules: "Send the newest version of each of the owner's rules.",
   says: "Send all that this computer says of the others, with its number and the signature.",
@@ -286,14 +287,20 @@ class Stopped extends Error {
     this.turned = turned;
   }
 }
-/** What takes more than its call paid as it came in is paid for here, before it runs. */
+/**
+ * What takes more than its call paid as it came in is paid for here, before it runs. `project` is the
+ * one it's for, where that is known.
+ */
 const payer =
-  (host: Host, agent: Agent): Pays =>
+  (host: Host, agent: Agent, project?: string): Pays =>
   async (cost) => {
-    const done = await host.keys.spend(agent.key, cost, Date.now());
+    const done = await host.keys.spend(agent.key, cost, Date.now(), agent.projects);
     if (!done.ok) throw new Stopped(done);
-    // The owner can have paused all agents while the rest of the call was on its way.
+    // The owner can have paused all agents while the rest of the call was on its way, or removed a
+    // project from this key.
     agent.paused = !!done.paused;
+    agent.projects = done.projects ?? agent.projects;
+    if (project !== undefined && !agent.projects.includes(project)) throw new Stopped(elsewhere);
   };
 /**
  * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever
@@ -410,8 +417,9 @@ async function tells(request: Request, host: Host, entered: Entered, began: numb
   const stops = (why: Turned) => {
     // An agent reads what a tool says, and its program may keep any other refusal to itself.
     const { id, method } = Object(read.value) as { id?: unknown; method?: unknown };
-    if (why.status !== 429 || method !== "tools/call" || id === undefined) return turned(why);
-    const content = [{ type: "text", text: refused("limited", why.why) }];
+    const reason = ({ 404: "unavailable", 429: "limited" } as const)[Number(why.status)];
+    if (!reason || method !== "tools/call" || id === undefined) return turned(why);
+    const content = [{ type: "text", text: refused(reason, why.why) }];
     return json(200, JSON.stringify({ jsonrpc: "2.0", id, result: { content, isError: true } }));
   };
   if (!entered.ok) return stops(entered);
@@ -429,12 +437,17 @@ async function tells(request: Request, host: Host, entered: Entered, began: numb
       failed: to.failed,
       async ask(project, call, prepaid) {
         try {
+          if (!agent.projects.includes(project)) throw new Stopped(elsewhere);
           const rules = await ruled(host, agent, call.call);
           if (rules) return rules;
+          const pays = payer(host, agent, project);
           const paid = prepaid ?? (await forWrite(pays, Object(call.call).operation));
           const ask = (has: Paid, at: number) => host.project(project).asks(agent, call, has, at);
           return await asks(ask, pays, { paid, began: seen }, to);
         } catch (error) {
+          // It has others left, and hears of this one what it would hear at its next call.
+          if (error instanceof Stopped && error.turned.status === 404)
+            return refused("unavailable", error.turned.why);
           if (error instanceof Stopped) throw error;
           host.failed(error);
           if (await host.spent?.(error)) return refused("limited", serveWords.today);
@@ -464,7 +477,7 @@ async function calls(request: Request, host: Host, id: string, entered: Entered,
   const { success, data } = agentCall.safeParse(read.value);
   if (!success) return no(400, "invalid", "Send a call, and the session it comes from.");
   const { agent } = entered;
-  const pays = payer(host, agent);
+  const pays = payer(host, agent, id);
   try {
     const seen = await still(pays, began);
     const rules = await ruled(host, agent, data.call);
@@ -517,7 +530,8 @@ async function aboutKeys(
   now: number,
 ) {
   const { keys } = host;
-  if (!["GET keys/", "POST keys/", "POST keys/end", "GET projects/"].includes(route))
+  const routes = ["GET keys/", "POST keys/", "POST keys/end", "POST keys/projects"];
+  if (![...routes, "GET projects/"].includes(route))
     return no(404, "unavailable", serveWords.nothing);
   const head = await joined(request, host, sending, now);
   if (head instanceof Response) return head;
@@ -525,8 +539,12 @@ async function aboutKeys(
   if (body instanceof Response) return body;
   const gone = await goneSince(request, host, head);
   if (gone) return gone;
-  if (route === "GET keys/")
-    return json(200, JSON.stringify({ ok: true, keys: await keys.list(now) }));
+  if (route === "GET keys/") {
+    // A Hub from before PH-181 doesn't ask for them, and takes no answer that has them.
+    const asked = new URLSearchParams(sending.path.split("?")[1]).has("changes");
+    const changes = asked ? { changes: await keys.changes(now) } : {};
+    return json(200, JSON.stringify({ ok: true, keys: await keys.list(now), ...changes }));
+  }
   if (route === "GET projects/")
     return json(200, JSON.stringify({ ok: true, projects: await host.desk.projects() }));
   const read = parsed(body);
@@ -537,6 +555,11 @@ async function aboutKeys(
     const { data } = endingKey.safeParse(read.value);
     if (!data) return no(400, "invalid", serveWords.ending);
     return said(await keys.end(data.id, head.key, now));
+  }
+  if (route === "POST keys/projects") {
+    const { data } = changingKey.safeParse(read.value);
+    if (!data) return no(400, "invalid", serveWords.changing);
+    return said(await keys.change(data, head.key, now));
   }
   const { data } = newKey.safeParse(read.value);
   if (!data) return no(400, "invalid", serveWords.key);

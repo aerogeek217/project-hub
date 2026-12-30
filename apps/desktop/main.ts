@@ -1185,9 +1185,9 @@ app
         for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
           const r=await window.portfolio.githubKeys(input)
           if(r.secure||r.keys.length)return false}
-        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"},{type:"revokeKey",id:"x"},{type:"makeKey",name:"Night shift",level:"owner",projects:[projectId],until:"2027-01-01",connector:false}]
+        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"},{type:"revokeKey",id:"x"},{type:"changeKeys",keys:["x"],add:[projectId],remove:[]},{type:"makeKey",name:"Night shift",level:"owner",projects:[projectId],until:"2027-01-01",connector:false}]
         for(const input of badServer)if(await window.portfolio.server(input).then(()=>true,()=>false))return false
-        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()}]){
+        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()},{type:"changeKeys",keys:["key-"+crypto.randomUUID()],add:[projectId],remove:[]}]){
           const r=await window.portfolio.server(input)
           if(r.secure||r.made||r.at.state!=="none")return false}
         const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})

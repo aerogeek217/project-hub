@@ -212,6 +212,9 @@ export class ProjectStore {
   readonly #me = new WeakRef(this);
   readonly #at: Meter;
   readonly #id: string;
+  get id() {
+    return this.#id;
+  }
   readonly #log: Log;
   readonly #talk: Talk;
   /**
@@ -596,8 +599,8 @@ export class ProjectStore {
   }
   /**
    * The same once the calls of agents before it are done, so that a computer gets in between. A key
-   * that the owner revoked while its calls waited here does nothing with them. One look counts for
-   * all of its calls that come within a moment.
+   * that the owner revoked while its calls waited here, or that lost this project, does nothing with
+   * them. One look counts for all of its calls that come within a moment.
    */
   async asks(
     agent: Agent,

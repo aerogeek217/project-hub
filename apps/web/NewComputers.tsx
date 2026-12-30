@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { newKeys, newKeysText } from "../../packages/core/cloudKeys";
+import type { Project } from "../../packages/contracts";
+import {
+  changedKeys,
+  changedKeysText,
+  newKeys,
+  newKeysText,
+  seenKeys,
+} from "../../packages/core/cloudKeys";
 import { newComputers, newComputersText } from "../../packages/core/joined";
 import { focusPlace } from "./answerFocus";
 import { askServer } from "./catalog";
@@ -8,14 +15,17 @@ import type { Server } from "./useServer";
 
 /**
  * In the frame of every page: a computer has joined that wasn't let in from here, or an agent has a
- * key that wasn't made here (B103, B105, S07). Or this computer itself was removed (B106).
+ * key that wasn't made here or gets into other projects than before (B103, B105, PH-181, S07). Or
+ * this computer itself was removed (B106).
  */
 export function NewComputers({
   server,
+  projects,
   openSync,
   openAccess,
 }: {
   server: Server;
+  projects: readonly Project[];
   openSync: () => void;
   openAccess: () => void;
 }) {
@@ -23,6 +33,8 @@ export function NewComputers({
   const [failed, fail] = useState(false);
   const computers = newComputers(server.state);
   const agents = newKeys(server.state);
+  const changed = changedKeys(server.state);
+  const ids = [...agents, ...changed.map(({ agent }) => agent)].map(({ id }) => id);
   const removed = removedNow(server.state);
   const mine = useRef<HTMLButtonElement>(null);
   const answered = useRef(false);
@@ -34,11 +46,15 @@ export function NewComputers({
     if (mine.current) mine.current.focus();
     else focusPlace();
   }, [busy]);
-  if (!computers.length && !agents.length && !removed) return null;
+  if (!computers.length && !ids.length && !removed) return null;
+  const titles = new Map(projects.map((p) => [p.id, p.title]));
   return (
     <>
       <p>
-        {[removed, newComputersText(computers), newKeysText(agents, Date.now())]
+        {[
+          ...[removed, newComputersText(computers), newKeysText(agents, Date.now())],
+          changedKeysText(changed, titles),
+        ]
           .filter(Boolean)
           .join(" ")}
         {failed && " That didn't work. Try again."}
@@ -60,7 +76,7 @@ export function NewComputers({
                   : {
                       type: "seen",
                       keys: computers.map(({ key }) => key),
-                      agents: agents.map(({ id }) => id),
+                      ...seenKeys(server.state, ids),
                     },
               );
               server.set(next);
@@ -74,11 +90,11 @@ export function NewComputers({
           {removed ? "Dismiss" : "It was me"}
         </button>
         {(removed || computers.length > 0) && (
-          <button type="button" className={agents.length ? "soft" : "primary"} onClick={openSync}>
+          <button type="button" className={ids.length ? "soft" : "primary"} onClick={openSync}>
             Open Settings
           </button>
         )}
-        {agents.length > 0 && (
+        {ids.length > 0 && (
           <button type="button" className="primary" onClick={openAccess}>
             Open Agent access
           </button>

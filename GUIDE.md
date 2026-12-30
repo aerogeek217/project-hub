@@ -636,6 +636,8 @@ If you no longer have one of them, press **Remove…** beside its name. If it le
 
 **Work from the cloud.** Agents on this computer leave alone what agents in the cloud hand out, change or ask for until you allow it. Such an issue says so above its description. **Allow it here…** allows what you had before you just then, and what is changed in the cloud later waits again. To allow all of a project, choose it in the project's Details.
 
+**To let agents in the cloud work on your projects,** open **Agent access** on the page Agents and use **Make a key**. Hub shows where the key goes in each app. For another project the agent doesn't need a new key: press **Change projects…** beside it, or say yes when Hub asks you right after a project started to sync. If a key was made or changed on another computer, a line on every page says so. Press **It was me** if you did it.
+
 **To take a project off the server,** turn the switch off. Hub asks what the server keeps: a copy that your other computers and agents in the cloud can read but not change, or nothing. Turn it on again to go on syncing. If the project is on a computer that you no longer have, press **I no longer have it…** on another one. What that computer never sent is missing then.
 
 **If this computer leaves your server,** or you connect it to another one, you can only read the projects that synced with it. Turn off Sync on the page of each, and it goes on here by itself. To sync it with the new server, turn Sync on again after that. On your other computers that are connected to the new server too, use **Get a copy** on the page Projects.

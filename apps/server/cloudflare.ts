@@ -140,6 +140,12 @@ export class HubAccess extends DurableObject<Env> {
   endKey(...said: Parameters<Keys["end"]>) {
     return this.#store.keys.end(...said);
   }
+  changeKey(...said: Parameters<Keys["change"]>) {
+    return this.#store.keys.change(...said);
+  }
+  keyChanges(...said: Parameters<Keys["changes"]>) {
+    return this.#store.keys.changes(...said);
+  }
   spend(...said: Parameters<Keys["spend"]>) {
     return this.#store.keys.spend(...said);
   }
@@ -224,7 +230,9 @@ export function hostOf(env: Env): Host {
       spend: (...said) => access.spend(...said),
       make: (...said) => access.makeKey(...said),
       end: (...said) => access.endKey(...said),
+      change: (...said) => access.changeKey(...said),
       list: (...said) => access.keys(...said),
+      changes: (...said) => access.keyChanges(...said),
     },
     project(id) {
       const object = PROJECT.get(PROJECT.idFromName(id));

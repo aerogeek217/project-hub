@@ -17,7 +17,7 @@ import { nothing } from "../../packages/core/synced";
 import { hashOf, looksLikeKey } from "../../packages/platform/agentKeys";
 import { type ComputerKey, codeFor, signedHeaders } from "../../packages/platform/signing";
 import { allNewer, onTop, shared, computer as signing } from "./fixtures/computer";
-import { keyIn } from "./fixtures/keys";
+import { isThere, keyIn } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -130,6 +130,7 @@ test("nothing but health is given to somebody without a key or a joined computer
     ["GET", "/v1/keys", 401],
     ["POST", "/v1/keys", 401],
     ["POST", "/v1/keys/end", 401],
+    ["POST", "/v1/keys/projects", 401],
     ["DELETE", "/v1/keys", 404],
     ["POST", "/mcp", 401],
     ["GET", "/mcp", 405],
@@ -391,6 +392,7 @@ test("a key that is ended while a call with it is on its way does nothing more",
   host.keys = {
     ...{ enter: (...of) => keys.enter(...of), list: (at) => keys.list(at) },
     ...{ make: (...of) => keys.make(...of), end: (...of) => keys.end(...of) },
+    ...{ change: (...of) => keys.change(...of), changes: (at) => keys.changes(at) },
     spend: (...of) => {
       looks++;
       return keys.spend(...of);
@@ -448,6 +450,47 @@ test("a key that is ended while a call with it is on its way does nothing more",
   expect(looks).toBe(4);
   expect((await held(path, asked, 0, () => {}, key)).status).toBe(200);
   expect(looks).toBe(5);
+  expect(failures).toEqual([]);
+
+  // The same for a key that lost the project meanwhile (PH-181): alone, or with others left.
+  const revision = stores.project(from.id).look()?.revision;
+  isThere(stores.access, "p-0");
+  for (const projects of [[from.id], [from.id, "p-0"]])
+    for (const [path, asked] of Object.entries(asks)) {
+      const { id, key } = keyFor(projects);
+      const add = projects.length > 1 ? [] : ["p-0"];
+      const loses = () =>
+        void keys.change({ id, add, remove: [from.id] }, computer.key, Date.now());
+      const params = "params" in asked ? (asked.params as { arguments: object }) : undefined;
+      const names = params && {
+        ...{ ...asked, params: { ...params } },
+      };
+      if (names) names.params.arguments = { ...params.arguments, projectId: from.id };
+      const said = await held(path, names ?? asked, 5_000, loses, key);
+      if (path !== "/mcp") {
+        expect(said).toMatchObject({ status: 404, body: { why: keyWords.elsewhere } });
+        continue;
+      }
+      // Its program would keep an error of HTTP to itself.
+      const { isError, content } = said.body.result;
+      expect([said.status, isError, JSON.parse(content[0].text)]).toMatchObject([
+        ...[200, true],
+        { ok: false, reason: "unavailable", why: keyWords.elsewhere },
+      ]);
+    }
+  // A write is looked at once more before it runs, so a moment is enough.
+  const { enter } = host.keys;
+  for (const [path, asked] of Object.entries(asks)) {
+    const { id, key } = keyFor([from.id]);
+    host.keys.enter = async (...of) => {
+      const entered = await enter(...of);
+      keys.change({ id, add: ["p-0"], remove: [from.id] }, computer.key, Date.now());
+      return entered;
+    };
+    expect(JSON.stringify(await held(path, asked, 0, () => {}, key))).toContain(keyWords.elsewhere);
+  }
+  host.keys.enter = enter;
+  expect(stores.project(from.id).look()?.revision).toBe(revision);
   expect(failures).toEqual([]);
 });
 
@@ -617,13 +660,24 @@ test("a key that is revoked while its calls wait in front of a project does noth
     expect(store.look()?.said).toBe(1);
     // Each of them was looked at, since none of it was good.
     expect(looks).toBe(4);
+    // The same for one that loses this project and keeps another (PH-181).
+    isThere(stores.access, "p-0");
+    const { id: changed, key: less } = keyFor([from.id, "p-0"]);
+    first = () => {
+      vi.setSystemTime(Date.now() + limits.seen + 1);
+      keys.change({ id: changed, add: [], remove: [from.id] }, computer.key, Date.now());
+    };
+    const lost = await all(less);
+    expect(lost.map(({ status }) => status)).toEqual([200, 404, 404, 404, 404]);
+    expect(lost[1]?.body.why).toBe(keyWords.elsewhere);
+    expect(store.look()?.said).toBe(2);
     // One that is still good goes on, and one look is enough for all of its calls at that moment.
     looks = 0;
     first = () => void vi.setSystemTime(Date.now() + limits.seen + 1);
     expect((await all(keyFor([from.id]).key)).map(({ status }) => status)).toEqual(
       Array(5).fill(200),
     );
-    expect([store.look()?.said, looks]).toEqual([6, 1]);
+    expect([store.look()?.said, looks]).toEqual([7, 1]);
     // Nobody looks twice where none had to wait.
     expect((await all(keyFor([from.id]).key)).every(({ status }) => status === 200)).toBe(true);
     expect(looks).toBe(1);
@@ -1008,6 +1062,7 @@ test("keys that have used up their share take no place from the others", async (
   host.keys = {
     ...{ list: (at) => keys.list(at), make: (...of) => keys.make(...of) },
     ...{ end: (...of) => keys.end(...of), spend: (...of) => keys.spend(...of) },
+    ...{ change: (...of) => keys.change(...of), changes: (at) => keys.changes(at) },
     enter: (hash, ...of) =>
       used.has(hash)
         ? { ok: false, status: 429, why: keyWords.day, after: 60 }

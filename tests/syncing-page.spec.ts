@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { ServerRequest, ServerState } from "../packages/contracts/joined";
 import type { SyncReply, SyncRequest, SyncState, SyncStatus } from "../packages/contracts/syncing";
 import type { hub as newHub } from "./fixtures/discussions";
 import { openHub } from "./fixtures/hub-page";
@@ -13,7 +14,12 @@ const cloud = "key-00000000-0000-4000-8000-000000000001/night";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/syncing-${name}.png` });
 
-async function open(page: Page, more: Partial<SyncStatus> = {}, before?: (hub: Hub) => void) {
+async function open(
+  page: Page,
+  more: Partial<SyncStatus> = {},
+  before?: (hub: Hub) => void,
+  server?: (input: ServerRequest, hub: Hub) => ServerState,
+) {
   const desk = {
     asked: [] as SyncRequest[],
     status: { projects: [], others: [], differs: false, out: false, ...more } as SyncStatus,
@@ -31,6 +37,9 @@ async function open(page: Page, more: Partial<SyncStatus> = {}, before?: (hub: H
         return { ok: true, status: desk.status, ...said };
       },
       planning: () => shown?.store.planning() ?? [],
+      ...(server && {
+        server: (input: unknown) => server(input as ServerRequest, shown as Hub),
+      }),
     },
   });
   shown = hub;
@@ -104,6 +113,123 @@ test("the switch follows what the desktop says, and gives it what the owner chos
   await toggle.click();
   await expect(page.getByText("Hub can't reach your server.")).toBeVisible();
   await expect(toggle).toBeChecked();
+});
+
+test("a project that just began to sync is offered to the keys that are there (PH-181)", async ({
+  page,
+}) => {
+  const mine = `${"a".repeat(42)}A`;
+  const day = 24 * 60 * 60_000;
+  const agent = (n: number, name: string, projects: string[], more: object = {}) => ({
+    ...{ id: `key-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name, projects },
+    ...{ level: "work" as const, made: Date.now() - day, by: mine, ends: Date.now() + day },
+    ...more,
+  });
+  let agents = [agent(1, "Night shift", ["other"]), agent(2, "Over", ["other"], { ends: 1 })];
+  let can = true;
+  const asked: ServerRequest[] = [];
+  let answer: "no" | "offline" | "yes" = "no";
+  const { hub, desk } = await open(page, {}, undefined, (cmd, hub) => {
+    if (cmd.type !== "status" && cmd.type !== "check") asked.push(cmd);
+    if (cmd.type === "changeKeys" && answer === "yes")
+      agents = agents.map((one) =>
+        cmd.keys.includes(one.id) ? { ...one, projects: [...one.projects, hub.id] } : one,
+      );
+    return {
+      secure: true,
+      at: {
+        ...{ state: "joined", address: "https://hub.example.com", name: "Desk", key: mine },
+        ...{ computers: [{ key: mine, name: "Desk", joined: 1 }], fresh: [], freshAgents: [] },
+        ...{ agents, projects: ["other"], ...(can ? { changes: [] } : {}) },
+      },
+      ...(cmd.type === "changeKeys" && answer === "offline" ? { stop: "offline" as const } : {}),
+    };
+  });
+  const isNow = async (is: "off" | "sending" | "current") => {
+    desk.status = { ...desk.status, ...sync(hub, { state: { is } }) };
+    await news(page);
+  };
+  desk.does = (cmd) => {
+    if (cmd.type === "offer")
+      return { ok: true, offer: { issues: 0, messages: 0, pictures: 0, places: 0, computers: [] } };
+    if (cmd.type === "start")
+      desk.status = { ...desk.status, ...sync(hub, { state: { is: "sending" } }) };
+    return undefined;
+  };
+  const toggle = view(page).getByRole("switch", { name: "Sync" });
+  const starts = async () => {
+    await isNow("off");
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Start syncing" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  await isNow("current");
+  await openProject(page, "Radio");
+  const offer = view(page).locator(".key-offer");
+  const give = offer.getByRole("button", { name: "Give access…" });
+  // One that has synced for long isn't offered.
+  await expect(toggle).toBeChecked();
+  await expect(offer).toHaveCount(0);
+  await starts();
+  // The server doesn't have it yet, so no key could be for it.
+  await expect(view(page).locator(".sync-beside")).toHaveText("Syncing…");
+  await expect(offer).toHaveCount(0);
+  await isNow("current");
+  await expect(offer).toContainText(
+    "This project is on your server now. Should “Night shift” get access to it?",
+  );
+  await expect(offer.getByRole("checkbox")).toHaveCount(0);
+  await shot(page, "key-offer");
+  // A no in Hub's own question leaves it, and so does what goes wrong.
+  await give.click();
+  await expect(offer).toBeVisible();
+  answer = "offline";
+  await give.click();
+  await expect(offer.getByRole("alert")).toContainText("Hub couldn't reach the server.");
+  answer = "yes";
+  await give.click();
+  await expect(offer).toHaveCount(0);
+  await expect(
+    view(page)
+      .getByRole("status")
+      .filter({ hasText: "“Night shift” can get into this project now." }),
+  ).toHaveCount(1);
+  expect(asked).toEqual(
+    Array(3).fill({ type: "changeKeys", keys: [agents[0]?.id], add: [hub.id], remove: [] }),
+  );
+  // With several of them the owner says which.
+  agents = [agent(1, "Night shift", ["other"]), agent(3, "Reader", ["other"])];
+  await starts();
+  await isNow("current");
+  await expect(offer).toContainText("Which agents in the cloud should get access to it?");
+  await expect(give).toHaveAttribute("aria-disabled", "true");
+  await offer.getByRole("checkbox", { name: "Reader" }).check();
+  await shot(page, "key-offers");
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await expect(give).toBeInViewport();
+  await shot(page, "key-offers-360");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await give.click();
+  await expect(offer).toHaveCount(0);
+  expect(asked.at(-1)).toMatchObject({ keys: [agents[1]?.id] });
+  // The owner can leave it, and it doesn't come back by itself.
+  await starts();
+  await isNow("current");
+  await expect(offer).toContainText("Should “Night shift” get access to it?");
+  await offer.getByRole("button", { name: "Not now" }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator(":focus")).toHaveCount(1);
+  await openProject(page, "Radio");
+  await expect(offer).toHaveCount(0);
+  // An older server can't do it, so there's nothing to ask.
+  can = false;
+  await starts();
+  await isNow("current");
+  await expect(view(page).locator(".sync-beside")).toHaveText("Up to date");
+  await expect(offer).toHaveCount(0);
+  expect(asked).toHaveLength(4);
 });
 
 test("what stopped a project is said on its page, with the way on", async ({ page }) => {

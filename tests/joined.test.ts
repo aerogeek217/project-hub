@@ -15,10 +15,13 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { type JoinedOptions, joinedDesk } from "../apps/desktop/joined";
 import type { Prompt } from "../apps/desktop/pulls";
 import { listen, storesIn } from "../apps/server/node";
-import type { ServerRequest, ServerState } from "../packages/contracts/joined";
+import { type ServerRequest, type ServerState, serverRequest } from "../packages/contracts/joined";
 import type { AgentKey } from "../packages/contracts/keys";
 import {
   aboutKey,
+  accessPrompt,
+  changedKeys,
+  changedKeysText,
   cloudHosts,
   dayIn,
   isGood,
@@ -27,6 +30,7 @@ import {
   mostDays,
   newKeys,
   newKeysText,
+  seenKeys,
   usualDays,
 } from "../packages/core/cloudKeys";
 import { holdCode, withoutCode } from "../packages/core/codeInName";
@@ -192,7 +196,7 @@ test("the first computer shows its code, and is in once the server's settings ha
   expect(fresh).toEqual([]);
   expect(codeFor(key)).toBe(at.code);
   // The key is in one file, for this user alone, and not readable in it.
-  expect(desk.files()).toEqual(["server.sealed.json"]);
+  expect(desk.files()).toEqual(["server.keys.json", "server.sealed.json"]);
   const file = readFileSync(join(desk.profile, "server.sealed.json"), "utf8");
   const { sealed } = JSON.parse(file);
   const secret = await vault.decrypt(Buffer.from(sealed, "base64"));
@@ -1277,6 +1281,333 @@ test("a key for Claude's connectors works from their addresses alone", async () 
 const aboutAt = (at: ReturnType<typeof joined>) =>
   aboutKey(at.agents[0] as AgentKey, new Map(), { mine: at.key, ...at }, Date.now());
 
+/** What a key gets and loses, from Hub's window (PH-181). */
+const changing = (id: string | undefined, add: string[], remove: string[] = []) => ({
+  type: "changeKeys" as const,
+  keys: [id ?? ""],
+  add,
+  remove,
+});
+const titles = new Map([
+  ["p-shed", "Shed"],
+  ["p-cabin", "Cabin"],
+]);
+const changeLine = (state: ServerState) => changedKeysText(changedKeys(state), titles);
+const ask = "If that wasn't you, look under Agent access at which computer did it, and remove that";
+/** A key that was made on this computer and shown there. */
+async function withKey(desk: Desk, more: object = {}) {
+  const { made } = await desk.ask(making(more));
+  await desk.ask({ type: "seen", keys: [], agents: [made?.id ?? ""] });
+  desk.asked.length = 0;
+  return { id: made?.id ?? "", key: made?.key ?? "" };
+}
+/** The desk has a key that the laptop knows. */
+async function twoWithKey(more: Partial<JoinedOptions> = {}) {
+  const desk = await withProjects(more);
+  const made = await withKey(desk);
+  const laptop = await letIn(desk, "Laptop", { title: (id) => titles.get(id) });
+  joined(await desk.ask({ type: "check" }));
+  return { desk, laptop, ...made };
+}
+
+test("a key gets a project after Hub's own question, and keeps all else", async () => {
+  const desk = await withProjects();
+  const { id, key } = await withKey(desk);
+  const [before] = joined(await desk.ask({ type: "check" })).agents;
+  desk.says(false);
+  const sent = desk.sent.length;
+  expect(joined(await desk.ask(changing(id, ["p-cabin"]))).agents).toEqual([before]);
+  expect(desk.sent.slice(sent).filter((one) => one.startsWith("POST"))).toEqual([]);
+  const until = lastDay(before as AgentKey);
+  expect(desk.asked).toEqual([
+    {
+      message: "Give “Night shift” access to one project that isn't here?",
+      detail: `It gets access to one project that isn't here. It can read everything, work on issues and write messages there until ${until}. What it reads there may go to its AI model.`,
+      yes: "Give access",
+    },
+  ]);
+  expect(enters(key, "p-cabin")).toMatchObject({ ok: false, status: 404 });
+  desk.says(true);
+  const state = await desk.ask(changing(id, ["p-cabin"], ["p-shed"]));
+  expect(desk.asked[1]).toMatchObject({
+    ...{ message: "Change which projects “Night shift” has access to?", yes: "Change access" },
+    detail: expect.stringMatching(/isn't here\. .+\n\nIt loses access to “Shed” at once\. /),
+  });
+  // The same key, from its next call on, and nothing else about it is another.
+  expect(state.stop).toBeUndefined();
+  expect(joined(state).agents).toEqual([
+    { ...before, projects: ["p-cabin"], last: expect.any(Number) },
+  ]);
+  expect(enters(key, "p-cabin")).toMatchObject({ ok: true });
+  expect(enters(key, "p-shed")).toMatchObject({ ok: false, status: 404 });
+  // The owner did it here, so there's nothing new to tell them, and the list says when it was.
+  expect(changedKeys(state)).toEqual([]);
+  expect(aboutAt(joined(state))).toMatch(/Its projects last changed on .+ on this computer\./);
+  desk.again();
+  await desk.look();
+  expect(changedKeys(await desk.ask({ type: "status" }))).toEqual([]);
+  // Asked for once more, it's as it should be, so nobody is asked and nothing goes out.
+  const [asked, posts] = [desk.asked.length, desk.bodies.length];
+  expect((await desk.ask(changing(id, ["p-cabin"], ["p-shed"]))).stop).toBeUndefined();
+  expect([desk.asked.length, desk.bodies.length]).toEqual([asked, posts + 3]);
+});
+
+test("a change that another computer made to a key is new here until the owner says so", async () => {
+  const { desk, laptop, id } = await twoWithKey();
+  expect(changeLine(await desk.ask({ type: "status" }))).toBe("");
+  joined(await laptop.ask(changing(id, ["p-cabin"], ["p-shed"])));
+  expect(changedKeys(await laptop.ask({ type: "status" }))).toEqual([]);
+  const changes = desk.changes();
+  await desk.look();
+  await desk.look();
+  expect(desk.changes()).toBe(changes + 1);
+  // It outlasts a start without a connection.
+  desk.again();
+  const state = await desk.ask({ type: "status" });
+  expect(changeLine(state)).toBe(
+    `“Night shift” got access to “Cabin” and lost access to “Shed”. ${ask} computer.`,
+  );
+  expect(aboutKey(joined(state).agents[0] as AgentKey, titles, ofAt(state), Date.now())).toMatch(
+    /It got access to “Cabin” on .+ on “Laptop”\. It lost access to “Shed” on .+ on “Laptop”\./,
+  );
+  // It changes again while the owner reads that. What they say is about what they saw.
+  const saw = seenKeys(state, [id]);
+  ahead += 1_000;
+  joined(await laptop.ask(changing(id, ["p-shed"])));
+  await desk.look();
+  await desk.ask({ type: "seen", keys: [], ...saw });
+  const next = await desk.ask({ type: "status" });
+  expect(changeLine(next)).toBe(`“Night shift” got access to “Shed”. ${ask} computer.`);
+  await desk.ask({ type: "seen", keys: [], ...seenKeys(next, [id]) });
+  desk.again();
+  expect(changeLine(await desk.ask({ type: "check" }))).toBe("");
+  // One that was undone at once shows as well, since the project could be read in between.
+  ahead += 1_000;
+  joined(await laptop.ask(changing(id, [], ["p-cabin"])));
+  const [gone] = [seenKeys(await desk.ask({ type: "check" }), [id])];
+  await desk.ask({ type: "seen", keys: [], ...gone });
+  ahead += 1_000;
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  ahead += 1_000;
+  joined(await laptop.ask(changing(id, [], ["p-cabin"])));
+  // Whoever has the laptop revokes the key as well, and that hides nothing.
+  await laptop.ask({ type: "revokeKey", id });
+  const undone = await desk.ask({ type: "check" });
+  expect(changeLine(undone)).toBe(
+    `“Night shift” had access to “Cabin” for a while. ${ask} computer.`,
+  );
+});
+const ofAt = (state: ServerState) => {
+  const at = joined(state);
+  return { mine: at.key, computers: at.computers, changes: at.changes };
+};
+
+test("what this computer changes doesn't hide what another one did to the same key", async () => {
+  const { desk, laptop, id } = await twoWithKey();
+  isThere(stores.access, "p-boat");
+  joined(await laptop.ask(changing(id, ["p-boat"])));
+  // The desk hasn't heard of that as its owner gives the key another project.
+  joined(await desk.ask(changing(id, ["p-cabin"])));
+  const state = await desk.ask({ type: "check" });
+  expect(changedKeys(state)).toMatchObject([{ got: ["p-boat"], lost: [], had: [] }]);
+  expect(joined(state).agents[0]?.projects).toEqual(["p-shed", "p-boat", "p-cabin"]);
+  // Nor when it asks for the very same.
+  await desk.ask({ type: "seen", keys: [], ...seenKeys(state, [id]) });
+  joined(await laptop.ask(changing(id, [], ["p-boat"])));
+  desk.asked.length = 0;
+  joined(await desk.ask(changing(id, [], ["p-boat"])));
+  expect(desk.asked).toEqual([]);
+  expect(changedKeys(await desk.ask({ type: "status" }))).toMatchObject([{ lost: ["p-boat"] }]);
+});
+
+test("the same change on two computers at once still shows who was first", async () => {
+  let meanwhile = async () => {};
+  const { desk, laptop, id } = await twoWithKey({
+    request: async (to, init) => {
+      if (String(to).endsWith("/keys/projects")) await meanwhile();
+      return fetch(to, init);
+    },
+  });
+  desk.asked.length = 0;
+  meanwhile = async () => void joined(await laptop.ask(changing(id, ["p-cabin"])));
+  const state = await desk.ask(changing(id, ["p-cabin"]));
+  expect([state.stop, desk.asked.length]).toEqual([undefined, 1]);
+  expect(changedKeys(state)).toMatchObject([{ got: ["p-cabin"] }]);
+});
+
+test("what changed about a key while this computer was out is new once it's in again", async () => {
+  const { desk, laptop, id } = await twoWithKey();
+  const { key } = joined(await desk.ask({ type: "status" }));
+  joined(await laptop.ask({ type: "remove", key }));
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  expect((await desk.ask({ type: "check" })).at.state).toBe("removed");
+  const { code } = waiting(await desk.join());
+  joined(await laptop.ask({ type: "approve", code }));
+  const state = await desk.ask({ type: "check" });
+  expect(changeLine(state)).toContain("“Night shift” got access to “Cabin”.");
+  // A computer that comes for the first time knows of all that was there before.
+  const third = await letIn(laptop, "Third");
+  expect(changedKeys(await third.ask({ type: "status" }))).toEqual([]);
+  // Nothing of it stays on one that leaves.
+  joined(await third.ask({ type: "check" }));
+  expect((await third.ask({ type: "leave" })).at.state).toBe("none");
+  expect(third.files()).toEqual([]);
+});
+
+test("a file with changes that doesn't read shows them once more and hides none", async () => {
+  const { desk, laptop, id } = await twoWithKey();
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  const state = await desk.ask({ type: "check" });
+  await desk.ask({ type: "seen", keys: [], ...seenKeys(state, [id]) });
+  expect(changeLine(await desk.ask({ type: "check" }))).toBe("");
+  writeFileSync(join(desk.profile, "server.keys.json"), "{}");
+  expect(joined(await desk.ask({ type: "status" })).changes).toBeUndefined();
+  expect(changeLine(await desk.ask({ type: "check" }))).toContain("got access to “Cabin”");
+});
+
+test("a server from before this says so, and nobody is asked for nothing", async () => {
+  let old = true;
+  /** What such a server says to each of the two addresses. */
+  const request: typeof fetch = async (to, init) => {
+    const { pathname } = new URL(String(to));
+    if (old && pathname === "/v1/keys/projects")
+      return Response.json(
+        { ok: false, reason: "unavailable", why: "There's nothing at this address." },
+        { status: 404 },
+      );
+    const reply = await fetch(to, init);
+    if (!old || pathname !== "/v1/keys" || init?.method !== "GET") return reply;
+    const { changes: _, ...rest } = await reply.json();
+    return Response.json(rest);
+  };
+  const desk = await withProjects({ request });
+  expect(desk.files()).toEqual(["server.sealed.json"]);
+  const { id, key } = await withKey(desk);
+  const said = await desk.ask(changing(id, ["p-cabin"]));
+  expect([said.stop, desk.asked]).toEqual(["keyOlder", []]);
+  expect(serverWords("keyOlder")).toContain("needs the newer version of Hub");
+  expect(joined(said).changes).toBeUndefined();
+  // Everything else goes on as before.
+  expect(joined(said).agents).toMatchObject([{ id, projects: ["p-shed"] }]);
+  expect(enters(key, "p-shed")).toMatchObject({ ok: true });
+  old = false;
+  expect(joined(await desk.ask({ type: "check" })).changes).toEqual([]);
+  expect((await desk.ask(changing(id, ["p-cabin"]))).stop).toBeUndefined();
+  // It was put back to the older one: what it says is told, and what is known stays.
+  old = true;
+  const back = await desk.ask({ type: "check" });
+  expect([joined(back).changes, changedKeys(back)]).toEqual([undefined, []]);
+  old = false;
+  expect(changedKeys(await desk.ask({ type: "check" }))).toEqual([]);
+});
+
+test("a change whose answer got lost is done once, and Hub says that it is", async () => {
+  let lost = true;
+  const desk = await withProjects({
+    request: async (to, init) => {
+      const reply = await fetch(to, init);
+      if (lost && String(to).endsWith("/keys/projects")) throw new TypeError("fetch failed");
+      return reply;
+    },
+  });
+  const { id, key } = await withKey(desk);
+  expect((await desk.ask(changing(id, ["p-cabin"]))).stop).toBe("offline");
+  expect(enters(key, "p-cabin")).toMatchObject({ ok: true });
+  // Nobody here knows that it worked, so it shows like any other.
+  const state = await desk.ask({ type: "check" });
+  expect(changedKeys(state)).toMatchObject([{ got: ["p-cabin"] }]);
+  lost = false;
+  desk.asked.length = 0;
+  expect((await desk.ask(changing(id, ["p-cabin"]))).stop).toBeUndefined();
+  expect(desk.asked).toEqual([]);
+});
+
+test("a key keeps a project, gets none that isn't there, and isn't changed once it's over", async () => {
+  const desk = await withProjects();
+  const { id } = await withKey(desk);
+  expect((await desk.ask(changing(id, [], ["p-shed"]))).stop).toBe("keyNone");
+  expect(desk.asked).toEqual([]);
+  expect((await desk.ask(changing(id, ["nowhere"]))).stop).toBe("keyProjects");
+  for (const stop of ["keyNone", "keyFull", "keyChanges", "keyOlder"] as const)
+    expect(serverWords(stop)).toMatch(/^[A-Z].+\.$/);
+  await desk.ask({ type: "revokeKey", id });
+  desk.asked.length = 0;
+  for (const one of [id, `key-${crypto.randomUUID()}`])
+    expect((await desk.ask(changing(one, ["p-cabin"]))).stop).toBe("keyGone");
+  expect(desk.asked).toEqual([]);
+});
+
+test("one step gives several keys the same project, and each keeps its level", async () => {
+  const desk = await withProjects({ title: (id) => titles.get(id) });
+  const [a, b] = [
+    await withKey(desk),
+    await withKey(desk, { name: "Reader", level: "read", projects: ["p-shed", "p-cabin"] }),
+  ];
+  const c = await withKey(desk, { name: "Checker", level: "read" });
+  const cmd = changing(a.id, ["p-cabin"]);
+  const state = await desk.ask({ ...cmd, keys: [a.id, b.id, c.id] });
+  // The one that has it already isn't in the question.
+  expect(desk.asked).toHaveLength(1);
+  expect(desk.asked[0]?.message).toBe("Give 2 agents access to “Cabin”?");
+  expect(desk.asked[0]?.detail).toMatch(
+    /^“Night shift” can read everything, work on .+\n“Checker” can read everything there until .+\n\nWhat they read there/,
+  );
+  for (const { key } of [a, b, c]) expect(enters(key, "p-cabin")).toMatchObject({ ok: true });
+  expect(joined(state).agents.map(({ level }) => level)).toEqual(["work", "read", "read"]);
+  // More than one project at once is for one key, whose question names them all.
+  for (const more of [
+    { add: ["p-cabin", "p-shed"] },
+    { remove: ["p-shed"] },
+    { keys: [a.id, a.id] },
+  ])
+    expect(serverRequest.safeParse({ ...cmd, keys: [a.id, c.id], ...more }).success).toBe(false);
+  const none = { titles: [], others: 0 };
+  const less = accessPrompt([joined(state).agents[0] as AgentKey], none, {
+    ...{ titles: ["Shed"], others: 1 },
+  });
+  expect(less).toMatchObject({
+    message: "Remove the access of “Night shift” to 2 projects?",
+    detail: expect.stringMatching(/^It loses access to “Shed” and one project that isn't here at/),
+    yes: "Remove access",
+  });
+});
+
+test("removing a computer names the keys that got a project there too", async () => {
+  const { desk, laptop, id } = await twoWithKey();
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  const at = joined(await desk.ask({ type: "check" }));
+  desk.asked.length = 0;
+  desk.says(false);
+  const other = at.computers.find(({ name }) => name === "Laptop")?.key ?? "";
+  await desk.ask({ type: "remove", key: other });
+  expect(desk.asked[0]?.detail).toContain(
+    "A key for an agent that was made or changed on it goes on working.",
+  );
+  // Once the project is gone from the key again, nothing of that is left.
+  desk.says(true);
+  joined(await desk.ask(changing(id, [], ["p-cabin"])));
+  desk.asked.length = 0;
+  desk.says(false);
+  await desk.ask({ type: "remove", key: other });
+  expect(desk.asked[0]?.detail).not.toContain("goes on working");
+});
+
+test("several changed keys are named together where the same happened to them", () => {
+  const agent = (name: string) => ({ name }) as AgentKey;
+  const got = { got: ["p-cabin"], lost: [], had: [] };
+  const two = [
+    { agent: agent("Night shift"), ...got },
+    { agent: agent("Reader"), ...got },
+  ];
+  expect(changedKeysText(two, titles)).toBe(
+    `“Night shift” and “Reader” got access to “Cabin”. ${ask} computer.`,
+  );
+  const other = { agent: agent("Checker"), got: [], lost: ["p-shed"], had: [] };
+  expect(changedKeysText([...two, other], titles)).toBe(
+    `The projects of “Night shift”, “Reader” and 1 more were changed. ${ask} computer.`,
+  );
+});
+
 test("only the window of a computer that joined makes and revokes keys", async () => {
   const desk = await withProjects();
   const { made } = await desk.ask(making());
@@ -1285,7 +1616,11 @@ test("only the window of a computer that joined makes and revokes keys", async (
   writeFileSync(join(hidden.profile, "server.sealed.json"), file);
   const none = hub("Other");
   for (const one of [hidden, none])
-    for (const cmd of [making({ name: "X" }), { type: "revokeKey", id: made?.id ?? "" } as const]) {
+    for (const cmd of [
+      making({ name: "X" }),
+      { type: "revokeKey", id: made?.id ?? "" } as const,
+      changing(made?.id, ["p-cabin"]),
+    ]) {
       const state = await one.ask(cmd);
       expect([state.at.state, state.made]).toEqual(["none", undefined]);
       expect(one.sent).toEqual([]);
@@ -1297,7 +1632,7 @@ test("only the window of a computer that joined makes and revokes keys", async (
     join(import.meta.dirname, "../packages/contracts/clients.ts"),
     "utf8",
   );
-  expect(methods).not.toMatch(/makeKey|revokeKey/);
+  expect(methods).not.toMatch(/makeKey|revokeKey|changeKeys/);
 });
 
 test("each app is told where the key goes, how to check it and how to replace it", () => {

@@ -122,7 +122,7 @@ button.item-row:hover{background:#f1f5f3}
 .cloud-keys .server-computers{max-width:none}
 .key-steps{display:flex;flex-wrap:wrap;gap:8px}
 .cloud-keys .check b{display:block}
-.cloud-keys .server-computers details{flex:1 0 100%;margin:0}
+.cloud-keys .server-computers :is(details,form,p){flex:1 0 100%;margin:0}
 .agent-panel .cloud-keys form{padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:12px;width:100%;max-width:560px}
 .agent-panel .cloud-keys label:not(.check){flex:none;width:100%;max-width:320px}
 .cloud-keys fieldset{display:flex;flex-direction:column;gap:6px;min-width:0;border:0;padding:0}
