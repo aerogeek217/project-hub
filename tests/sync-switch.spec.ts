@@ -134,8 +134,8 @@ test("turning it on sends nothing before Start syncing (PH-23, S04)", async ({ p
   const box = window_(page);
   await expect(box).toBeVisible();
   await expect(box.locator("dd")).toHaveText([
-    "2 issues, 14 messages, 3 pictures and the whole history",
-    "your files, your code and where your folders are",
+    "2 issues, 14 messages, 3 pictures (covers and the ones you kept) and the whole history",
+    "your files, your code, where your folders are and pictures that you haven't kept",
   ]);
   await expect(box).toContainText(
     "What your texts said before goes too, and so do all your lists in Settings and anything hidden in older pictures, such as where a photo was taken.",

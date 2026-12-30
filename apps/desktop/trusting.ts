@@ -1872,6 +1872,19 @@ export function trustingDesk(o: TrustingOptions) {
       return !!said?.projects[id] && !apart(id).some(({ by }) => by === key);
     },
     strange,
+    /**
+     * Whether this computer has that key, or had it before. Once it has said up to where an old one
+     * counts, that's known from its own removal of a computer with its own name.
+     */
+    isOwn(key: string, name?: string): boolean {
+      const had = load();
+      if (!had) return false;
+      const mine = had.lists.find(({ by }) => by === had.key)?.all ?? [];
+      const isOut = mine.some(
+        (one) => one.kind === "removes" && one.about === key && one.name === name,
+      );
+      return key === had.key || had.former.some((one) => one.key === key) || isOut;
+    },
     view,
     shared,
     /**

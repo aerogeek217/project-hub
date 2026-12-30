@@ -151,12 +151,18 @@ export const unsavedWords = ({ says, at, unsure }: Unsaved, now = Date.now()) =>
 });
 
 const some = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
-/** "2 issues, 14 messages, 3 pictures and the whole history" */
+/**
+ * "2 issues, 14 messages, 3 pictures (covers and the ones you kept) and the whole history". Every
+ * other picture stays in a folder of the computer it was added on (B218).
+ */
 export const sentWords = ({ issues, messages, pictures }: SyncOffer) =>
   listed([
     ...some(issues, "issue"),
     ...some(messages, "message"),
-    ...some(pictures, "picture"),
+    ...some(pictures, "picture").map(
+      (all) =>
+        `${all} (${pictures === 1 ? "a cover or one you kept" : "covers and the ones you kept"})`,
+    ),
     "the whole history",
   ]);
 /** What goes along that nobody would think of when they read that. */
@@ -164,7 +170,8 @@ export const alongWords = ({ pictures }: Pick<SyncOffer, "pictures">) =>
   `What your texts said before goes too, and so do all your lists in Settings${
     pictures ? " and anything hidden in older pictures, such as where a photo was taken" : ""
   }.`;
-export const staysWords = "your files, your code and where your folders are";
+export const staysWords =
+  "your files, your code, where your folders are and pictures that you haven't kept";
 /** People write in their own words, so these go along. The owner may want to look first (S04). */
 export const placesWords = ({ places }: SyncOffer) =>
   places

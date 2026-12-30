@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { ReviewLevel, ReviewSetting } from "../packages/contracts/work";
 import { chosenIn, levelRefusal, pickLevel, unpickLevel } from "../packages/core/levelPage";
 import { Sends } from "../packages/core/sends";
+import { startPrompt } from "../packages/core/syncPrompts";
 import {
   goneForGood,
   placesWords,
@@ -210,9 +211,19 @@ test("the window says what gets sent, without what there is none of (PH-23, S04)
     ...more,
   });
   expect(sentWords(offer({ issues: 2, messages: 14, pictures: 3 }))).toBe(
-    "2 issues, 14 messages, 3 pictures and the whole history",
+    "2 issues, 14 messages, 3 pictures (covers and the ones you kept) and the whole history",
   );
   expect(sentWords(offer({ issues: 1 }))).toBe("1 issue and the whole history");
+  expect(sentWords(offer({ pictures: 1 }))).toBe(
+    "1 picture (a cover or one you kept) and the whole history",
+  );
+  // The system's own window says as well which pictures stay (PH-177).
+  const { detail } = startPrompt("Shed", {
+    ...{ address: "https://hub.example.com", offer: offer({ pictures: 3 }) },
+    ...{ others: [], cloudWork: false },
+  });
+  expect(detail).toContain("3 pictures (covers and the ones you kept)");
+  expect(detail).toContain("pictures that you haven't kept stay here.");
   expect(sentWords(offer())).toBe("the whole history");
   expect(placesWords(offer())).toBeUndefined();
   expect(placesWords(offer({ places: 1 }))).toBe(

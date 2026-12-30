@@ -1013,13 +1013,13 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 
 **What goes, and what stays**
 
-Before anything is sent, Hub shows what will go, and in how many texts something looks like a folder path or an address. It says there too that earlier versions of texts go along, that the lists in Settings go whole, and, where the project has pictures, that older ones can hold hidden data (B212). People and agents write freely, and Hub takes nothing out of what they wrote. The owner confirms in a native prompt with cancel as the default. An idea without a project says before it goes into one that syncs that it leaves this computer.
+Before anything is sent, Hub shows what will go, and in how many texts something looks like a folder path or an address. It says there too that earlier versions of texts go along, that the lists in Settings go whole, that only covers and kept pictures do and, where the project has some, that older ones can hold hidden data (B212). People and agents write freely, and Hub takes nothing out of what they wrote. The owner confirms in a native prompt with cancel as the default. An idea without a project says before it goes into one that syncs that it leaves this computer.
 
 | Goes to the server | Stays on the computer |
 |---|---|
 | The project's fields and all its work: items, notes, requests, requirements and work sessions, with their history and who wrote each entry | Locations, and what named launches left |
 | Discussions | A discussion for as long as it is shared with a project that isn't synced |
-| Attachments, covers and the pictures the owner kept | Pictures in `_hub` (until B112), and every file in a linked folder |
+| Attachments, covers and the pictures the owner kept | Every other picture, such as one of a bug or a review (B218). It's in `_hub` on the computer that it was added on, and the others only say which one that is. And every file in a linked folder |
 | Ideas in the project | Ideas that belong to no project, saved workflows and skills |
 | The name of the linked GitHub repository, also of a private one | Permission to read it, and every saved key |
 | The owner's rules and documents for agents | Sessions and runs of agents, grants and everything else in the profile. The ID of an agent's access too: the server gets a random UUID in its place (B106) |

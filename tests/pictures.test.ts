@@ -1546,6 +1546,28 @@ test("everything that can keep a picture from showing has words of its own, and 
   expect(pictureWords("unreadable", false).text).toContain("disk may be slow");
 });
 
+test("a picture on another computer is never said to be gone (PH-177)", () => {
+  const now = Date.now();
+  const on = (answered: boolean, computer?: string) =>
+    pictureWords("elsewhere", answered, undefined, now, computer);
+  // The agent isn't asked for it again, since it's there.
+  expect(on(false, "Desk")).toEqual({
+    text: "This picture is only on “Desk”. Open it there and choose Keep to see it here too.",
+  });
+  expect(on(false).text).toMatch(/^This picture is only on the computer where it was added\./);
+  // Nobody here can say whether it's still there once Hub may have deleted it.
+  expect(on(true, "Desk").text).toBe(
+    "This picture was only on “Desk”. Hub deletes it there 7 days after an answer, unless you keep it there.",
+  );
+  const spot = { at: new Date(now - 60 * 86_400_000).toISOString() };
+  expect(pictureWords("elsewhere", false, spot, now, "Desk").text).toContain(
+    "Hub deletes it there 21 days after the work was closed",
+  );
+  expect(pictureWords("elsewhere", false, { at: new Date(now).toISOString() }, now).text).toContain(
+    "choose Keep",
+  );
+});
+
 test("a Keep that failed always says nothing was kept, and why (B61)", () => {
   const said = keepProblem.options.map((one) => keepRefused(one));
   for (const words of said) expect(words).toMatch(/^Nothing was kept[.:]/);

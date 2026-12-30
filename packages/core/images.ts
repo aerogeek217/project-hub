@@ -409,6 +409,22 @@ export function sentBefore(
     : undefined;
 }
 
+/**
+ * The entries that say what a picture is: the one that named it, and the last one that kept it. Who
+ * wrote them says on which computer its file is (B218).
+ */
+export function picturedIn(p: Project, request: string, image: Pick<Image, "folder" | "name">) {
+  let named = requests(p).get(request)?.revision;
+  let kept: number | undefined;
+  for (const { revision, work } of p.history) {
+    if (!work || !("item" in work)) continue;
+    if (work.type === "create" && work.images && work.item.id === request) named = revision;
+    const { kept: one } = work;
+    if (one && placeOf(one.request, one) === placeOf(request, image)) kept = revision;
+  }
+  return { named, kept };
+}
+
 const placeOf = (request: string, { folder, name }: Pick<Image, "folder" | "name">) =>
   `${request}/${folder}/${name}`;
 const allKept = perProject((p): ReadonlyMap<string, Kept> => {
@@ -514,19 +530,38 @@ const { keepDays } = evaluationLimits;
 const goneBefore = (r: Pick<Request, "at" | "resolution">, now: number) =>
   (r.resolution ? Date.parse(r.resolution.at) : now) >= spotUntil(r) + keepDays * 86_400_000;
 /**
+ * What stands in place of a picture that only another of the owner's computers has, since Hub sends
+ * those alone that they keep (B218). `after`: when Hub deletes it there, once that has begun. Then
+ * nobody here can say whether it still has it.
+ */
+export function elsewhereWords(computer: string | undefined, after?: string) {
+  const on = computer ? `on ${quoted(computer)}` : "on the computer where it was added";
+  return after
+    ? `This picture was only ${on}. Hub deletes it there ${after}, unless you keep it there.`
+    : `This picture is only ${on}. Open it there and choose Keep to see it here too.`;
+}
+/**
  * What stands in place of a picture that can't show. `broken` is one the window
  * could not decode. With `ask` the agent can still send it again, and with
  * `retry` another try may work. `spot` is the spot check it came with: its work is
  * closed, so nothing is sent again, and in the end Hub deletes its pictures without
- * an answer (B63).
+ * an answer (B63). `computer` is the one that has it, where this one doesn't.
  */
 export function pictureWords(
   problem: PictureProblem | "broken",
   answered: boolean,
   spot?: Pick<Request, "at" | "resolution">,
   now = Date.now(),
+  computer?: string,
 ): { text: string; ask?: true; retry?: true } {
   switch (problem) {
+    case "elsewhere": {
+      const answer = answered ? `${keepDays} days after an answer` : undefined;
+      const closed = `${spotDays + keepDays} days after the work was closed`;
+      return { text: elsewhereWords(computer, spot && goneBefore(spot, now) ? closed : answer) };
+    }
+    case "coming":
+      return { text: "This picture hasn't come from your server yet." };
     case "gone":
       if (spot && goneBefore(spot, now))
         return {
@@ -568,6 +603,8 @@ export function tooBigToKeep(bytes: number) {
 const notKept: Record<KeepProblem, string> = {
   gone: "the picture is gone",
   lost: "the copy you kept before is missing or damaged, and the file it came from has changed or gone",
+  elsewhere: "the picture is on another computer. Keep it there",
+  coming: "you kept it on another computer, and it hasn't come from your server yet",
   refused: "the file is no longer an ordinary one",
   "other-name": "the file has another name now",
   "not-image": "the file isn't a PNG, JPEG or WebP picture that Hub can keep",

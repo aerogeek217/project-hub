@@ -86,6 +86,7 @@ async function check(named: Named[]) {
 /** What the desktop answers for the picture at one place in a request's list. */
 type Sent = Partial<Omit<ShownPicture, "bytes" | "type">> & {
   problem?: PictureProblem;
+  computer?: string;
   /** Says it is a picture and can't be decoded. */
   broken?: true;
   /** Bytes after its end, which a decoder skips. */
@@ -217,7 +218,11 @@ async function openDesktop(
           if (!one) throw Error("Unknown picture");
           if (one.wait) await new Promise<void>((go) => waiting.push(go));
           const now = stub.sent[cmd.image] ?? one;
-          if (now.problem) return { type: "read", problem: now.problem };
+          if (now.problem)
+            return {
+              ...{ type: "read", problem: now.problem },
+              ...(now.computer ? { computer: now.computer } : {}),
+            };
           const { width = 1440, height = 900, text = "Page", colour = "#ffffff" } = now;
           const whole = now.broken ? new Uint8Array(64) : drawn(width, height, text, colour);
           const bytes = new Uint8Array(whole.length + (now.pad ?? 0));
@@ -1037,6 +1042,11 @@ const states: [name: string, sent: Sent, words: string][] = [
     "lost",
     { problem: "lost" },
     "Hub's kept copy of this picture is missing or damaged, and the original is gone.",
+  ],
+  [
+    "on another computer",
+    { problem: "elsewhere", computer: "Desk" },
+    "This picture is only on “Desk”. Open it there and choose Keep to see it here too.",
   ],
   ["refused", { problem: "refused" }, "Hub won't open this one. It's no longer an ordinary file."],
   [

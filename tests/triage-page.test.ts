@@ -717,6 +717,9 @@ test("the pictures of the owner's bug, and what is said of them", () => {
   );
   // Nobody can send the owner's own picture again.
   expect(own()?.words("gone")).toEqual({ text: "This picture is gone." });
+  expect(own()?.words("elsewhere", "Desk")).toEqual({
+    text: "This picture is only on “Desk”. Open it there and choose Keep to see it here too.",
+  });
   expect(own()?.words("unreadable").retry).toBe(true);
   expect(bugPictures(d.p, bug)).toBeUndefined();
   expect(bugPictures(d.p, power)).toBeUndefined();
@@ -730,6 +733,9 @@ test("the pictures of the owner's bug, and what is said of them", () => {
   d.move(power, "Done");
   expect(own()?.words("gone").text).toBe(
     "This picture is gone. Hub deletes them 7 days after the bug is closed.",
+  );
+  expect(own()?.words("elsewhere", "Desk").text).toBe(
+    "This picture was only on “Desk”. Hub deletes it there 7 days after the bug is closed, unless you keep it there.",
   );
 });
 

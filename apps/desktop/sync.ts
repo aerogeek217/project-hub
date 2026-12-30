@@ -582,6 +582,21 @@ export function syncDesk(o: SyncOptions) {
         return [{ ...one, key, ...(computer === undefined ? {} : { sessions: sessions ?? [] }) }];
       });
     },
+    /**
+     * The other computer that wrote an entry, with its name where Hub knows that, or nothing where
+     * this one did or the project is only here.
+     */
+    wroteThere(id: string, revision: number): { computer?: string } | undefined {
+      const one = sync.syncedAt(id);
+      // What isn't on the list yet was only written here.
+      if (!one || revision > one.at.revision) return undefined;
+      const key = sync.signedBy(id, revision);
+      if (key === undefined) return {};
+      if (trust.isOwn(key, had?.joined.name)) return undefined;
+      const listed = o.computers().find((one) => one.key === key);
+      const computer = listed?.name ?? trust.trusted().get(key)?.name;
+      return computer ? { computer } : {};
+    },
     /** Something of what all computers share that the owner changed here. */
     wants(change: Parameters<typeof trust.wants>[0]) {
       trust.wants(change);

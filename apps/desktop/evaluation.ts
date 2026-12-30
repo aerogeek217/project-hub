@@ -24,6 +24,7 @@ import {
   imagesWrong,
   keptOf,
   lateWords,
+  picturedIn,
   picturesOn,
   type ReportType,
   reportLimits,
@@ -91,6 +92,11 @@ export type PictureDeskOptions = {
   now?: () => number;
   /** Sends what changes a project that syncs to the server first (B106). */
   through?: Through;
+  /**
+   * The other computer that wrote an entry of a project that syncs, by its name if that's known, or
+   * nothing where this one did. Hub sends only the pictures that the owner keeps (B218).
+   */
+  elsewhere?(projectId: string, revision: number): { computer?: string } | undefined;
 };
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -113,6 +119,7 @@ export function pictureDesk({
   catalog,
   now = Date.now,
   through = atOnce,
+  elsewhere,
 }: PictureDeskOptions) {
   const away = () => catalog.removed?.() ?? [];
   /** Settles once every turn before the next one is over. Never rejects. */
@@ -262,7 +269,7 @@ export function pictureDesk({
   }
 
   async function read(cmd: Extract<PictureRequest, { type: "read" }>): Promise<PictureResult> {
-    const { named, kept } = find(cmd);
+    const { p, named, kept } = find(cmd);
     /** `from`: the digest of the file that it is or was made from. */
     const show = (picture: Omit<ShownPicture, "changed">, from: string): PictureResult => ({
       type: "read",
@@ -273,7 +280,10 @@ export function pictureDesk({
       return show({ ...copy, digest: kept.artifact, kept: "yes" }, madeOf(copy.bytes, copy.type));
     const file = await readEvaluationImage(root, named.folder, named.name);
     if ("problem" in file)
-      return { type: "read", problem: kept && file.problem === "gone" ? "lost" : file.problem };
+      return {
+        type: "read",
+        ...(file.problem === "gone" ? missing(p, cmd.request, named) : { problem: file.problem }),
+      };
     const digest = sha256(file.bytes);
     const mends = !!kept && !!keptFrom(file.bytes, digest, kept.artifact);
     return show(
@@ -288,6 +298,15 @@ export function pictureDesk({
       },
       digest,
     );
+  }
+  /** Why a file isn't here. It never was where another computer wrote the entry that names it. */
+  function missing(p: Project, request: string, named: Image) {
+    const at = picturedIn(p, request, named);
+    const from = (revision = 0) => elsewhere?.(p.id, revision);
+    if (at.kept !== undefined)
+      return { problem: from(at.kept) ? ("coming" as const) : ("lost" as const) };
+    const there = from(at.named);
+    return there ? { problem: "elsewhere" as const, ...there } : { problem: "gone" as const };
   }
   /**
    * What Hub keeps of a file: the picture without its hidden data (B212), or the file as it is where an

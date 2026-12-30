@@ -978,6 +978,19 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         .map(({ record }) => written.parse(JSON.parse(String(record))));
       return all.map(({ of, ...one }) => (!of || of.id === copy ? one : { ...one, of }));
     },
+    /** The key of the computer that signed an entry on the list, or nothing where none did. */
+    signedBy(id: string, revision: number): string | undefined {
+      const all = db
+        .prepare(
+          "SELECT record FROM synced_range WHERE projectId=? AND revision>=? ORDER BY revision,said",
+        )
+        .iterate(id, revision);
+      for (const { record } of all) {
+        const { key, from } = written.parse(JSON.parse(String(record)));
+        if (from[0] < revision) return key;
+      }
+      return undefined;
+    },
     /**
      * The first copy begins, or a new one in place of what the server has or lost. What is written
      * here from now on goes into the list, and then out.

@@ -541,7 +541,7 @@ Show the owner a change instead of describing it (B61).
 - Hub reads each file at once. If it can't use one, it refuses the whole write as `invalid` and says why in `why`. When the folder can't be used or the disk takes over 20 seconds, both answer `unavailable`: try again, or send it without pictures. An `images` field anywhere else is `invalid`, the `work` method included.
 - Don't change a file after naming it, since the owner is told. Save a new one and send the review again.
 - Pictures of your task go in the review of the work above.
-- `requests` with `id` names a request's pictures, so a reviewer can open them. If the project's key has changed since, each has `folder`, beside the one you know, and the request an `imagesNote`.
+- `requests` with `id` names a request's pictures, so a reviewer on the same computer can open them. The folder on another computer doesn't have them. If the project's key has changed since, each has `folder`, beside the one you know, and the request an `imagesNote`.
 - Hub deletes a picture a week after its request is settled, and one that was never named 30 days after it last changed. Only the owner keeps one.
 
 ## Ideas and Later
