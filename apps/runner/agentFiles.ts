@@ -1,15 +1,25 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import {
+  type Dir,
+  lstatSync,
+  opendirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  type Stats,
+} from "node:fs";
+import { join, sep } from "node:path";
 
 /**
  * What Claude Code, Codex and the like take from a project's folder as their settings (B212): hooks
  * and other programs to start, permissions, servers, and skills, which can bring hooks and permissions
  * too. Claude Code uses these without a question when nobody watches it. docs/runner.md has the
- * sources. CLAUDE.md and AGENTS.md are text for the agent, also the ones in `.claude`.
+ * sources. CLAUDE.md and AGENTS.md are text for the agent, also the ones in `.claude`, and so are the
+ * notes that a subagent of Claude Code keeps for itself. The folder where it makes worktrees counts,
+ * since a session can go in there without a question and then uses the settings it finds.
  */
 const settings =
-  /(?:^|\/)(?:\.(?:claude|codex|agents|gemini)(?!\/(?:claude|claude\.local|agents)\.md$)|\.mcp\.json)(?:\/|$)/i;
+  /(?:^|\/)(?:\.(?:claude|codex|agents|gemini)(?!\/(?:(?:claude|claude\.local|agents)|agent-memory(?:-local)?\/[^/]+\/[^/]+)\.md$)|\.mcp\.json)(?:\/|$)/i;
 export const isSettings = (path: string) => settings.test(path);
 
 /** The files of a commit, each with the hash of what is in it. */
@@ -23,27 +33,62 @@ export const filesIn = (out: string): Files =>
     }),
   );
 
-/** The hashes Git may have for a file: as it is, and with the line ends it has in a commit. */
-function hashes(path: string, long: boolean): string[] {
-  try {
-    const link = lstatSync(path).isSymbolicLink();
-    const as = link ? Buffer.from(readlinkSync(path)) : readFileSync(path);
-    const lines = Buffer.from(as.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
-    return [as, lines].map((data) =>
-      createHash(long ? "sha256" : "sha1")
-        .update(`blob ${data.length}\0`)
-        .update(data)
-        .digest("hex"),
-    );
-  } catch {
-    // What can't be read isn't what it was.
-    return [];
-  }
+/** The most that is looked at in a folder, which takes about a second. */
+const most = { names: 1000, deep: 20, bytes: 20_000_000 };
+/** There is more than that, so the runner can't say that nothing changed. For the owner. */
+export class TooMuch extends Error {
+  override message =
+    "The settings that agents start with are more than 1,000 files, 20 MB or 20 folders in each other, and the runner doesn't compare that many.";
 }
-/** Each file below a name. A link is one itself, wherever it leads. */
-function below(folder: string, name: string): string[] {
-  if (!lstatSync(join(folder, name)).isDirectory()) return [name];
-  return readdirSync(join(folder, name)).flatMap((one) => below(folder, `${name}/${one}`));
+type Left = { names: number; bytes: number };
+
+/** Goes by each byte, since that is quicker than making text of it. */
+function withLf(data: Buffer) {
+  const out = Buffer.allocUnsafe(data.length);
+  let n = 0;
+  for (let i = 0; i < data.length; i++)
+    if (data[i] !== 13 || data[i + 1] !== 10) out[n++] = data[i] as number;
+  return out.subarray(0, n);
+}
+/** The hashes Git may have for a file: as it is, and with the line ends it has in a commit. */
+function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
+  const link = is.isSymbolicLink();
+  // Anything else than a file can't be what it was, and reading a pipe would never end.
+  if (!link && !is.isFile()) return [];
+  left.bytes -= is.size;
+  if (left.bytes < 0) throw new TooMuch();
+  // Windows writes a link with its own strokes, and Git doesn't.
+  const as = link ? Buffer.from(readlinkSync(path).replaceAll(sep, "/")) : readFileSync(path);
+  return [as, withLf(as)].map((data) =>
+    createHash(long ? "sha256" : "sha1")
+      .update(`blob ${data.length}\0`)
+      .update(data)
+      .digest("hex"),
+  );
+}
+/**
+ * Each file below a folder. A link is one itself, wherever it leads, and so is a folder that can't be
+ * listed.
+ */
+function below(folder: string, name: string, left: Left, deep = 1): string[] {
+  const all: string[] = [];
+  let dir: Dir | undefined;
+  try {
+    dir = opendirSync(join(folder, name));
+    for (let one = dir.readSync(); one; one = dir.readSync()) {
+      left.names--;
+      if (left.names < 0 || deep > most.deep) throw new TooMuch();
+      const at = `${name}/${one.name}`;
+      if (one.isDirectory()) all.push(...below(folder, at, left, deep + 1));
+      else all.push(at);
+    }
+  } catch (error) {
+    if (error instanceof TooMuch) throw error;
+    all.push(name);
+  } finally {
+    dir?.closeSync();
+  }
+  return all;
 }
 
 /**
@@ -56,29 +101,40 @@ export function changedSettings(
   now: Files | { folder: string; listed: readonly string[] },
 ): string[] {
   const names = new Set(were.flatMap((files) => [...files.keys()]).filter(isSettings));
-  let has: (name: string) => string[] | undefined;
+  /** The hashes of what is there, or nothing if it isn't. Only what was `known` is worth reading. */
+  let is: (name: string, known: boolean) => readonly string[] | undefined;
   if ("folder" in now) {
     const { folder, listed } = now;
     const long = were.some((files) => [...files.values()][0]?.length === 64);
-    for (const name of readdirSync(folder).filter(isSettings))
-      for (const one of below(folder, name).filter(isSettings)) names.add(one);
+    const left = { ...most };
+    for (const name of readdirSync(folder).filter(isSettings)) {
+      const all = lstatSync(join(folder, name)).isDirectory() ? below(folder, name, left) : [name];
+      for (const one of all.filter(isSettings)) names.add(one);
+    }
     for (const name of listed.filter(isSettings)) names.add(name);
-    has = (name) =>
-      lstatSync(join(folder, name), { throwIfNoEntry: false })
-        ? hashes(join(folder, name), long)
-        : undefined;
+    if (names.size > most.names) throw new TooMuch();
+    is = (name, known) => {
+      const path = join(folder, name);
+      try {
+        const there = lstatSync(path, { throwIfNoEntry: false });
+        return there && (known ? hashes(path, there, long, left) : []);
+      } catch (error) {
+        if (error instanceof TooMuch) throw error;
+        // What can't be read isn't what it was.
+        return [];
+      }
+    };
   } else {
     for (const name of now.keys()) if (isSettings(name)) names.add(name);
-    has = (name) => {
+    is = (name) => {
       const hash = now.get(name);
       return hash ? [hash] : undefined;
     };
   }
   return [...names].sort().filter((name) => {
-    const is = has(name);
-    return !were.some((files) => {
-      const was = files.get(name);
-      return was ? is?.includes(was) : !is;
-    });
+    const was = were.map((files) => files.get(name));
+    const known = was.filter((hash) => hash !== undefined);
+    const found = is(name, known.length > 0);
+    return found ? !known.some((hash) => found.includes(hash)) : !was.includes(undefined);
   });
 }

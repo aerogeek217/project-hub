@@ -5,9 +5,10 @@ import { expect, test } from "vitest";
 import { preview } from "../../apps/runner/loop";
 import { system } from "../../apps/runner/processes";
 import { emptyState, lockState } from "../../apps/runner/state";
+import { worktrees } from "../../apps/runner/worktrees";
 import type { Item } from "../../packages/contracts/work";
 import { dispatchAction, fieldsOf } from "../../packages/core/control";
-import { evil, evilMark, git, until, type World, world } from "./fixtures/runnerWorld";
+import { evil, evilMark, git, unlisted, until, type World, world } from "./fixtures/runnerWorld";
 
 /*
  * The runner's loop with made-up agents, a made-up repository, and Hub's real rules over its real
@@ -587,6 +588,25 @@ trial(
     }),
   },
 );
+
+trial("a folder that can't be listed holds up its own item and no other (B212)", async (w) => {
+  const [bad, good] = [w.add(), w.add()];
+  const project = { id: w.id, folder: w.repo, base: "main" };
+  const closed = join(await worktrees(w.state).work(project, w.key(bad)), ".claude", "x");
+  mkdirSync(closed, { recursive: true });
+  const open = unlisted(closed);
+  try {
+    const runner = w.runner();
+    await runner.pass();
+    await w.agents(1);
+    expect(w.reports.runs().map((r) => r.item)).toEqual([good]);
+    const said = w.lines.filter((line) => line.startsWith(`${w.key(bad)}: not started.`));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("that agents start with: .claude/x.");
+  } finally {
+    open();
+  }
+});
 
 trial(
   "a coordinator runs when little is ready, one at a time, and not again without a change (B123)",

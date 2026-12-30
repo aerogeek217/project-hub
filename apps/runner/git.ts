@@ -5,9 +5,15 @@ import { programEnv } from "./keys";
  * programs, and an agent can write in there. So Git starts none of them: no hook, no watcher, no
  * filter, no pager, and nothing that fetches or signs in. It gets no keys either.
  */
-/** Hooks are in a folder, or since Git 2.54 in the settings. No folder can be inside a program. */
+/** A path where nothing can ever be, since a program is no folder. */
+const nowhere = `${process.execPath}/none`;
+/** Hooks are in a folder, or since Git 2.54 in the settings. */
 export const gitWords = [
-  ...["--no-pager", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${process.execPath}/none`],
+  ...["--no-pager", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${nowhere}`],
+  // What a commit has comes from the commit itself, and not from the list Git keeps to be quicker.
+  ...["-c", "core.commitGraph=false"],
+  // No name that Windows or a Mac reads as another one, such as `.claude.` for `.claude`.
+  ...["-c", "core.protectNTFS=true", "-c", "core.protectHFS=true"],
   ...["post-checkout", "post-index-change", "reference-transaction"].flatMap((event) => [
     ...["-c", `hook.${event}.enabled=false`],
   ]),
@@ -22,6 +28,8 @@ export function gitEnv(): NodeJS.ProcessEnv {
     ...{ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
     // A file that is missing here isn't fetched, and no address may be used if one were.
     ...{ GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
+    // Nothing stands in for a commit or a file, and no commit gets other parents than its own.
+    ...{ GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: nowhere },
   };
 }
 

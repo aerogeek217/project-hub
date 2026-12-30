@@ -1,10 +1,14 @@
+import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -13,8 +17,8 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { changedSettings, isSettings } from "../../apps/runner/agentFiles";
 import { gitEnv, gitWords, programsIn } from "../../apps/runner/git";
-import { worktrees } from "../../apps/runner/worktrees";
-import { git } from "./fixtures/runnerWorld";
+import { WorktreeError, worktrees } from "../../apps/runner/worktrees";
+import { git, unlisted } from "./fixtures/runnerWorld";
 
 /*
  * What a repository can make the runner do (B212): start a program through Git's settings, or start an
@@ -347,6 +351,154 @@ describe("no agent starts among settings that the work brought along", () => {
     expect(await again()).toBe(path);
     expect((await review()).at).toBe(git(path, "rev-parse", "HEAD"));
   });
+  /** Puts something into the repository as an agent can, without a file of that name. */
+  const put = (input: string, ...args: string[]) =>
+    execFileSync("git", ["-C", repo, ...args], { input, encoding: "utf8" }).trim();
+  const blob = (text: string) => put(text, "hash-object", "-w", "--stdin");
+  const tree = (entries: Record<string, string>) => {
+    const lines = Object.entries(entries).map(([name, hash]) => {
+      const kind = git(repo, "cat-file", "-t", hash);
+      return `${kind === "tree" ? "040000" : "100644"} ${kind} ${hash}\t${name}\n`;
+    });
+    return put(lines.join(""), "mktree");
+  };
+  const made = (of: string, ...parents: string[]) =>
+    put("", "commit-tree", of, ...parents.flatMap((one) => ["-p", one]), "-m", "Made up");
+  const at = (name: string) => git(repo, "rev-parse", name);
+  const object = (hash: string) => join(repo, ".git", "objects", hash.slice(0, 2), hash.slice(2));
+  /** Has something else under the name of an object. */
+  const forge = (hash: string, other: string) => {
+    const text = readFileSync(object(other));
+    chmodSync(object(hash), 0o666);
+    writeFileSync(object(hash), text);
+  };
+  const ways: Record<string, (evil: string) => void> = {
+    "a file that stands in for the owner's": (evil) => {
+      git(repo, "replace", at(`main:${settings}`), blob(evil));
+      git(repo, "branch", "hub/ps-1");
+    },
+    "files that stand in for those of the main branch": (evil) => {
+      const other = tree({ ".claude": tree({ "settings.json": blob(evil) }) });
+      git(repo, "branch", "hub/ps-1", made(other, "main"));
+      git(repo, "replace", at("main^{tree}"), other);
+    },
+    "other parents for the main branch": (evil) => {
+      const other = made(tree({ ".claude": tree({ "settings.json": blob(evil) }) }), "main");
+      git(repo, "branch", "hub/ps-1", other);
+      const first = made(at("main^{tree}"));
+      write(".git/info/grafts", `${at("main")} ${other}\n${other} ${first}\n`);
+    },
+    "other parents for the main branch in Git's own list": (evil) => {
+      const first = made(at("main^{tree}"));
+      const other = made(tree({ ".claude": tree({ "settings.json": blob(evil) }) }), first);
+      git(repo, "branch", "hub/ps-1", other);
+      const main = at("main");
+      const own = readFileSync(object(main));
+      forge(main, made(at("main^{tree}"), other));
+      git(repo, "commit-graph", "write", "--reachable");
+      writeFileSync(object(main), own);
+      expect(git(repo, "merge-base", "main", "hub/ps-1")).toBe(other);
+    },
+    "another file under the name of the owner's": (evil) => {
+      git(repo, "branch", "hub/ps-1");
+      forge(at(`main:${settings}`), blob(evil));
+    },
+    "a name that Windows takes for another": (evil) => {
+      git(repo, "config", "core.protectNTFS", "false");
+      const other = { "settings.local.json": blob(evil) };
+      const all = tree({ ".claude": at("main:.claude"), ".claude.": tree(other) });
+      git(repo, "branch", "hub/ps-1", made(all, "main"));
+    },
+    "the short name of a folder": (evil) => {
+      const other = { "settings.local.json": blob(evil) };
+      const all = tree({ ".claude": at("main:.claude"), "CLAUDE~1": tree(other) });
+      git(repo, "branch", "hub/ps-1", made(all, "main"));
+    },
+  };
+  ways["the short name of a folder further down, in files that Git ignores"] = (evil) => {
+    const sub = {
+      ".claude": tree({ "CLAUDE.md": blob("Text\n") }),
+      "CLAUDE~1": tree({ "settings.json": blob(evil) }),
+    };
+    const all = { ".gitignore": blob("settings.json\n"), ".claude": at("main:.claude") };
+    git(repo, "branch", "hub/ps-1", made(tree({ ...all, sub: tree(sub) }), "main"));
+  };
+  /** Drives can be set to have none. */
+  const shortNames = () => {
+    mkdirSync(join(dir, "a longer name"));
+    return existsSync(join(dir, "ALONGE~1"));
+  };
+  test.for(Object.keys(ways))("what lands in the folder counts: %s", async (way, { skip }) => {
+    write(settings, "{}\n");
+    commit(repo, "The owner's settings");
+    const windows = way.startsWith("a name that Windows") || way.startsWith("the short name");
+    if (windows && !(process.platform === "win32" && shortNames())) skip();
+    ways[way]?.('{ "of": "the work" }\n');
+    if (way === "a file that stands in for the owner's") {
+      // The owner's own one lands there.
+      const { path } = await review();
+      expect(readFileSync(join(path, settings), "utf8")).toBe("{}\n");
+      expect(readFileSync(join(await again(), settings), "utf8")).toBe("{}\n");
+      return;
+    }
+    const says = way.startsWith("a name that Windows") ? "Git can't" : "changed settings that";
+    await expect(review()).rejects.toThrow(says);
+    await expect(again()).rejects.toThrow(says);
+    // What it only just made goes again, and Git knows nothing of it either.
+    expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+    expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+  test("a link of the owner's is no change", async ({ skip }) => {
+    write("skills/x/SKILL.md", "Text\n");
+    mkdirSync(join(repo, ".claude"));
+    git(repo, "config", "core.symlinks", "true");
+    try {
+      symlinkSync(join("..", "skills"), join(repo, ".claude", "skills"), "dir");
+    } catch {
+      skip("Windows lets nobody make one without its developer mode");
+    }
+    commit(repo, "A link");
+    expect(await again()).toBe(join(state, "worktrees", "PS-1"));
+    expect(await again()).toBe(join(state, "worktrees", "PS-1"));
+  });
+  test("a folder that can't be listed counts as changed", async () => {
+    const path = await again();
+    const closed = join(path, ".claude", "x");
+    mkdirSync(closed, { recursive: true });
+    const open = unlisted(closed);
+    try {
+      await expect(again()).rejects.toThrow(WorktreeError);
+      await expect(again()).rejects.toThrow(refused(".claude/x"));
+    } finally {
+      open();
+    }
+    expect(await again()).toBe(path);
+  });
+  test("what is too much to compare is refused, and not read", async () => {
+    write(settings, "{}\n");
+    commit(repo, "The owner's settings");
+    const path = await again();
+    const tooMuch = "more than 1,000 files, 20 MB or 20 folders in each other";
+    const inside = join(path, ".claude", "x");
+    mkdirSync(join(inside, ..."a".repeat(30)), { recursive: true });
+    await expect(again()).rejects.toThrow(WorktreeError);
+    await expect(again()).rejects.toThrow(tooMuch);
+    rmSync(inside, { recursive: true });
+    // Folders at the top, and files further down.
+    for (let n = 0; n < 1000; n++) mkdirSync(join(inside, `${n}`), { recursive: true });
+    await expect(again()).rejects.toThrow(`Look at those of PS-1, in ${path}.`);
+    rmSync(inside, { recursive: true });
+    const further = join(path, "sub", ".codex");
+    mkdirSync(further, { recursive: true });
+    for (let n = 0; n < 1000; n++) writeFileSync(join(further, `${n}`), "");
+    await expect(again()).rejects.toThrow(tooMuch);
+    rmSync(further, { recursive: true });
+    // It is as large as it says, without anything in it.
+    truncateSync(join(path, settings), 30_000_000);
+    await expect(again()).rejects.toThrow(tooMuch);
+    write(settings, "{}\n", path);
+    expect(await again()).toBe(path);
+  });
   test("a folder that is only a link counts as one that was changed", async () => {
     write(settings, "{}\n");
     commit(repo, "The owner's settings");
@@ -362,11 +514,14 @@ describe("no agent starts among settings that the work brought along", () => {
       ...[".codex/config.toml", ".codex/rules/x.rules", ".agents/skills/x/SKILL.md"],
       ...[".gemini/settings.json", "apps/web/.claude/skills/x/SKILL.md", ".MCP.json"],
       ...[".claude/commands/CLAUDE.md", ".claude/skills/AGENTS.md/SKILL.md"],
-      ...[".claude/CLAUDE.md/.claude/settings.json"],
+      ...[".claude/CLAUDE.md/.claude/settings.json", ".claude/worktrees/x/.claude/settings.json"],
+      ...[".claude/agent-memory/x/.claude/settings.json", ".claude/agent-memory/x/run.js"],
+      ...[".claude/worktrees/x/a.txt", ".claude/scheduled_tasks.json"],
     ])
       expect([name, isSettings(name)]).toEqual([name, true]);
     for (const name of [
       ...["CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", ".claude/AGENTS.md", "docs/AGENTS.md"],
+      ...[".claude/agent-memory/x/MEMORY.md", ".claude/agent-memory-local/x/MEMORY.md"],
       ...["claude/settings.json", "my.claude/x", ".claudeignore", "mcp.json", "x.mcp.json"],
     ])
       expect([name, isSettings(name)]).toEqual([name, false]);

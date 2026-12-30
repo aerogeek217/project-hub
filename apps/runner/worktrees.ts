@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { changedSettings, type Files, filesIn } from "./agentFiles";
+import { changedSettings, type Files, filesIn, TooMuch } from "./agentFiles";
 import { command, type Reply } from "./command";
 import { findProgram } from "./find";
 import { askPrograms, gitEnv, gitWords, type Programs, programsIn, shown } from "./git";
@@ -130,29 +130,62 @@ export function worktrees(state: string, make = true, never: readonly string[] =
   /**
    * Refuses work that changed what an agent program reads as its settings, since the next agent would
    * start among them: in a commit, or in the worktree when there is one. What is on the main branch by
-   * now is the owner's word too.
+   * now is the owner's word too. One that is `new` has nothing yet that Git may ignore, such as packages.
    */
   const sameSettings = async (
     { folder, base }: ProjectSettings,
     key: string,
     commit: string,
     now: Files | string,
+    isNew = false,
   ) => {
     const { ok, out } = await git(folder, ["merge-base", commit, head(base)]);
     const were = [await files(git, folder, head(base))];
     if (ok) were.push(await files(git, folder, out.trim()));
     let there: Parameters<typeof changedSettings>[1];
     if (typeof now === "string") {
-      const list = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
-      const { ok, out } = await git(now, list);
+      const list = ["ls-files", "-z", "--cached", "--others"];
+      const { ok, out } = await git(now, isNew ? list : [...list, "--exclude-standard"]);
       if (!ok) throw new WorktreeError(`Git can't list the files in the worktree of ${key}.`);
       there = { folder: now, listed: out.split("\0") };
     } else there = now;
-    const [first, ...more] = changedSettings(were, there);
+    const where = typeof now === "string" && !isNew ? `, in ${now}` : "";
+    let changed: string[];
+    try {
+      changed = changedSettings(were, there);
+    } catch (error) {
+      // It stops this item, and nothing else.
+      throw new WorktreeError(
+        error instanceof TooMuch
+          ? `${error.message} Look at those of ${key}${where}.`
+          : `The runner can't read the worktree of ${key}${where}.`,
+      );
+    }
+    const [first, ...more] = changed;
     if (first)
       throw new WorktreeError(
-        `The work changed settings that agents start with: ${shown(first)}${more.length ? ` and ${more.length} more` : ""}. Look at them first. If you want the change, commit the same files on ${base}. If you don't, undo it on the branch ${branchOf(key)}${typeof now === "string" ? `, in ${now}` : ""}.`,
+        `The work changed settings that agents start with: ${shown(first)}${more.length ? ` and ${more.length} more` : ""}. Look at them first. If you want the change, commit the same files on ${base}. If you don't, undo it on the branch ${branchOf(key)}${where}.`,
       );
+  };
+  /**
+   * The same for a worktree that was only just made, since a commit doesn't say all of it: Windows can
+   * take a folder CLAUDE~1 for `.claude`. One that is refused goes again.
+   */
+  const asMade = async (
+    project: ProjectSettings,
+    key: string,
+    at: string,
+    path: string,
+    off: string[],
+  ) => {
+    try {
+      await sameSettings(project, key, at, path, true);
+    } catch (error) {
+      const words = [...off, "worktree", "remove", "--force", "--", path];
+      await git(project.folder, words, { whole: true });
+      if (!(error instanceof WorktreeError) || !existsSync(path)) throw error;
+      throw new WorktreeError(`${error.message} The folder is still there: ${path}`);
+    }
   };
   return {
     /** Waits for Git no longer, because the runner stops. It starts no other command either. */
@@ -198,6 +231,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
         ...(there ? ["--", path, branchOf(key)] : ["-b", branchOf(key), "--", path, head(base)]),
       ]);
       if (!ok) throw new WorktreeError(`Git can't make a worktree for ${key}.`);
+      await asMade(project, key, from, path, off);
       return path;
     },
     /** A worktree to check an item's work in, on no branch, at the work or else at the main branch. */
@@ -223,6 +257,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       await sameSettings(project, key, at, has);
       const { ok } = await git(folder, [...off, "worktree", "add", "--detach", "--", path, at]);
       if (!ok) throw new WorktreeError(`Git can't make a worktree to review ${key}.`);
+      await asMade(project, key, at, path, off);
       return { path, at };
     },
     /**
