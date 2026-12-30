@@ -600,7 +600,9 @@ test("request text and a build address stay plain text, with Copy and no link (B
 
   await openRow(page, /Review.*Filter sweep/s);
   await expect(details(page).getByRole("heading", { name: "How to test" })).toBeVisible();
-  await expect(details(page).getByText(bait).first()).toBeVisible();
+  // Without Markdown's marks (B216), and a link still says where it leads.
+  const said = "Bold a link (https://evil.invalid) <b>tag</b> ![x](https://evil.invalid/x.png)";
+  await expect(details(page).getByText(said).first()).toBeVisible();
   await inert(inbox(page));
   await expect(details(page).locator("code")).toHaveText(build);
   await button(page, "Copy where to get it").click();

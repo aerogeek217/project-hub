@@ -139,12 +139,12 @@ test("several at once go by the same rules, and what is left says why (W21)", as
 test("the question before Done names one issue and counts several", () => {
   const d = desk();
   const ids = ["Print the case", "Order the knobs"].map((title) => d.issue(title));
-  expect(doneAsks(d.p, ids.slice(0, 1))).toMatch(
+  expect(doneAsks(d.p, ids.slice(0, 1)).text).toMatch(
     /^Nobody has reviewed SY-\d+ yet\. Mark it as done anyway\?$/,
   );
-  expect(doneAsks(d.p, ids)).toBe(
-    "Nobody has reviewed these 2 issues yet. Mark them as done anyway?",
-  );
+  expect(doneAsks(d.p, ids)).toEqual({
+    text: "Nobody has reviewed these 2 issues yet. Mark them as done anyway?",
+  });
 });
 
 describe("the owner starts on it themselves", () => {

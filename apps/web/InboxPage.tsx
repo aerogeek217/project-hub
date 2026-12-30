@@ -101,7 +101,7 @@ import { TalkLines } from "./TalkLines";
 import { LeftOutLine } from "./TopBar";
 import { AfterLine, EntryPane, ManyBar, putBack, SettledPane, settle, unsaved } from "./Triage";
 import { age, ago } from "./time";
-import { hasUnsent, noteNames } from "./unsent";
+import { hasUnsent, leftWith, noteNames } from "./unsent";
 import { barFollows, useFoot } from "./useFoot";
 import { useHeldBack } from "./useHeldBack";
 import { useInSight } from "./useInSight";
@@ -444,6 +444,19 @@ export function InboxPage({
     const to = next ? find(next) : undefined;
     chose.current = to?.look || to?.unsorted ? next : undefined;
   };
+  /** The line about what became of the last one goes once that waits for the owner again (PH-172). */
+  const saidOf = useRef<{ words: string; id: string; item: string | undefined }>(undefined);
+  useEffect(() => {
+    const { words, id, item } = saidOf.current ?? {};
+    const again = line.some(
+      (one) =>
+        one.part === "waits" &&
+        (one.id === id || (item && every.find(({ id }) => id === one.id)?.itemId === item)),
+    );
+    if (!again) return;
+    saidOf.current = undefined;
+    if (desk.state().line?.text === words) desk.say(undefined);
+  }, [every, line, desk]);
   const away = !!stays && answered(stays);
   // Before anything is drawn, so the next row comes up at once and nothing flashes between.
   useLayoutEffect(() => {
@@ -1059,6 +1072,8 @@ export function InboxPage({
    */
   function stopped(): Stop | undefined {
     if (!ended || !row || taken || lookedAt === here) return undefined;
+    // With its project out of Hub nothing in it can be answered, only read (PH-172).
+    if (row.projectId && !project) return undefined;
     const record = recordOf(projects, here);
     if (!record) {
       const { opens } = row;
@@ -1176,7 +1191,10 @@ export function InboxPage({
   useLayoutEffect(() => {
     if (!goes) return;
     const words = became();
-    if (words) say(words);
+    if (words) {
+      say(words);
+      saidOf.current = { words, id: here, item: row?.itemId };
+    }
     // Its title is no place for the focus any more. What had it goes with the page.
     reading.current = false;
     waited.current = undefined;
@@ -1577,6 +1595,7 @@ export function InboxPage({
             topics={topics}
             rows={every}
             shows={sheetFor?.id}
+            edit={(p, item) => open(p, item, true)}
           />
         )}
         {inbox.error && (
@@ -1883,6 +1902,8 @@ function Gone({
   const [, drawn] = useState(0);
   const sends = useSendAny(projects, answers.show);
   const record = recordOf(projects, here);
+  /** The project left Hub with it (PH-172). */
+  const left = !!row?.projectId && !projects.some(({ id }) => id === row.projectId);
   if (record?.item) {
     const { project, item } = record;
     const { triage: desk } = answers;
@@ -1925,8 +1946,19 @@ function Gone({
   return (
     <>
       <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "No longer available"}</h2>
-      <p>{goneWords(row)}</p>
+      <p>{left ? "This project isn't in Hub any more." : goneWords(row)}</p>
       <Noted names={names} />
+      {left &&
+        leftWith(answers, row).map(({ id, text, drop }) => (
+          <OwnNote
+            key={id}
+            text={text}
+            drop={() => {
+              drop();
+              drawn((n) => n + 1);
+            }}
+          />
+        ))}
     </>
   );
 }

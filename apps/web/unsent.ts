@@ -7,10 +7,11 @@ import { triageId } from "../../packages/core/triagePage";
 import { type AnswersApi, aboutOf } from "./Answers";
 import { askIn } from "./AskFirst";
 import { ticksOf } from "./CheckShown";
-import { noteOf, textIn } from "./DiscussionForm";
+import { forget, noteOf, textIn, textUnder } from "./DiscussionForm";
 import { sayIn, shutIn } from "./IssueTalk";
 import { leftOn } from "./LeftNote";
 import { replyIn } from "./ownReply";
+import { requestOf } from "./RowOpen";
 import { noteFor } from "./RuleSuggestion";
 import type { Topics } from "./useTopics";
 import { hasChosen } from "./WorkOnThis";
@@ -21,6 +22,31 @@ export const noteNames = (here: string, row: InboxRow | undefined) => [
   ...(row?.opens.pane === "rules" && row.opens.one ? [noteFor(row.opens.one.id)] : []),
   ...(row?.opens.pane === "discuss" ? [replyIn(row.opens.waiting.discussion)] : []),
 ];
+
+/**
+ * What the owner typed for an issue whose project has left Hub, which has no page any more to read
+ * it on (PH-172). It is there again if the project comes back.
+ */
+export function leftWith(
+  answers: AnswersApi,
+  row: InboxRow | undefined,
+): { id: string; text: string; drop: () => void }[] {
+  const { projectId, itemId } = row ?? {};
+  if (!row || !projectId || !itemId) return [];
+  const request = requestOf(row)?.id;
+  const names = [sayIn(projectId, itemId), ...textUnder(`${itemId}:`)];
+  return [
+    ...(request
+      ? [
+          {
+            ...{ id: request, text: keptWords(answers.peek(request) ?? {}) },
+            drop: () => answers.keep(request, {}),
+          },
+        ]
+      : []),
+    ...names.map((name) => ({ id: name, text: textIn(name), drop: () => forget(name) })),
+  ].filter(({ text }) => text.trim());
+}
 
 /**
  * Whether what is open in the Inbox has something in it that the owner typed, ticked or chose and
@@ -57,7 +83,8 @@ export function hasUnsent({
     return true;
   const entry = p && item ? triageId(p, item.id) : here;
   if (answers.triage.notes.get(entry)?.text.trim()) return true;
-  if (!p || !item) return false;
+  if (!p) return leftWith(answers, row).length > 0;
+  if (!item) return false;
   return (
     (drawn && here === entry && hasChosen(p.id, item.id)) ||
     leftOn(answers, {

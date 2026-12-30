@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { coordinatorDesk as desk, meanwhile, openShop as open } from "./fixtures/coordinator-page";
 import { openRow, pane } from "./fixtures/inbox";
 import { find, goTo, issue, issuesView, openProject, view } from "./fixtures/nav";
@@ -10,7 +10,7 @@ type Act = Parameters<Desk["act"]>[0];
 const reason = "Two of the tests fail.";
 const asked = "Scout advises against approving this. Approve it anyway?";
 const question = (page: Page) => page.getByRole("alertdialog");
-const said = (page: Page, name = "Scout advises against approving this") =>
+const said = (page: Page | Locator, name = "Scout advises against approving this") =>
   page.getByRole("region", { name });
 /** The work of Builder that Scout looked at and handed to the owner. */
 function looked(d: Desk, title: string, minutes: number, more: object = { against: reason }) {

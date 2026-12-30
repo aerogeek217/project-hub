@@ -1771,7 +1771,7 @@ const accept = (page: Page) => button(pane(page), "Approve and close");
 const sendBack = (page: Page) => button(pane(page), "Send back to fix…");
 const change = (page: Page) => pane(page).getByLabel("What has to change");
 /** With a coordinator there, and while Hub hasn't heard whether one is. */
-const theirs = "A coordinator will review what Builder finished, so there's nothing for you to do.";
+const theirs = "Another agent will review what Builder finished, so there's nothing for you to do.";
 /** A project left to a coordinator, which is connected, with one piece that waits for it. */
 async function leftToAgents(titles = ["Trim the oscillator"]) {
   const d = await desk();
@@ -2128,7 +2128,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
   await expect(bar(page)).toContainText("You sent SY-1 back. Saving in 5 seconds.");
   await meanwhile(page, again(trim));
   await page.clock.runFor(1000);
-  const moved = "again, and this time a coordinator will review it, so your answer wasn't saved.";
+  const moved = "again, and this time another agent will review it, so your answer wasn't saved.";
   await expect(bar(page)).toContainText(`Builder finished SY-1 ${moved} Hub kept your note.`);
   await shot(page, "coordinator-instead");
   await button(bar(page), "Open the new review").click();
@@ -2145,7 +2145,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
   await expect(button(pane(page), "Approve and close")).toBeVisible();
   await meanwhile(page, again(knob));
   await expect(pane(page)).toContainText(
-    "Builder finished SY-2 again, and this time a coordinator will review it.",
+    "Builder finished SY-2 again, and this time another agent will review it.",
   );
   await button(pane(page), "Open the new review").click();
   await expect(standing(pane(page))).toHaveText(theirs);
@@ -2235,7 +2235,7 @@ test("work that waits for a coordinator is settled in its panel too (B63)", asyn
   const { d, ids, checks: sentIn } = await leftToAgents();
   await open(page, d);
   const on = await onItem(page, "Trim the oscillator");
-  await expect(on).toContainText("waiting for a coordinator");
+  await expect(on).toContainText("waiting for another agent");
   await fold(page, "Assignment");
   await expect(issue(page).locator(".owner-check small")).toHaveText(
     "Another agent may close this.",

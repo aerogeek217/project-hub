@@ -241,7 +241,7 @@ const aside: [string, string, string | RegExp][] = [
   ],
   [
     "Tune the filter",
-    "A coordinator will review what Builder finished, so there's nothing for you to do.",
+    "Another agent will review what Builder finished, so there's nothing for you to do.",
     "If you approve, PS-4 is done.",
   ],
   [
@@ -1321,7 +1321,7 @@ test("a line says who reviews what waited for the owner until now (B211)", async
   await openRow(page, "Cut the shelf");
   hub.heard({ Planner: true, Flight: false });
   await expect(empty(page)).toBeVisible(soon);
-  await expect(did(page)).toContainText("A coordinator will review PS-1.");
+  await expect(did(page)).toContainText("Another agent will review PS-1.");
   const legs = synth.issue("Cut the legs", { reviewer: { kind: "Agent", name: "Flight" } });
   synth.deliver(legs, -5, { verify });
   hub.heard({ Planner: false, Flight: false });
@@ -1343,7 +1343,7 @@ test("a line says who reviews what waited for the owner until now (B211)", async
   synth.deliver(door, 1, { verify });
   await expect(empty(page)).toBeVisible(soon);
   await expect(did(page)).toContainText(
-    "Builder finished PS-3 again, and this time a coordinator will review it.",
+    "Builder finished PS-3 again, and this time another agent will review it.",
   );
 });
 
@@ -1894,4 +1894,90 @@ test("a long list comes in parts, and what shows next doesn't open by itself (W2
   for (let i = 0; i < 20; i++) await page.keyboard.press("j");
   await expect(rows(page).nth(69)).toBeFocused();
   await expect(rows(page).nth(69)).toHaveAttribute("aria-current", "true");
+});
+
+test("in a narrow window a line says where the reason to close a topic is, with Discard (B216, PH-172)", async ({
+  page,
+}) => {
+  const { hub, synth, id, takes } = await finished(page);
+  await page.setViewportSize({ width: 390, height: 780 });
+  hub.say(synth, id, "Which saw did you use?", "Scout", { kind: "question" });
+  const topic = pane(page).getByRole("region", { name: "Conversation" });
+  await topic.getByRole("button", { name: "Show it", exact: true }).click(soon);
+  await topic.getByRole("button", { name: /^Close topic…/ }).click();
+  await pane(page).getByLabel("Why (optional)").fill("It's in the plan");
+  await goTo(page, "Issues");
+  hub.shut(synth, id, "Scout");
+  takes(id, 1);
+  await expect(page.locator("main")).toContainText("In progress", soon);
+  await goTo(page, "Inbox");
+  const back = pane(page).getByRole("button", { name: "Back to list" });
+  if (await back.count()) await back.click();
+  const line = view(page).locator(".ip-lines p").filter({ hasText: "Your reason to close" });
+  await expect(line).toContainText("“It's in the plan”");
+  await expect(line).toContainText("PS-1");
+  await line.getByRole("button", { name: "Discard" }).click();
+  await expect(line).toHaveCount(0);
+});
+
+test("a line says that changes to an issue aren't saved once it leaves the Inbox (B216, PH-172)", async ({
+  page,
+}) => {
+  const ready = await finished(page);
+  const details = pane(page).getByRole("button", { name: /^Details/ });
+  await details.click();
+  await pane(page).getByRole("button", { name: "Edit", exact: true }).click();
+  const named = page.getByRole("textbox", { name: "Title" });
+  await named.fill("Cut the long shelf");
+  const line = view(page).locator(".ip-lines p").filter({ hasText: "Your changes to" });
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  // While it waits, its row is there.
+  await expect(line).toHaveCount(0);
+  ready.takes(ready.id, 1);
+  await expect(line).toContainText("Your changes to PS-1 Cut the shelf aren't saved yet.", soon);
+  await line.getByRole("button", { name: /^PS-1/ }).click();
+  await expect(named).toHaveValue("Cut the long shelf");
+  await page.keyboard.press("Escape");
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  await line.getByRole("button", { name: "Discard" }).click();
+  await expect(line).toHaveCount(0);
+});
+
+test("the line about the last one goes once that waits for the owner again (B216, PH-172)", async ({
+  page,
+}) => {
+  const ready = await finished(page);
+  const hold = (on: boolean) => {
+    const { id } = ready;
+    ready.synth.act(
+      on ? { type: "hold", id, reason: "No oak" } : { type: "unhold", id },
+      0,
+      "Builder",
+    );
+    ready.hub.changed();
+  };
+  hold(true);
+  await ready.nothing();
+  await expect(did(page)).toContainText("it's on hold");
+  hold(false);
+  await expect(waits(page)).toHaveText("1 waiting for you", soon);
+  await expect(did(page)).not.toContainText("it's on hold");
+});
+
+test("what the owner typed for an issue stays to read when its project leaves Hub (B216, PH-172)", async ({
+  page,
+}) => {
+  const { hub, synth } = await finished(page);
+  await press(page, "Send back to fix…");
+  await wrong(page).fill("It wobbles");
+  await pane(page).getByRole("textbox").last().fill("Which saw?");
+  hub.leaves(synth);
+  await expect(pane(page)).toContainText("This project isn't in Hub any more.", soon);
+  await expect(pane(page).getByText("It wobbles", { exact: true })).toBeVisible();
+  await expect(pane(page).getByText("Which saw?", { exact: true })).toBeVisible();
+  for (let left = 2; left; left--)
+    await pane(page).getByRole("button", { name: "Discard", exact: true }).first().click();
+  await expect(pane(page).getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
 });

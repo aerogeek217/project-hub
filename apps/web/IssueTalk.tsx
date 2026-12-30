@@ -57,7 +57,6 @@ import {
   forget,
   hear,
   isUnsure,
-  keep,
   keptAs,
   type Refused,
   refusals,
@@ -66,6 +65,7 @@ import {
   text,
   textIn,
   typedIn,
+  typedInInbox,
   useKept,
   useTyped,
   useTypedNames,
@@ -935,7 +935,10 @@ function Topic({
           shut={at.open ? () => turn("shut") : undefined}
         />
       ) : form === "shut" && at.open ? (
-        <Shut {...{ at, project, topics, tell, wrote }} close={() => turn(unsent && "reply")} />
+        <Shut
+          {...{ at, project, topics, tell, inbox, wrote }}
+          close={() => turn(unsent && "reply")}
+        />
       ) : (
         <div className="actions">
           {d.state !== "resolved" && (
@@ -1093,8 +1096,12 @@ function Shut({
   topics,
   tell,
   wrote,
+  inbox,
   close,
-}: Pick<Desk, "project" | "topics" | "tell" | "wrote"> & { at: Here; close: () => void }) {
+}: Pick<Desk, "project" | "topics" | "tell" | "wrote" | "inbox"> & {
+  at: Here;
+  close: () => void;
+}) {
   const { d, id, spot } = at;
   const [read, setRead] = useState(d.revision);
   const missed = useMissed(project, spot.item.id);
@@ -1103,6 +1110,7 @@ function Shut({
       label={forTopic("Close without an answer", at)}
       button="Close topic"
       draft={shutIn(id)}
+      {...(inbox ? { typed: () => typedInInbox(shutIn(id)) } : {})}
       cancel={close}
       missed={missed}
       save={async (data, requestId) => {
@@ -1178,7 +1186,7 @@ function Write({
       missed={missed}
       typed={() => {
         tell("");
-        if (inbox) keep(`${draft}:inbox`, true);
+        if (inbox) typedInInbox(draft);
       }}
       save={async (data, requestId) => {
         const refused = await write(topics, project, requestId, null, {
