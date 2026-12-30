@@ -215,7 +215,7 @@ const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export type InTheWay = { title: string; removed: boolean };
 /** What the owner does about it, with what comes after that as the end of the sentence. */
 const renames = ({ title, removed }: InTheWay, then: string) =>
-  `${removed ? "You removed that one from Hub, so restore it on the Projects page first. Then change" : "Change"} the prefix of ${quoted(title)} under Edit project, and ${then}.`;
+  `${removed ? "You removed that one from Hub, so restore it on the Projects page first. Then change" : "Change"} the prefix of ${quoted(title)} on its Edit page, and ${then}.`;
 /**
  * Why a project stopped, in words for the owner. `name` is that of the computer it is about, and
  * `other` the project here that has its issue prefix. Without `isHere` this computer has nothing of it
@@ -311,7 +311,7 @@ export const syncFailed = {
   kept: "This project is now on this computer only. Your server still has it, but Hub will delete it there as soon as it can.",
   lists: "Nothing was sent. First choose which lists your computers should use.",
   prefix: (prefix: string, other: string) =>
-    `${named(other)} on your server has the issue prefix ${plainLine(prefix, 10)} too. Change the prefix of one of the two first, under Edit project.`,
+    `${named(other)} on your server has the issue prefix ${plainLine(prefix, 10)} too. Change the prefix of one of the two first, on its Edit page.`,
   /** The same for one that would come here. */
   comes: (prefix: string, other: InTheWay) =>
     `It has the issue prefix ${plainLine(prefix, 10)}, and so does ${quoted(other.title)} here. ${renames(other, "try again")}`,

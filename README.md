@@ -29,7 +29,7 @@ Open **Settings → Statuses and labels** to customize project and issue statuse
 
 ![The epics of four projects in Now, Next, Later and Done, with ideas in front, with how far each is and what waits for you](docs/screenshots/issues.png)
 
-Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with its cover, how it syncs, what it is heading for, how far that is and what waits for you there. Sort the cards by status or drag them into your own order. A project's **Details** has the summary, the requirements, the folders and the documents, and **Edit** beside it changes the project. **Back** or Escape returns to where you were.
 
 ![The Details of a project: what it is for, its status, and its requirements with how far each one is](docs/screenshots/project.png)
 

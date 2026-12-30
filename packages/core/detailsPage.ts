@@ -41,7 +41,7 @@ export type DetailsFrom = {
 };
 /** What of it is open. A part that is folded away shows only its line. */
 export type DetailsOpen = {
-  view: "docs" | "history" | "release" | undefined;
+  view: "edit" | "docs" | "history" | "release" | undefined;
   requirements: boolean;
   sessions: boolean;
   commits?: boolean;
@@ -132,6 +132,8 @@ export function detailsPlaces(
   const { documents } = workspace(p);
   const links = mapsRequirements(p);
   const parts: Record<NonNullable<DetailsOpen["view"]>, () => unknown> = {
+    // Each of its fields has its place, whatever is in it (B235).
+    edit: () => "",
     // Each change to the project is a line there.
     history: () => p.revision,
     docs: () => [...documents.keys()],

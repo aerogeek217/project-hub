@@ -13,6 +13,7 @@ import {
   openProject,
   openSettings,
   projectCard,
+  projectLink,
   projects,
   ready,
   topBar,
@@ -33,7 +34,10 @@ const form = (page: Page) => page.getByRole("dialog", { name: "New project" });
 const folder = (page: Page) => form(page).getByRole("region", { name: "The project's folder" });
 const field = (page: Page, name: string) => form(page).getByRole("textbox", { name, exact: true });
 /** The categories as they would be saved, which show as chips. */
-const categories = (page: Page) => form(page).locator("input[name=categories]");
+/** The labels that stand in a field of the form. */
+const labels = (page: Page, field: "Categories" | "Tags") =>
+  form(page).locator(".labels", { hasText: field }).locator(".chipbox > button");
+const categories = (page: Page) => labels(page, "Categories");
 const start = (page: Page) => form(page).getByRole("button", { name: "Start from folder…" });
 const create = (page: Page) => form(page).getByRole("button", { name: "Create project" });
 const press = (page: Page, name: string) => folder(page).getByRole("button", { name, exact: true });
@@ -68,20 +72,20 @@ for (const size of sizes)
     await expect(folder(page)).toContainText("D:\\Projects\\Completed\\Electronics\\Desk Lamp");
     await expect(field(page, "Title")).toHaveValue("Desk Lamp");
     await expect(field(page, "Title")).toBeFocused();
-    await expect(categories(page)).toHaveValue("Design");
+    await expect(categories(page)).toHaveText(["Design"]);
     expect(await sideways(page)).toBe(0);
     await shot(page, "folder-chosen");
     // Nothing of it is the owner's yet, so taking it off takes that along.
     await press(page, "Don't use it").click();
     await expect(field(page, "Title")).toHaveValue("");
-    await expect(categories(page)).toHaveValue("");
+    await expect(categories(page)).toHaveText([]);
     await expect(start(page)).toBeFocused();
     // What they typed stays, whatever the folder is called.
     await field(page, "Title").fill("Planner of orbits");
     await start(page).click();
     await expect(folder(page)).toContainText("Orbit Planner");
     await expect(field(page, "Title")).toHaveValue("Planner of orbits");
-    await expect(categories(page)).toHaveValue("Software");
+    await expect(categories(page)).toHaveText(["Software"]);
     await field(page, "Next action").fill("Draw the moons");
     await create(page).click();
     await expect(form(page)).toHaveCount(0);
@@ -93,7 +97,7 @@ for (const size of sizes)
     await start(page).click();
     await expect(folder(page)).toContainText("Workbench");
     await expect(field(page, "Title")).toHaveValue("Workbench");
-    await expect(categories(page)).toHaveValue("");
+    await expect(categories(page)).toHaveText([]);
     // Nothing typed, so nothing is asked.
     await page.keyboard.press("Escape");
     await expect(form(page)).toHaveCount(0);
@@ -362,8 +366,8 @@ test("a window that is on something in a project that goes says so, and loses no
 
   // The form for its fields is open, which must not make a second project of it.
   await openProject(page, "Radio");
-  await view(page).getByRole("button", { name: "Edit project" }).click();
-  const edit = page.getByRole("dialog", { name: "Edit project" });
+  await projectLink(page, "Edit");
+  const edit = page.getByRole("form", { name: "Edit project" });
   await edit.getByRole("textbox", { name: "Next action" }).fill("Solder the jack");
   hub.store.remove(hub.id);
   await expect(page.getByText("This project is no longer in Hub.")).toBeAttached();
@@ -376,8 +380,9 @@ test("a window that is on something in a project that goes says so, and loses no
   // It comes back while the form is still open, and the same press saves it.
   hub.store.putBack(hub.id);
   await expect(page.getByText("This project is no longer in Hub.")).toHaveCount(0);
+  await expect(edit.getByRole("textbox", { name: "Next action" })).toHaveValue("Solder the jack");
   await edit.getByRole("button", { name: "Save changes" }).click();
-  await expect(edit).toHaveCount(0);
+  await expect(edit).toContainText("Saved");
   expect(hub.store.get(hub.id)).toMatchObject({ nextAction: "Solder the jack" });
   expect(errors).toEqual([]);
   await expect(entry(page, "Projects")).toBeVisible();
@@ -402,7 +407,7 @@ test("a folder that can't be used, or that is gone by then, keeps what the owner
   desk.choose(path);
   await start(page).click();
   await expect(form(page).getByRole("alert")).toHaveCount(0);
-  await expect(categories(page)).toHaveValue("Electronics");
+  await expect(categories(page)).toHaveText(["Electronics"]);
   await field(page, "Description").fill("A light that knows the time");
   desk.gone(path);
   await create(page).click();
@@ -463,7 +468,7 @@ test("what came from a folder goes with it, suggestions and what they left behin
   ]);
   const [light, shop] = [desk.folder("Garden light", "a.ino"), desk.folder("Shop", "package.json")];
   const does = (name: string) => form(page).getByRole("button", { name, exact: true });
-  const tags = form(page).locator("input[name=tags]");
+  const tags = labels(page, "Tags");
   const suggested = form(page).getByRole("region", { name: "Suggested by Claude" });
   const asks = async (times: number) => {
     await does(
@@ -475,18 +480,18 @@ test("what came from a folder goes with it, suggestions and what they left behin
   await newProject(page);
   await field(page, "Description").fill("Something with light");
   await start(page).click();
-  await expect(categories(page)).toHaveValue("Electronics");
+  await expect(categories(page)).toHaveText(["Electronics"]);
   await asks(1);
   ai.answer();
   await does("Replace mine: Description").click();
   await does("Add: Categories").click();
   await does("Add: Tags").click();
-  await expect(categories(page)).toHaveValue("Electronics, Lighting");
+  await expect(categories(page)).toHaveText(["Electronics", "Lighting"]);
   // They typed a tag of their own after that, which stays.
   const chooser = form(page).getByRole("combobox", { name: "Tags" });
   await chooser.fill("Gift");
   await chooser.press("Enter");
-  await expect(tags).toHaveValue("Night, Gift");
+  await expect(tags).toHaveText(["Night", "Gift"]);
 
   desk.choose(shop);
   await press(page, "Choose another folder").click();
@@ -495,15 +500,15 @@ test("what came from a folder goes with it, suggestions and what they left behin
   await expect(form(page).locator(".suggest [role=status]")).toHaveText(
     "Hub removed the suggestions, because they were for the previous folder.",
   );
-  await expect(categories(page)).toHaveValue("Software");
-  await expect(tags).toHaveValue("Gift");
+  await expect(categories(page)).toHaveText(["Software"]);
+  await expect(tags).toHaveText(["Gift"]);
   await expect(field(page, "Description")).toHaveValue("Something with light");
   await shot(page, "folder-suggestions-gone");
 
   // An answer about a folder they have left by then isn't shown.
   await asks(2);
   await press(page, "Don't use it").click();
-  await expect(categories(page)).toHaveValue("");
+  await expect(categories(page)).toHaveText([]);
   ai.answer();
   await expect(form(page).locator(".suggest [role=status]")).toHaveText(
     "You changed the folder, so the suggestions no longer fit. Ask again if you like.",
@@ -517,13 +522,13 @@ test("what came from a folder goes with it, suggestions and what they left behin
   await expect(suggested).toBeVisible();
   desk.choose(light);
   await start(page).click();
-  await expect(categories(page)).toHaveValue("Electronics");
+  await expect(categories(page)).toHaveText(["Electronics"]);
   await does("Add: Categories").click();
-  await expect(categories(page)).toHaveValue("Electronics, Lighting");
+  await expect(categories(page)).toHaveText(["Electronics", "Lighting"]);
   await press(page, "Don't use it").click();
-  await expect(categories(page)).toHaveValue("Lighting");
+  await expect(categories(page)).toHaveText(["Lighting"]);
   await does("Undo: Categories").click();
-  await expect(categories(page)).toHaveValue("");
+  await expect(categories(page)).toHaveText([]);
   end();
 });
 
@@ -730,12 +735,12 @@ test("with every project removed, the pages say where they are, and whose letter
   await removed(page).getByRole("button", { name: "Close" }).click();
   await newProject(page);
   await field(page, "Title").fill("Radio two");
-  await form(page).locator("input[name=key]").fill("RA");
+  await form(page).getByRole("textbox", { name: "Issue prefix" }).fill("RA");
   await create(page).click();
   await expect(form(page).getByRole("alert")).toHaveText(
     "Another project uses this issue prefix or has used it before. It may be one you removed. Choose a different prefix.",
   );
-  await form(page).locator("input[name=key]").fill("RT");
+  await form(page).getByRole("textbox", { name: "Issue prefix" }).fill("RT");
   await create(page).click();
   await expect(form(page)).toHaveCount(0);
 

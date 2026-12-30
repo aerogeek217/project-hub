@@ -21,41 +21,99 @@ main:has(>.projects-page){max-width:none;padding:0}
 .projects-says>span{margin-left:auto}
 .projects-says .text-link{font-size:13.5px}
 .projects-says .newer{margin:-5px 0}
-.project-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:12px;padding:0 20px}
+/* In groups each status is a heading over its own cards (B235). */
+.project-shelf{display:grid;gap:22px}
+.projects-page .project-shelf section{min-width:0;padding:0}
+.project-shelf section>h2{display:flex;align-items:center;gap:7px;padding:4px 20px 10px;font-size:15px;font-weight:700;letter-spacing:-.2px}
+.project-shelf section>h2 .dot{margin:0}
+.project-shelf section>h2 span{font-weight:400;color:#55625c}
+.project-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(236px,100%),1fr));gap:14px;padding:0 20px}
 .projects-rest{padding:16px 20px 0;color:#46544d}
 
-/* As high as what it has to say, so one where nothing goes on is short. */
-.project-card{display:flex;flex-direction:column;gap:8px;align-self:start;min-width:0;padding:9px 14px 10px;border:1px solid #dde3de;border-radius:10px;background:white}
-/* It keeps its height while the owner is in the page, so what it is for gives way (B141). */
-.project-card[data-tight]{gap:4px;overflow:hidden}
-.project-card[data-tight]>:not(.project-card-head){flex:none}
-.project-card[data-tight]>.project-card-head{flex:0 1 auto;min-height:0;overflow:hidden}
+/* Those in a row are as high as the one that has the most to say. */
+.project-card{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding-bottom:12px;border:1px solid #dde3de;border-radius:11px;background:white}
+/* It keeps its height while the owner is in the page, so its cover gives way (B141). */
+.project-card[data-tight]{gap:4px;padding-bottom:6px;overflow:hidden}
+.project-card[data-tight]>:not(.project-card-face){flex:none}
+.project-card[data-tight]>.project-card-face{flex:0 1 auto;min-height:0;overflow:hidden}
+.project-card[data-tight] .art{flex:0 1 auto;min-height:0}
 .free-ideas li[data-tight]{overflow:hidden}
 .project-card[data-ticked]{border-color:#1b6b55;box-shadow:0 0 0 1px #1b6b55}
-.project-card-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1px 10px;align-items:start}
-.project-card-head .project-dot{width:13px;height:13px;margin-top:5px;border-radius:4px}
-.project-card h2{min-width:0;font-size:16px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
-.project-card h2 button{max-width:100%;text-align:left;overflow-wrap:anywhere}
-.project-card h2 button:hover{text-decoration:underline}
-.project-card-head>.text-link{padding:2px;font-size:13px;white-space:nowrap}
-.project-card-head>input{width:18px;height:18px;margin:3px 0 0;accent-color:#1b6b55}
-.project-card-head>:is(p,small){grid-column:2/-1;min-width:0;color:#55625c}
-.project-card-head>p{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
-/* With folders, the second line has its place from the start: it says so when Hub can't find one. */
-.project-card-head>p[data-folders]{min-height:2.9em}
-.project-card-head>p[data-short]{min-height:0;-webkit-line-clamp:1}
-.project-card-head>.project-gone{grid-column:2/-1;margin-top:-1px;justify-self:start;max-width:100%;overflow:hidden;padding:0;font-size:14px;font-weight:500;line-height:1.45;color:#8a2f1d;text-align:left;text-overflow:ellipsis;white-space:nowrap}
-.project-now{display:grid;gap:4px;width:100%;border-radius:4px;text-align:left}
+.project-card>:not(.project-card-face){margin-inline:12px}
+/* The whole of it opens the Details: the button in the name covers the picture too. */
+.project-card-face{position:relative;display:flex;flex-direction:column;gap:9px;border-radius:10px 10px 0 0}
+.project-card-face .art{flex:none;border-radius:10px 10px 0 0}
+.project-card-face .monogram{font-size:38px}
+.project-card-face :is(h2,h3){display:flex;gap:8px;min-width:0;margin:0;padding:0 12px;font-size:16px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
+.project-card-face .project-dot{flex:none;width:11px;height:11px;margin-top:5px;border-radius:3px}
+.project-card-face [data-pick]{display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-align:left;overflow-wrap:anywhere}
+.project-card-face [data-pick]::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.project-card-face [data-pick]:focus-visible{outline:none}
+.project-card-face:has([data-pick]:focus-visible){outline:3px solid #329681;outline-offset:1px}
+.project-card-face:hover [data-pick]{text-decoration:underline}
+/* What it is for, over the cover, while the pointer or the focus is there (B235). */
+.project-card-says{position:absolute;inset:0 0 auto;display:grid;align-content:start;gap:4px;aspect-ratio:2/1;overflow:hidden;padding:10px 12px;border-radius:10px 10px 0 0;background:rgb(18 51 43/.94);color:white;opacity:0;transition:opacity .15s;pointer-events:none}
+.project-card-face:hover .project-card-says{opacity:1;transition-delay:.25s}
+.project-card-face:has([data-pick]:focus-visible) .project-card-says{opacity:1}
+.project-card-says p{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:5;font-size:13px;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+.project-card-says p:not(:last-child){-webkit-line-clamp:4}
+.project-card-says small{overflow:hidden;font-size:13px;line-height:1.4;color:#b9d3c8;text-overflow:ellipsis;white-space:nowrap}
+.project-card-note{position:absolute;top:8px;left:8px;z-index:1;max-width:calc(100% - 16px);overflow:hidden;padding:3px 9px;border-radius:7px;background:white;box-shadow:0 0 0 1px #e3c3ba;font-size:13px;font-weight:600;line-height:1.45;color:#8a2f1d;text-align:left;text-overflow:ellipsis;white-space:nowrap}
+button.project-card-note:hover{text-decoration:underline}
+.project-card-face>input{position:absolute;top:9px;right:9px;z-index:1;width:22px;height:22px;margin:0;accent-color:#1b6b55}
+.project-card-face:has(>input)>.project-card-note{max-width:calc(100% - 50px)}
+.project-card-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-5px;font-size:13px}
+.project-card-line:empty{display:none}
+.project-card-line small{display:inline-flex;flex:none;align-items:center;gap:6px;margin-left:auto;font-weight:400;color:#46544d}
+.project-card-line small:only-child{margin-left:0}
+.project-card-line small .dot{margin:0}
+.sync-mark{display:inline-flex;align-items:center;gap:6px;min-width:0;color:#53635e}
+.sync-mark>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sync-mark svg{flex:none;color:#1b6b55}
+.sync-mark[data-tone=wait]{font-weight:600;color:#7a4600}
+.sync-mark[data-tone=wait] svg{color:#8a5a00}
+
+/* By hand: a card is dragged, or goes on by the buttons on its cover (B235). */
+.project-card[draggable=true] [data-pick]{cursor:grab}
+.project-card[data-held]{opacity:.5}
+.project-card[data-over]::before{content:"";position:absolute;z-index:2;border-radius:2px;background:#1b6b55}
+.project-card:is([data-over=left],[data-over=right])::before{inset-block:0;width:4px}
+.project-card[data-over=left]::before{left:-10px}
+.project-card[data-over=right]::before{right:-10px}
+.project-card:is([data-over=top],[data-over=bottom])::before{inset-inline:0;height:4px}
+.project-card[data-over=top]::before{top:-10px}
+.project-card[data-over=bottom]::before{bottom:-10px}
+/* Where the cover ends, whatever its width, so that it leaves what is over the cover readable. */
+.project-card-moves{position:absolute;inset:0 0 auto;z-index:1;display:flex;align-items:flex-end;justify-content:flex-end;gap:5px;aspect-ratio:2/1;padding:8px;opacity:0;pointer-events:none}
+.project-card-moves button{pointer-events:auto}
+.project-card[draggable=true] .project-card-says{padding-bottom:44px}
+.project-card[draggable=true] .project-card-says p{-webkit-line-clamp:3}
+.project-card[draggable=true] .project-card-says p:not(:last-child){-webkit-line-clamp:2}
+/* Below the line about a folder and beside the box, which are over the cover too. */
+.project-card-face:has(>.project-card-note) .project-card-says{padding-top:42px}
+.project-card-face:has(>.project-card-note) .project-card-says p{-webkit-line-clamp:3}
+.project-card-face:has(>.project-card-note) .project-card-says p:not(:last-child){-webkit-line-clamp:2}
+.project-card[draggable=true] :has(>.project-card-note) .project-card-says p{-webkit-line-clamp:2}
+.project-card[draggable=true] :has(>.project-card-note) .project-card-says p:not(:last-child){-webkit-line-clamp:1}
+.project-card-face:has(>input) .project-card-says{padding-right:42px}
+.project-card-moves button{display:grid;place-items:center;width:30px;height:30px;border:1px solid #cbd4ce;border-radius:8px;background:white;color:#16211d}
+.project-card-moves button:hover:not(:disabled){border-color:#8fa89c}
+.project-card-moves button:disabled{opacity:1;color:#a5b0aa}
+.project-card:is(:hover,:focus-within) .project-card-moves{opacity:1}
+@media(hover:none){.project-card-moves{opacity:1}}
+
+.project-now{display:grid;gap:3px;min-width:0;border-radius:4px;text-align:left}
 .project-now:hover b{text-decoration:underline}
 .project-now-line{display:flex;align-items:baseline;gap:6px;min-width:0}
 .project-now-line>span{flex:none;color:#55625c}
 .project-now-line b{flex:1;min-width:0;overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
-.project-now-line small{flex:none}
+.project-now-far{display:flex;align-items:center;gap:8px}
+.project-now-far .epic-bar{flex:1}
 .project-now small{font-size:13px;font-weight:400;color:#55625c}
 .project-now>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .project-now .epic-bar{height:5px;border-radius:3px}
-.project-counts{display:flex;gap:6px}
-.project-counts button{min-width:0;min-height:26px;overflow:hidden;padding:0 8px;border:1px solid #cbd4ce;border-radius:7px;font-size:13px;color:#46544d;text-overflow:ellipsis;white-space:nowrap}
+.project-counts{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto}
+.project-counts button{min-width:0;min-height:26px;overflow:hidden;padding:0 7px;border:1px solid #cbd4ce;border-radius:7px;font-size:13px;color:#46544d;text-overflow:ellipsis;white-space:nowrap}
 .project-counts button:hover{border-color:#8fa89c;background:#f7faf8}
 .project-counts b{font-weight:700;color:#16211d}
 .project-counts [data-tone=wait],.project-counts [data-tone=wait]:hover{border-color:#e6cd9c;background:#fbf0dc}
@@ -79,5 +137,6 @@ main:has(>.projects-page){max-width:none;padding:0}
 .several p:empty{display:none}
 .projects-page .several ul{flex-basis:100%;padding-left:18px;list-style:disc;font-size:13.5px;color:#8a2f1d}
 
-@media(max-width:899px){.projects-head,.projects-sort,.several{padding-inline:12px}.projects-head{position:static}.projects-says,.project-cards,.projects-rest,.free-ideas{padding-inline:12px}}
+@media(max-width:899px){.projects-head,.projects-sort,.several{padding-inline:12px}.projects-head{position:static}.projects-says,.project-cards,.project-shelf section>h2,.projects-rest,.free-ideas{padding-inline:12px}}
 @media(max-width:1100px){.projects-head .search{order:9;flex:1 1 100%}}
+@media(prefers-reduced-motion:reduce){.project-card-says{transition:none}}

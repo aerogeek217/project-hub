@@ -211,6 +211,7 @@ test("the window says why it can't start, and keeps what was chosen (PH-23)", as
 
 test("a line says what isn't as usual, on each page of the project (PH-23)", async ({ page }) => {
   await start(page, { is: "offline" });
+  await projectLink(page, "Epics");
   const lost =
     "Hub can't reach your server. You can read this project, but not change it until the connection is back. If that server is gone for good, open Settings, then Sync, and choose Leave the server. Then you can turn off Sync here, and the project continues on this computer only.";
   for (const name of ["List", "Board", "Backlog", "Epics"] as const) {
@@ -357,4 +358,40 @@ test("what wasn't saved stands at the top until the owner removes it (PH-23, S04
   await unsaved(page, []);
   await expect(lines).toHaveCount(0);
   await expect(view(page).locator(".unsaved-more")).toHaveCount(0);
+});
+
+test("a card on Projects says how its project syncs, and what needs the owner stands out (B235)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const card = await projectCard(page, "Macro Pad");
+  const mark = card.locator(".sync-mark");
+  // While nothing knows of sync there is nothing to say.
+  await expect(card).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  await give(page, { is: "current" });
+  await expect(mark).toHaveText("Sync: Up to date");
+  await expect(mark).toHaveAttribute("data-tone", "calm");
+  const box = await card.boundingBox();
+  for (const [state, says, tone] of [
+    [{ is: "off" }, "This computer only", "calm"],
+    [{ is: "sending", percent: 64 }, "Syncing… 64%", "calm"],
+    [{ is: "away", computer: "Laptop" }, "Only on Laptop", "calm"],
+    [{ is: "offline" }, "No connection", "wait"],
+    [{ is: "stopped", text: "Something doesn't fit." }, "Sync stopped", "wait"],
+  ] as const) {
+    await show(page, state);
+    await expect(mark).toHaveText(`Sync: ${says}`);
+    await expect(mark).toHaveAttribute("data-tone", tone);
+    // Whatever it says, it has the same room.
+    expect(await card.boundingBox()).toEqual(box);
+  }
+  await unsaved(page, [
+    {
+      ...{ id: 1, projectId: "any", title: "Macro Pad", at: "2026-12-24T12:00:00.000Z" },
+      ...{ says: "You wrote a note.", text: "Two layers" },
+    },
+  ]);
+  await expect(mark).toHaveText("Sync: 1 unsaved change");
+  await expect(mark).toHaveAttribute("data-tone", "wait");
 });

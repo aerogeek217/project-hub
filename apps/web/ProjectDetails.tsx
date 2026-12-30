@@ -43,6 +43,7 @@ import { copyText } from "./copy";
 import { CoverDesigner, Repository } from "./Discovery";
 import { keep, keptAs } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
+import { EditProject, useEditLabel } from "./EditProject";
 import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
 import { KeepsSize } from "./KeepsSize";
@@ -97,7 +98,7 @@ export function ProjectDetails({
   openIssues,
   openMessages,
   openProposal,
-  edit,
+  removed,
   update: put,
   removal,
 }: {
@@ -131,7 +132,8 @@ export function ProjectDetails({
   openMessages: () => void;
   /** The Inbox, on what an agent proposes for a requirement. */
   openProposal: (requirement: string) => void;
-  edit: () => void;
+  /** Whether any project is out of Hub. */
+  removed: boolean;
   update: (p: Project) => void;
   /** The way to take the project out of Hub (B145), at the end. */
   removal: ReactNode;
@@ -200,8 +202,10 @@ export function ProjectDetails({
     else if (!view) nav.go({ kind: "project", id: project.id, view: next });
     else nav.replace({ kind: "project", id: project.id, view: next });
   }
+  const editLabel = useEditLabel(project.id);
   const link = (label: string, press: () => void, to?: ProjectView | "details" | "issues") => (
-    <li key={to ?? label} data-keeps="size">
+    // What the owner types changes what Edit is called, so that takes the room it needs.
+    <li key={to ?? label} data-keeps={to === "edit" ? undefined : "size"}>
       {/* biome-ignore lint/a11y/useSemanticElements: navigates in memory, with no URL */}
       <button
         type="button"
@@ -215,6 +219,7 @@ export function ProjectDetails({
     </li>
   );
   const pages: Record<ProjectView, () => ReactNode> = {
+    edit: () => <EditProject key={project.id} project={project} removed={removed} saved={update} />,
     docs: () => (
       <DocsPage
         key="docs"
@@ -238,13 +243,11 @@ export function ProjectDetails({
           <Status project={project} update={update} />
         </Crumbs>
         <ProjectTop project={project} now={now} update={update} />
-        <button type="button" className="soft" onClick={edit}>
-          Edit project
-        </button>
       </div>
       <nav className="project-links" aria-label="More about this project">
         <ul>
           {link("Details", () => turnTo(undefined), "details")}
+          {link(editLabel, () => turnTo("edit"), "edit")}
           {link(`Docs${counts.docs}`, () => turnTo("docs"), "docs")}
           {counts.notes && link("Release notes", () => turnTo("release"), "release")}
           {link("History", () => turnTo("history"), "history")}
@@ -294,6 +297,7 @@ export function ProjectDetails({
           openPicture={openPicture}
           openProposal={openProposal}
           found={found}
+          edit={() => turnTo("edit")}
           update={update}
           removal={removal}
         />
@@ -375,6 +379,7 @@ function Details({
   openPicture,
   openProposal,
   found,
+  edit,
   update,
   removal,
 }: {
@@ -401,6 +406,7 @@ function Details({
   openProposal: (requirement: string) => void;
   /** Takes what Hub read of its commits, and whether the owner asked for it. */
   found: (commits: CommitsResult | undefined, asked: boolean) => void;
+  edit: () => void;
   update: (p: Project) => void;
   removal: ReactNode;
 }) {
@@ -425,6 +431,7 @@ function Details({
           promotion={promotion}
           openIdea={openIdea}
           openWorkflow={openWorkflow}
+          edit={edit}
         />
         <div className="folds">
           <Fold
@@ -553,11 +560,14 @@ function About({
   promotion,
   openIdea,
   openWorkflow,
+  edit,
 }: {
   project: Project;
   promotion: PlanningEntry | undefined;
   openIdea: (id: string) => void;
   openWorkflow: (id: string) => void;
+  /** The tab where the owner writes all of this. */
+  edit: () => void;
 }) {
   const prefs = useContext(Config);
   const syncs = useCloudChoice(project.id);
@@ -589,7 +599,12 @@ function About({
         {project.brief ? (
           <Markdown className="brief" text={project.brief} />
         ) : (
-          <p className="quiet">No description yet. Add one with Edit project.</p>
+          <p className="quiet">
+            No description yet.{" "}
+            <button type="button" className="text-link" onClick={edit}>
+              Add one
+            </button>
+          </p>
         )}
         <dl>
           {facts
@@ -636,7 +651,7 @@ const marks = (rows: Parameters<typeof Mark>[0]["rows"], ids: readonly string[])
   </ul>
 );
 
-/** What an entry changed in the project's own fields, each by the name it has in Edit project. */
+/** What an entry changed in the project's own fields, each by the name it has on Edit. */
 function changedFields({ before, after }: Project["history"][number], prefs: Preferences) {
   return (Object.keys(fieldNames) as FieldName[]).flatMap((field) => {
     const name = fieldNames[field];
