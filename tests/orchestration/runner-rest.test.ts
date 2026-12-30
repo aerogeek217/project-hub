@@ -57,13 +57,29 @@ test("what only its time speaks for is never called an agent's", () => {
   const user = one(70, 1, 0, { name: "systemd" });
   expect(found([...always, one(200, 1, 15)])).toEqual({ ours: [], maybe: [200] });
   expect(found([...always, user, one(200, 70, 15)])).toEqual({ ours: [], maybe: [200] });
-  // The window of a program without one ends with that program.
-  const host = one(201, 100, 15, { name: "conhost.exe" });
-  expect(found([...always, host])).toEqual(none);
   // Nobody saw when an agent of an earlier runner ended.
   const child = one(200, 100, 15);
   expect(found([...always, child], agent({ earlier: true }))).toEqual({ ours: [], maybe: [200] });
   expect(found([...always, one(200, 150, 15)], agent({ earlier: true }))).toEqual(none);
+});
+
+test("a program with the name of a console is left out only beside the one that started it", () => {
+  const host = (pid: number, parent: number, at = 15) =>
+    one(pid, parent, at, { name: "conhost.exe" });
+  const child = one(200, 100, 15);
+  expect(found([...always, child, host(201, 200)])).toEqual({ ours: [200], maybe: [] });
+  expect(found([...always, host(201, 60)])).toEqual(none);
+  // What started it has ended, so it may be any program that calls itself that.
+  expect(found([...always, host(200, 100)])).toEqual({ ours: [200], maybe: [] });
+  expect(found([...always, host(200, 150)])).toEqual({ ours: [], maybe: [200] });
+  // It can have started others, and with it the first of them would be left out too.
+  const more = [host(200, 100), one(201, 200, 16), host(202, 201, 16)];
+  expect(found([...always, ...more])).toEqual({ ours: [200], maybe: [] });
+  const ran = agent();
+  for (const pid of [200, 201]) ran.seen.set(pid, 15 * minute);
+  expect(found([...always, host(200, 60), one(201, 200, 15)], ran)).toEqual({
+    ...{ ours: [201], maybe: [] },
+  });
 });
 
 test("what was seen while the agent ran is still known when nothing shows it any more", () => {

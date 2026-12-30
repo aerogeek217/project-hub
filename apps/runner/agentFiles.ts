@@ -10,7 +10,7 @@ import {
   type Stats,
 } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
-import { join, posix, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 
 /**
  * What Claude Code, Codex and the like take from a project's folder as their settings (B212): hooks
@@ -38,12 +38,18 @@ export const filesIn = (out: string): Files =>
     }),
   );
 
-/** The most that is looked at in a folder, which takes about a second. */
-const most = { names: 1000, deep: 20, bytes: 20_000_000 };
-/** There is more than that, so the runner can't say that nothing changed. */
+/**
+ * The most that is looked at in a folder, which takes about a second. `names` are settings, and `all`
+ * is whatever else is in another repository in there.
+ */
+const most = { names: 1000, deep: 20, bytes: 20_000_000, all: 50_000 };
+/**
+ * There is more than that, so the runner can't say that nothing changed. Its message is the name of
+ * another repository in there, if that is what has too much in it.
+ */
 export class TooMuch extends Error {}
 /** How much of that is left, and whether something couldn't be read. */
-type Left = { names: number; bytes: number; unread?: boolean };
+type Left = { names: number; bytes: number; all: number; unread?: boolean };
 /** Whether a commit alone has more than that, counted as in a folder. `bytes` is the size of its settings. */
 export function isTooMuch(files: Files, bytes: number) {
   const top = new Set<string>();
@@ -78,6 +84,8 @@ function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   if (left.bytes < 0) throw new TooMuch();
   if (link) return [linkHash(path, long)];
   const as = readFileSync(path);
+  // The commit can have a pointer to a large file here. In a folder it's never the owner's setting.
+  if (as.length < pointerBytes && readPointer(withLf(as).toString("latin1"))) return [];
   const oid = createHash("sha256").update(as).digest("hex");
   return [...fileHashes(as, long), pointerHash({ oid, size: as.length }, long)];
 }
@@ -89,6 +97,17 @@ export type Kept = { oid: string; size: number };
 /** What a commit has of it instead, letter by letter. Git LFS itself writes nothing else. */
 export const pointerText = ({ oid, size }: Kept) =>
   `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${size}\n`;
+const pointer =
+  /^version https:\/\/git-lfs\.github\.com\/spec\/v1\noid sha256:([0-9a-f]{64})\nsize ([1-9]\d{0,14})\n$/;
+/** Git LFS takes nothing for a pointer that is as long as this. */
+export const pointerBytes = 1024;
+/** What a file of a commit points to. `odd` is a pointer too, but of an old kind or with more in it. */
+export function readPointer(text: string): Kept | "odd" | undefined {
+  const [, oid, size] = pointer.exec(text) ?? [];
+  if (oid) return { oid, size: Number(size) };
+  const odd = text.length < pointerBytes && /^version .*(?:git-lfs|git-media|hawser)/.test(text);
+  return odd ? "odd" : undefined;
+}
 /** The SHA-256 of a file, however large. */
 export async function sha256(path: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash("sha256");
@@ -122,7 +141,7 @@ export function inside(folder: string, name: string): Stats | null | undefined {
   return is;
 }
 /** Git leaves an empty folder for another repository that belongs to this one. */
-function isEmpty(path: string) {
+export function isEmpty(path: string) {
   const dir = opendirSync(path);
   try {
     return !dir.readSync();
@@ -155,22 +174,74 @@ function below(folder: string, name: string, left: Left, deep = 1): string[] {
   }
   return all;
 }
+/**
+ * Whether a link leads to something in the same folder, by its own words alone. A link in between could
+ * make another place of a `..`, and `.git` isn't looked through, also not under its short name.
+ */
+function staysIn(folder: string, path: string) {
+  const to = readlinkSync(path);
+  const words = to.split(/[\\/]+/);
+  const down = words.findIndex((word) => word !== ".." && word !== ".");
+  if (down >= 0 && words.slice(down).includes("..")) return false;
+  const at = relative(folder, resolve(dirname(path), to));
+  return !isAbsolute(at) && !at.split(sep).some((part) => part === ".." || /^\.git$|~/i.test(part));
+}
+/**
+ * The settings anywhere in another repository in there. An agent finds those too once it works in it. Git
+ * tells nothing of what is in it, and it could have been told to leave something out. A link counts as
+ * one of them if it leads out of it, and so does a link in its place.
+ */
+function elsewhere(folder: string, name: string, left: Left): string[] {
+  const root = join(folder, name);
+  const all: string[] = [];
+  const look = (at: string, deep: number) => {
+    const dir = opendirSync(join(folder, at));
+    try {
+      for (let one = dir.readSync(); one; one = dir.readSync()) {
+        const here = `${at}/${one.name}`;
+        left.all--;
+        if (left.all < 0 || deep > most.deep) throw new TooMuch(name);
+        if (one.name.toLowerCase() === ".git") continue;
+        if (isSettings(here))
+          all.push(...(one.isDirectory() ? below(folder, here, left) : [here]).filter(isSettings));
+        else if (one.isDirectory()) look(here, deep + 1);
+        else if (one.isSymbolicLink() && !staysIn(root, join(folder, here))) all.push(here);
+      }
+    } finally {
+      dir.closeSync();
+    }
+  };
+  try {
+    const is = inside(folder, name);
+    if (is?.isDirectory()) look(name, 1);
+    else if (is === null || is?.isSymbolicLink()) all.push(name);
+  } catch (error) {
+    if (error instanceof TooMuch) throw error;
+    left.unread = true;
+    all.push(name);
+  }
+  return all;
+}
 /** Git names files with SHA-1, unless a project was made with the longer kind. */
 const isLong = (files: Files) => [...files.values()][0]?.length === 64;
 /**
  * Whether everything in a folder is a file of this commit, whatever its name is there, so that nothing
  * is lost with it. A large project can have many files, and the runner goes on with the rest meanwhile.
- * `kept` says whether the project has a large file that the commit only points to.
+ * `large` gives the large files that the commit only points to and that the project has. It's asked for
+ * the first file that is none of the others.
  */
 export async function asCommitted(
   folder: string,
   files: Files,
-  kept: (one: Kept) => boolean,
+  large: () => Promise<readonly Kept[]>,
+  signal: AbortSignal,
 ): Promise<boolean> {
   const known = new Set(files.values());
+  let kept: readonly Kept[] | undefined;
   const long = isLong(files);
   const look = async (path: string, top: boolean): Promise<boolean> => {
     for (const { name } of await readdir(path, { withFileTypes: true })) {
+      signal.throwIfAborted();
       const at = join(path, name);
       const is = await lstat(at);
       if (is.isDirectory()) {
@@ -183,13 +254,17 @@ export async function asCommitted(
       }
       if (!is.isFile()) return false;
       if (is.size <= most.bytes) {
-        const data = await readFile(at);
+        const data = await readFile(at, { signal });
         // It only says where the worktree belonged.
         if (top && name === ".git" && /^gitdir: .*\s*$/.test(data.toString("latin1"))) continue;
         if (fileHashes(data, long).some((one) => known.has(one))) continue;
       }
-      const one = { oid: await sha256(at), size: is.size };
-      if (!known.has(pointerHash(one, long)) || !kept(one)) return false;
+      kept ??= await large();
+      // Only one of the right size is worth reading, since it can be any size.
+      const like = kept.filter(({ size }) => size === is.size);
+      if (!like.length) return false;
+      const oid = await sha256(at, signal);
+      if (!like.some((one) => one.oid === oid)) return false;
     }
     return true;
   };
@@ -199,32 +274,28 @@ export async function asCommitted(
 /**
  * The settings of agents that are different from every one of `were`: in the files of a commit, or in
  * a folder. There Git isn't asked what changed, because it can be told to say nothing, and it leaves
- * out ignored files. `listed` are the names it knows, for the settings further down. `unsure` are
- * files with other bytes than were committed, which Git can have written like that. `unread` says that
- * something couldn't be read, so that another try may come to something else.
+ * out ignored files. `listed` are the names it knows, for the settings further down, and `others` those
+ * of other repositories in there. `unsure` are files with other bytes than were committed, which Git can
+ * have written like that. `unread` says that something couldn't be read, so that another try may come to
+ * something else.
  */
 export function changedSettings(
   were: readonly Files[],
-  now: Files | { folder: string; listed: readonly string[] },
+  now: Files | { folder: string; listed: readonly string[]; others: readonly string[] },
 ): { changed: string[]; unsure: string[]; unread: boolean } {
   const left: Left = { ...most };
   const names = new Set(were.flatMap((files) => [...files.keys()]).filter(isSettings));
   /** The hashes of what is there, or nothing if it isn't. Only what was `known` is worth reading. */
   let is: (name: string, known: boolean) => readonly string[] | undefined;
   if ("folder" in now) {
-    const { folder, listed } = now;
+    const { folder, listed, others } = now;
     const long = were.some(isLong);
-    // Git gives only the name of another repository in there, with a stroke behind it.
-    const others = listed.filter(
-      (name) => name.endsWith("/") && inside(folder, name.slice(0, -1))?.isDirectory(),
-    );
-    for (const at of ["", ...others])
-      for (const one of readdirSync(join(folder, at)).filter(isSettings)) {
-        const name = `${at}${one}`;
-        const is = lstatSync(join(folder, name));
-        const all = is.isDirectory() ? below(folder, name, left) : [name];
-        for (const file of all.filter(isSettings)) names.add(file);
-      }
+    for (const name of readdirSync(folder).filter(isSettings)) {
+      const is = lstatSync(join(folder, name));
+      const all = is.isDirectory() ? below(folder, name, left) : [name];
+      for (const file of all.filter(isSettings)) names.add(file);
+    }
+    for (const other of others) for (const name of elsewhere(folder, other, left)) names.add(name);
     for (const name of listed.filter(isSettings)) names.add(name);
     if (names.size > most.names) throw new TooMuch();
     is = (name, known) => {

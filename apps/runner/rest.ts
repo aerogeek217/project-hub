@@ -38,7 +38,7 @@ export type Rest = { ours: (Listed & { key?: string })[]; maybe: Listed[] };
 
 /** Linux gives whole seconds, worked out from when the computer was started. */
 const slack = process.platform === "win32" ? 100 : 2000;
-/** The window of a program that shows none. It ends with the last program in it, which is listed too. */
+/** What Windows starts beside a program that writes in a window or in none. It goes by its name alone. */
 const isHost = ({ name }: Listed) => /^(?:conhost|openconsole)(?:\.exe)?$/i.test(name);
 
 function tree(all: readonly Listed[]) {
@@ -98,9 +98,11 @@ export function stillRuns(all: readonly Listed[], ran: readonly Ran[]): Rest {
     }
   const ours: Rest["ours"] = [];
   const maybe: Listed[] = [];
+  /** Any program can have that name. So it's left out only beside the one that started it. */
+  const isBeside = (one: Listed) => isHost(one) && !!parentOf(one);
   for (const one of all) {
-    if (isHost(one) || under(one, (at) => agents.has(at))) continue;
-    if (under(parentOf(one), (at) => from.has(at))) continue;
+    if (isBeside(one) || under(one, (at) => agents.has(at))) continue;
+    if (under(parentOf(one), (at) => from.has(at) && !isBeside(at))) continue;
     const its = from.get(one);
     if (its?.sure) ours.push({ ...one, ...(its.run.key ? { key: its.run.key } : {}) });
     else if (its) maybe.push(one);

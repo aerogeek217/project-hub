@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, lstatSync, readFileSync } from "node:fs";
 import { chmod, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { inside, type Kept, pointerText, sha256 } from "./agentFiles";
+import { inside, type Kept, pointerBytes, pointerText, sha256 } from "./agentFiles";
 
 /**
  * Large files that Git LFS keeps beside a commit (B219, PH-171). The commit only has a pointer: a few
@@ -14,18 +14,6 @@ import { inside, type Kept, pointerText, sha256 } from "./agentFiles";
  * can name programs and addresses, and an agent can write in both. The runner reads neither.
  */
 export type Large = Kept & { name: string };
-
-const pointer =
-  /^version https:\/\/git-lfs\.github\.com\/spec\/v1\noid sha256:([0-9a-f]{64})\nsize ([1-9]\d{0,14})\n$/;
-/** Git LFS takes nothing for a pointer that is as long as this. */
-export const pointerBytes = 1024;
-/** What a file of a commit points to. `odd` is a pointer too, but of an old kind or with more in it. */
-export function readPointer(text: string): Kept | "odd" | undefined {
-  const [, oid, size] = pointer.exec(text) ?? [];
-  if (oid) return { oid, size: Number(size) };
-  const odd = text.length < pointerBytes && /^version .*(?:git-lfs|git-media|hawser)/.test(text);
-  return odd ? "odd" : undefined;
-}
 
 /**
  * Where the project has the file, or nothing. No link is followed on the way, since one can lead to

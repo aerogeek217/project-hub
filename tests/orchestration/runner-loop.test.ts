@@ -1,5 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { preview } from "../../apps/runner/loop";
@@ -9,7 +17,16 @@ import { emptyState, lockState } from "../../apps/runner/state";
 import { WorktreeError, worktrees } from "../../apps/runner/worktrees";
 import type { Item } from "../../packages/contracts/work";
 import { dispatchAction, fieldsOf } from "../../packages/core/control";
-import { evil, evilMark, git, unlisted, until, type World, world } from "./fixtures/runnerWorld";
+import {
+  evil,
+  evilMark,
+  git,
+  unlisted,
+  unseen,
+  until,
+  type World,
+  world,
+} from "./fixtures/runnerWorld";
 
 /*
  * The runner's loop with made-up agents, a made-up repository, and Hub's real rules over its real
@@ -604,6 +621,29 @@ trial("a folder that can't be listed holds up its own item and no other (B212)",
     const said = w.lines.filter((line) => line.startsWith(`${w.key(bad)}: not started.`));
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("that agents start with: .claude/x.");
+  } finally {
+    open();
+  }
+});
+
+trial("and so does a file that nobody may look at (B219)", async (w) => {
+  const [bad, good] = [w.add(), w.add()];
+  const project = { id: w.id, folder: w.repo, base: "main" };
+  const path = await worktrees(w.state).work(project, w.key(bad));
+  const file = join(path, "a", ".claude", "x.json");
+  mkdirSync(join(path, "a", ".claude"), { recursive: true });
+  writeFileSync(file, "{}");
+  git(path, "add", "-f", "a/.claude/x.json");
+  const open = unseen(file);
+  try {
+    expect(() => lstatSync(file)).toThrow();
+    const runner = w.runner();
+    await runner.pass();
+    await w.agents(1);
+    expect(w.reports.runs().map((r) => r.item)).toEqual([good]);
+    const said = w.lines.filter((line) => line.startsWith(`${w.key(bad)}: not started.`));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("that agents start with: a/.claude/x.json.");
   } finally {
     open();
   }

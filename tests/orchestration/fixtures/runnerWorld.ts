@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { freemem, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterAll } from "vitest";
 import { AgentRules } from "../../../apps/desktop/agentRules";
 import { agentName, Sessions, workReply } from "../../../apps/desktop/agents";
@@ -77,6 +77,19 @@ export function unlisted(folder: string) {
     execFileSync("icacls", [folder, ...args], { stdio: "ignore", windowsHide: true });
   rights("/deny", `${me}:(RD)`);
   return () => void rights("/remove:d", me);
+}
+/** The same for a file, of which nobody may even know how large it is. */
+export function unseen(file: string) {
+  const open = unlisted(dirname(file));
+  if (process.platform !== "win32") return open;
+  const me = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
+  const rights = (...args: string[]) =>
+    execFileSync("icacls", [file, ...args], { stdio: "ignore", windowsHide: true });
+  rights("/deny", `${me}:(RA,REA,R)`);
+  return () => {
+    open();
+    rights("/remove:d", me);
+  };
 }
 
 /** The repository that every test starts from. */
