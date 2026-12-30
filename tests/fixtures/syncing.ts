@@ -26,6 +26,16 @@ const folderOf = (title: string, fileId: string): Location => ({
   ...{ id: uuid(), kind: "folder", path: `${home}\\${title}`, platform: "win32", fileId },
   ...{ rootDevice: "77001", device: "77001" },
 });
+/** Links another project to that folder, so that Hub knows it as one of this computer from now on. */
+export const linked = (
+  store: Pick<Awaited<ReturnType<typeof openCatalog>>, "save">,
+  path: string,
+) =>
+  store.save(
+    { version: 2, requestId: uuid(), expectedRevision: 0, fields: { title: "Shed", key: "SH" } },
+    ...[undefined, undefined],
+    { ...folderOf("Shed", "5"), path, platform: "linux" },
+  );
 /** The ID of an agent's access as Hub makes it, the same one each time for that name. */
 export const accessOf = (name: string) =>
   `${Buffer.from(name.padEnd(4, "x")).toString("hex").slice(0, 8)}-1111-4222-8333-444455556666`;

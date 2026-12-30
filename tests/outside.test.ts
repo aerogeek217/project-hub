@@ -8,6 +8,7 @@ import {
   inside,
   type Keeps,
   type Known,
+  learnsFrom,
   leftOut,
   namesPlace,
   outside,
@@ -251,6 +252,43 @@ test("what work writes only leaves with a slash in front as a sign, since older 
   expect(kept.filter((one) => pathIn(one) !== 0)).toEqual([]);
   // Read once more it's the same, on a computer and on a server.
   expect(kept.filter((one) => resource.parse(one) !== one)).toEqual([]);
+});
+
+test("a copy in other words is the same only where it says the same (PH-173)", () => {
+  const { keeps, known } = keeper();
+  const work = (resources: string[], client = "a") =>
+    ({ work: { item: { resources, lease: { client } } } }) as unknown as Pick<
+      Project["history"][number],
+      "work"
+    >;
+  const path = "$HOME/shed/a.png";
+  const [token, other] = ["0123456789abcdef", "fedcba9876543210"];
+  const [alias, access] = [uuid(), uuid()];
+  const theirs = work([`See ${leftOut(token)}`, "docs", leftOut(other)], `${alias}/s`);
+  const mine = work([`See ${path}`, "docs", "no path at all"], `${access}/s`);
+  const signs = { aliases: new Map<string, string>(), paths: new Map<string, string>() };
+  learnsFrom(mine.work, theirs.work, signs);
+  // Nothing takes the last one for a path, so it's another text.
+  expect([[...signs.paths], [...signs.aliases]]).toEqual([[[token, path]], [[access, alias]]]);
+  const knows: Known = { ...known, text: (one) => signs.paths.get(one), keeps };
+  const as = (its: unknown, one = mine) =>
+    (
+      outside(one, keeps, { its, known: knows }) as unknown as typeof mine & {
+        work: { item: { resources: string[] } };
+      }
+    ).work.item.resources;
+  const [plain] = as(undefined);
+  expect(plain).toContain("left out by Hub");
+  expect(plain).not.toContain(token);
+  expect(as(theirs)).toEqual([`See ${leftOut(token)}`, "docs", "no path at all"]);
+  // As it was written, in a version that took it for no path.
+  expect(as(mine)).toEqual([`See ${path}`, "docs", "no path at all"]);
+  // The same thing in place of something else, or behind other words, is something else.
+  expect(as(work([leftOut(token)]))[0]).toBe(plain);
+  expect(as(work([`See ${leftOut(other)}`]))[0]).toBe(plain);
+  expect(as(work([`See ${path}s`]))[0]).toBe(plain);
+  for (const its of [null, [], "x", { work: null }, { work: { item: [] } }])
+    expect(as(its)[0]).toBe(plain);
 });
 
 test("what stands for a path fits where the path was", () => {

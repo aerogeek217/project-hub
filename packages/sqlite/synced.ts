@@ -19,18 +19,34 @@ import {
   written,
 } from "../contracts/sync";
 import { applyChange, Conflict, details } from "../core";
-import { type Arrived, after, type Doubt, Doubtful } from "../core/arriving";
+import { type Arrived, after, type Doubt, Doubtful, jsonIn } from "../core/arriving";
 import { apart } from "../core/computer";
 import { readDiscussion } from "../core/discussions";
 import { openedWith } from "../core/fromCloud";
 import { PrefixTaken } from "../core/keys";
 import type { Entry } from "../core/light";
 import { askedIn, didNotGo, typedIn } from "../core/notSaved";
-import { inside, type Keeps, type Known, partOutside, talkInside } from "../core/outside";
+import {
+  inside,
+  type Keeps,
+  type Known,
+  learnsFrom,
+  partOutside,
+  type StandIns,
+  talkInside,
+} from "../core/outside";
 import { nothing } from "../core/synced";
 import { Apart, type Mode, modes, others, SyncClosed, Waiting } from "../core/syncing";
 import { workspace } from "../core/work";
-import { fitsHistory, goingMessages, sentEntry, sentMessage, staysHere, wouldSend } from "./send";
+import {
+  fitsHistory,
+  goingMessages,
+  sentEntry,
+  sentMessage,
+  staysHere,
+  type Theirs,
+  wouldSend,
+} from "./send";
 import { atOnce, bytesOf, chained, sentTexts, textTable } from "./sentTexts";
 import { tells, tries } from "./transaction";
 
@@ -220,11 +236,9 @@ export type Draft = Omit<Pending, "key" | "signature"> & {
   /** Whether it is all that was tried. If not, the rest is tried again once this is saved. */
   whole: boolean;
   changes: Uint8Array | undefined;
-  made: Made;
+  /** What stands for something of this computer, and wasn't known before. */
+  made: StandIns;
 };
-/** What stands for something of this computer, and wasn't known before. */
-type Made = { aliases: Map<string, string>; paths: Map<string, string> };
-
 const own = z.strictObject({
   secret: z.string(),
   /** Which of the owner's lists on the server these are, and whether they were changed here since. */
@@ -279,8 +293,6 @@ export type Signs = (
   format: number,
 ) => { key: string; signature: string };
 
-/** What stands for an access, and for a path (outside.ts). */
-const inPlaceOf = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{16}/g;
 const placeOf = ({ revision, said }: Reached): [number, number] => [revision, said];
 
 export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
@@ -450,9 +462,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   /** What this computer needs once, before anything can stand for something of it. */
   const begins = () => mine() ?? keepOwn({});
 
-  const newMade = (): Made => ({ aliases: new Map(), paths: new Map() });
+  const newMade = (): StandIns => ({ aliases: new Map(), paths: new Map() });
   /** What stands for something of this computer: what is known, or what is made for it. */
-  function keeps(made: Made): Keeps {
+  function keeps(made: StandIns): Keeps {
     const secret = mine()?.secret ?? "";
     return {
       folders: shelf.folders(),
@@ -475,7 +487,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       },
     };
   }
-  function remember({ aliases, paths }: Made) {
+  function remember({ aliases, paths }: StandIns) {
     const alias = db.prepare("INSERT OR IGNORE INTO sync_alias VALUES(?,?)");
     const path = db.prepare("INSERT OR IGNORE INTO sync_path VALUES(?,?)");
     for (const one of aliases) alias.run(...one);
@@ -629,17 +641,32 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       }
     if (messages.length) shelf.talked(id);
   }
-  /** What is here of a project as it would go, or did where it went already. */
-  function* texted(id: string, kind: "entry" | "message", made = newMade()): Generator<string> {
-    const stand = keeps(made);
+  /** What is here of a project and not on its list yet, each at its place in there. */
+  function* unlisted(id: string, kind: "entry" | "message") {
     const { revision, said } = synced(id)?.at ?? nothing;
-    for (const some of list.after(id, kind)) yield* some;
+    let n = kind === "entry" ? revision : said;
     if (kind === "entry")
       for (const { record } of laterEntries.iterate(id, revision))
-        yield sentEntry(String(record), stand);
+        yield { n: n++, topic: "", record: String(record) };
     else
       for (const one of going.iterate(id, said, -1))
-        yield sentMessage(String(one.discussionId), String(one.record), stand);
+        yield { n: n++, topic: String(one.discussionId), record: String(one.record) };
+  }
+  /**
+   * What is here of a project as it went, or as it would go. What didn't go yet is in the words of
+   * `theirs` where that says the same, since another version of Hub can have left out other texts.
+   */
+  function* texted(id: string, kind: "entry" | "message", theirs: readonly string[]) {
+    for (const some of list.after(id, kind)) yield* some;
+    const stand = keeps(newMade());
+    const { access, text } = known;
+    for (const { n, topic, record } of unlisted(id, kind)) {
+      const goes = (its?: Theirs) =>
+        kind === "entry" ? sentEntry(record, stand, its) : sentMessage(topic, record, stand, its);
+      const [mine, its] = [goes(), theirs[n]];
+      const like = { access, text, keeps: stand };
+      yield its === undefined || its === mine ? mine : goes({ text: its, known: like });
+    }
   }
   /**
    * A project that is here as it was before it first synced, as after a backup was put back, has
@@ -647,34 +674,15 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
    * same spots of a text that is the same otherwise. So it's taken from there.
    */
   function learns(id: string, came: Pick<Came, "entries" | "messages">) {
-    const made = newMade();
-    const theirs = new Map<string, string>();
-    for (const [kind, all] of [
-      ["entry", came.entries] as const,
-      ["message", came.messages] as const,
-    ]) {
-      let n = 0;
-      for (const text of texted(id, kind, made)) {
-        const other = all[n++];
-        if (other === undefined || other === text) continue;
-        const mine = new Set([...made.aliases.values(), ...made.paths.keys()]);
-        for (const { 0: sign, index } of text.matchAll(inPlaceOf)) {
-          const its = other.slice(index, index + sign.length);
-          if (mine.has(sign) && !theirs.has(sign) && its.replace(inPlaceOf, "") === "")
-            theirs.set(sign, its);
-        }
-      }
+    const signs = newMade();
+    const entryIn = (text = "null") => jsonIn(text) as Partial<Entry> | null | undefined;
+    for (const { n, record } of unlisted(id, "entry"))
+      learnsFrom(entryIn(record)?.work, entryIn(came.entries[n])?.work, signs);
+    for (const { n, record } of unlisted(id, "message")) {
+      const its = jsonIn(came.messages[n] ?? "null");
+      learnsFrom(JSON.parse(record), Array.isArray(its) ? its[1] : undefined, signs);
     }
-    const known: Made = newMade();
-    for (const [access, sign] of made.aliases) {
-      const its = theirs.get(sign);
-      if (its) known.aliases.set(access, its);
-    }
-    for (const [sign, text] of made.paths) {
-      const its = theirs.get(sign);
-      if (its) known.paths.set(its, text);
-    }
-    remember(known);
+    remember(signs);
   }
   /** How many of these texts, from the first on, are what this computer has, and if that is all here. */
   function alike(id: string, entries: readonly string[], messages: readonly string[]) {
@@ -690,8 +698,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       }
       return n;
     };
-    const revision = same(texted(id, "entry"), entries);
-    const said = same(texted(id, "message"), messages);
+    const revision = same(texted(id, "entry", entries), entries);
+    const said = same(texted(id, "message", messages), messages);
     return { revision, said, isAll };
   }
 
@@ -898,7 +906,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         ...{ id, had: now && get(id), from: now?.at ?? nothing, copied: now?.copied },
         chainsAt: list.chainsAt(id),
         topic: (topic: string) => said(id, topic),
-        asSent: <T extends object>(part: T) => partOutside(part, keeps(newMade())),
+        asSent: <T extends object>(part: T, its?: unknown) =>
+          partOutside(part, keeps(newMade()), { its, known }),
       };
     },
     /**

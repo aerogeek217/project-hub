@@ -79,8 +79,11 @@ const gone = (value: unknown) => value === undefined || value === null;
 
 /** A question or a check that was asked for, and the item that it's on. */
 type Asked = { raise: Raise; on: string };
-/** A part of what is here as it went to others, where a computer has it in other words (outside.ts). */
-export type AsSent = <T extends object>(part: T) => T;
+/**
+ * A part of what is here as it went to others, where a computer has it in other words (outside.ts).
+ * `its` is how somebody has it who took it from there.
+ */
+export type AsSent = <T extends object>(part: T, its?: unknown) => T;
 /** What the entries so far say, as far as it takes to judge the next one. */
 export class Known {
   readonly #p: Project | undefined;
@@ -114,10 +117,13 @@ export class Known {
       this.#made.add(item.id);
   }
   /** An item by its ID. */
-  get = (id: string): Item | undefined => {
+  get = (id: string): Item | undefined => this.#item(id);
+  /** The same item before that, in the words of whoever changed it. */
+  before = (item: Item): Item | undefined => this.#item(item.id, item);
+  #item(id: string, its?: Item): Item | undefined {
     const [came, had] = [this.#items.get(id), this.#p && workspace(this.#p).items.get(id)];
-    return came ?? (had && this.#asSent(had));
-  };
+    return came ?? (had && this.#asSent(had, its));
+  }
   /** Whether it's an agent's own step, which it finishes itself. */
   isStep = (item: Item): boolean => {
     const has = (id: string) => this.#made.has(id) || (!!this.#p && agentMade(this.#p).has(id));
@@ -230,7 +236,7 @@ export function isStrange(entry: Entry, known: Known): boolean {
   const { item, resolve = [], raise, type } = work;
   if (work.attachment || work.kept || work.images || work.confirms) return true;
   if (item.revision !== entry.revision) return true;
-  const was = known.get(item.id);
+  const was = known.before(item);
   const may = entries[type];
   // Something new is new. Otherwise it could take the place of what the owner wrote.
   if (type === "create") return !!was || !!raise || !!resolve.length || !files(known, item);

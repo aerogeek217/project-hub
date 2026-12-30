@@ -2,19 +2,19 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Preferences } from "../packages/contracts/preferences";
 import { Doubtful } from "../packages/core/arriving";
 import { sameLists } from "../packages/core/preferences";
 import { listSince, revisionsOf } from "../packages/core/since";
-import { SyncClosed, Waiting } from "../packages/core/syncing";
+import { Apart, SyncClosed, Waiting } from "../packages/core/syncing";
 import { workspace } from "../packages/core/work";
 import { newComputerKey } from "../packages/platform/signing";
 import { exportCatalog } from "../packages/sqlite/export";
 import { fitsHistory } from "../packages/sqlite/send";
 import type { Draft } from "../packages/sqlite/synced";
 import { allRows } from "./fixtures/builds";
-import { accessOf, type Computer, computerAt, home, uuid } from "./fixtures/syncing";
+import { accessOf, type Computer, computerAt, home, linked, uuid } from "./fixtures/syncing";
 
 /* What a computer keeps of the projects that sync, and how it writes to them (B106, PH-23). */
 let dir = "";
@@ -539,6 +539,69 @@ test("two projects can have a message with the same ID, and neither hears of the
   tower.sync.cut(a.id, { revision: tower.at(a.id).revision, said: 0 });
   expect(tower.store.discussions(a.id)).toEqual([]);
   expect([tower.store.discussions(b.id), tower.store.receipts(b.id)]).toEqual(kept);
+});
+
+describe("a backup from before the first sync, in a version that leaves out other paths (PH-173)", () => {
+  /** Only a computer that knows the folder takes this for a whole path. */
+  const [folder, path] = ["/opt/things/shed", "opt/things/shed/hinge.png"];
+  /** The desk before it synced, and the server's copy, which one of the two knew the folder for. */
+  async function restored(when: "sent" | "back") {
+    const first = await computer("first");
+    const { id, topic } = first.project("Gate", "GA");
+    const fields = { kind: "Issue", title: "Oil it", resources: [path, "src"] };
+    const item = first.work(id, { type: "create", fields });
+    first.work(id, { type: "claim", id: item, note: "Mine", worker: builder }, "Builder");
+    first.work(id, { type: "review", id: item, note: "Done", candidate: path }, "Builder");
+    first.store.close();
+    open.splice(open.indexOf(first), 1);
+    copyFileSync(file("first"), file("back"));
+    const [desk, back] = [await computer("first", first.me), await computer("back", first.me)];
+    linked((when === "sent" ? desk : back).store, folder);
+    desk.syncs(id);
+    return { desk, back, id, item, topic };
+  }
+  const builder = { kind: "Agent", name: "Builder" };
+
+  test.each(["sent", "back"] as const)("goes on without a question (%s)", async (when) => {
+    const { desk, back, id, item } = await restored(when);
+    const texts = JSON.stringify(desk.gives(id).entries);
+    expect(texts.includes(path)).toBe(when === "back");
+    back.takes(id, desk.gives(id));
+    expect(back.gives(id)).toEqual(desk.gives(id));
+    fits(back, id);
+    // It reads as before here, and the next change goes to the other one as usual.
+    const mine = () => workspace(back.get(id)).items.get(item);
+    expect(mine()).toMatchObject({ resources: [path, "src"], candidate: path });
+    back.through(() => back.work(id, { type: "comment", id: item, note: "Fine" }));
+    desk.takes(id, back.gives(id, desk.at(id)));
+    expect(desk.at(id)).toEqual(back.at(id));
+  });
+
+  test("still asks where something else differs", async () => {
+    const { desk, back, id, item } = await restored("sent");
+    const got = desk.gives(id);
+    const at = got.entries.findIndex((text) => text.includes('"title":"Oil it"'));
+    const left = /a path on another computer, left out by Hub \([0-9a-f]{16}\)/;
+    const changes: [string | RegExp, string][] = [
+      ['"title":"Oil it"', '"title":"Paint it"'],
+      ['"src"', '"docs"'],
+      [left, "opt/things/shed/other.png"],
+      [left, `See $&`],
+      // It stands for a path, and there is none here.
+      ['"src"', `"${left.exec(got.entries[at] ?? "")?.[0]}"`],
+    ];
+    for (const [was, is] of changes) {
+      const entries = got.entries.map((text, i) => (i === at ? text.replace(was, is) : text));
+      expect(entries[at]).not.toBe(got.entries[at]);
+      const come = () =>
+        back.sync.arrive(id, { ...got, entries, mode: "on" }, { entries: [], messages: [] });
+      expect(come, is).toThrow(expect.objectContaining({ same: { revision: at, ...counted } }));
+    }
+    back.work(id, { type: "comment", id: item, note: "Only here" });
+    expect(() => back.takes(id, got)).toThrow(Apart);
+    expect(back.sync.syncedAt(id)).toBeUndefined();
+  });
+  const counted = { said: 2, isAll: false };
 });
 
 test("where both went on, the owner can take what the server has in place of the rest", async () => {

@@ -32,7 +32,7 @@ const tooLong = (text: string) =>
   text.length > soundMost.bytes ||
   (text.length * 3 > soundMost.bytes && bytes.encode(text).length > soundMost.bytes);
 /** What a text says, or undefined where it isn't JSON. */
-const jsonIn = (text: string): unknown => {
+export const jsonIn = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {
