@@ -598,7 +598,7 @@ export function proposalNext(
 export const declineNext = (by: string, isNew: boolean): Told => {
   const who = agentName(by);
   return told(
-    `${isNew ? "Nothing is added." : "The text stays as it is."} ${who} gets your reason and can suggest something better.`,
+    `${isNew ? "Nothing is added." : "The text stays as it is."} ${who} hears about it, with your reason if you give one, and can suggest something better.`,
     who,
   );
 };

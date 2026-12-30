@@ -284,7 +284,7 @@ export function CloudKeys({
           <ul className="server-computers">{over.map(row)}</ul>
         </details>
       )}
-      {at.asked !== undefined && <small>Last updated {atTime(at.asked)}.</small>}
+      {at.asked !== undefined && <small>Last checked {atTime(at.asked)}.</small>}
       <NewKey
         projects={onServer}
         taken={[...names, ...good.map(({ name }) => name)]}

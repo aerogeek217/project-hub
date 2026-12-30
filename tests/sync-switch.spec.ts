@@ -145,7 +145,7 @@ test("turning it on sends nothing before Start syncing (PH-23, S04)", async ({ p
   for (const name of ["This computer", "Office PC", "Laptop"])
     await expect(copies.getByRole("checkbox", { name })).toBeChecked();
   const may = box.getByRole("group", {
-    name: "Can agents on this computer do work that comes from the cloud?",
+    name: "Let agents on this computer do work that comes from the cloud?",
   });
   await expect(may.getByRole("radio", { name: "Ask me first" })).toBeChecked();
   // The switch stays off behind it, and every way out leaves it so.

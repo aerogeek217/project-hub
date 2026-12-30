@@ -1329,7 +1329,7 @@ test("a key gets a project after Hub's own question, and keeps all else", async 
   const until = lastDay(before as AgentKey);
   expect(desk.asked).toEqual([
     {
-      message: "Give “Night shift” access to one project that isn't on this computer?",
+      message: "Allow “Night shift” to access one project that isn't on this computer?",
       detail: `It gets access to one project that isn't on this computer. It can read everything, work on issues and write messages there until ${until}. What it reads there may go to its AI model.`,
       yes: "Allow access",
     },
@@ -1340,7 +1340,7 @@ test("a key gets a project after Hub's own question, and keeps all else", async 
   expect(desk.asked[1]).toMatchObject({
     ...{ message: "Change which projects “Night shift” has access to?", yes: "Change access" },
     detail: expect.stringMatching(
-      /isn't on this computer\. .+\n\nIt loses access to “Shed” at once\. /,
+      /isn't on this computer\. .+\n\nIt loses access to “Shed” right away, but /,
     ),
   });
   // The same key, from its next call on, and nothing else about it is another.
@@ -1622,7 +1622,7 @@ test("one step gives several keys the same project, and each keeps its level", a
   const state = await desk.ask({ ...cmd, keys: [a.id, b.id, c.id] });
   // The one that has it already isn't in the question.
   expect(desk.asked).toHaveLength(1);
-  expect(desk.asked[0]?.message).toBe("Give 2 agents access to “Cabin”?");
+  expect(desk.asked[0]?.message).toBe("Allow 2 agents to access “Cabin”?");
   expect(desk.asked[0]?.detail).toMatch(
     /^“Night shift” can read everything, work on .+\n“Checker” can read everything there until .+\n\nWhat they read there/,
   );
@@ -1640,9 +1640,9 @@ test("one step gives several keys the same project, and each keeps its level", a
     ...{ titles: ["Shed"], others: 1 },
   });
   expect(less).toMatchObject({
-    message: "Remove the access of “Night shift” to 2 projects?",
+    message: "Remove 2 projects from what “Night shift” can access?",
     detail: expect.stringMatching(
-      /^It loses access to “Shed” and one project that isn't on this computer at/,
+      /^It loses access to “Shed” and one project that isn't on this computer right away/,
     ),
     yes: "Remove access",
   });

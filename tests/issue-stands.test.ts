@@ -215,37 +215,37 @@ describe("what agents have", () => {
       b.state.there = [];
     };
     const scout = { reviewer: { kind: "Agent", name: "Scout" } };
-    type Case = { chosen?: true; then?: (b: Bench) => void; more?: object; note: object };
+    type Case = { chosen?: true; after?: (b: Bench) => void; more?: object; note: object };
     const cases: Record<string, Case> = {
       "another agent": { note: { text: "Waiting for another agent to review it" } },
       "none connected": {
-        then: none,
+        after: none,
         note: { text: "No agent has picked up the review", stuck: true },
       },
       "nobody for a day": {
-        then: late,
+        after: late,
         note: { text: "No agent has picked up the review", stuck: true },
       },
       "the chosen one": { chosen: true, note: { text: "Waiting for Planner to review it" } },
       "the chosen one for a day": {
-        ...{ chosen: true, then: late },
+        ...{ chosen: true, after: late },
         note: { text: "Planner has had this for over a day", stuck: true },
       },
       "the chosen one gone": {
-        ...{ chosen: true, then: gone },
+        ...{ chosen: true, after: gone },
         note: { text: "Waiting for you", wait: true },
       },
       "a named one gone": {
-        ...{ chosen: true, then: gone, more: scout },
+        ...{ chosen: true, after: gone, more: scout },
         note: { text: "Waiting for you", wait: true },
       },
     };
-    for (const [name, { chosen, then, more = {}, note }] of Object.entries(cases)) {
+    for (const [name, { chosen, after, more = {}, note }] of Object.entries(cases)) {
       const b = led("delegated");
       const id = make(b, "Warn before frost", more);
       if (!chosen) b.act(choose(null, "delegated"));
       send(b, id);
-      then?.(b);
+      after?.(b);
       const { p, there, now } = b.state;
       const row = issueRows(p).get(id);
       const at = { standard: { review: undefined, now: +now }, there };

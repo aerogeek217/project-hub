@@ -88,7 +88,7 @@ export function TrustedComputers({ trouble, ...o }: Part & { trouble: ReactNode 
       <h4>
         Computers{" "}
         <Help label="About confirmed computers">
-          Anything done on a confirmed computer counts here as done by you. The same goes for the
+          Hub treats anything done on a confirmed computer as done by you. The same goes for the
           computers you confirm on it. Only you can confirm a computer. The server can't.
         </Help>
       </h4>

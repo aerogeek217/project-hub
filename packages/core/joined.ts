@@ -52,7 +52,7 @@ export const approvePrompt = (name: string, code: string) => ({
 });
 export const confirmPrompt = (name: string, code: string) => ({
   message: `Is ${named(name)} your computer?`,
-  detail: `From then on, anything done on it counts here as done by you. The same goes for every computer you confirm on it. Only confirm it if it's yours and shows the code ${code} on its own screen.`,
+  detail: `From then on, Hub here treats anything done on it as done by you. The same goes for every computer you confirm on it. Only confirm it if it's yours and shows the code ${code} on its own screen.`,
   yes: "It's mine",
 });
 /**
@@ -164,7 +164,7 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     keyNone: "A key needs at least one project. If nobody should use it any more, revoke it.",
     keyFull: "A key can have at most 50 projects.",
     keyChanges:
-      "Projects were added to keys or removed two hundred times within a day, which is the most. Check the list for changes you don't recognize, and try again tomorrow.",
+      "Keys got or lost projects two hundred times within a day, and that's the limit. Check the list for changes you don't recognize, and try again tomorrow.",
     keyMoved:
       "The projects of that key were just changed on another computer. Look at what it can open now, then try again.",
   }[stop];

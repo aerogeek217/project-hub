@@ -42,7 +42,8 @@ export function Tabs<Key extends string>({
           role="tab"
           key={key}
           id={tabOf(id, key)}
-          aria-controls={panelOf(id, key)}
+          // The panels of the others may not be drawn, so only the one that is there is named.
+          aria-controls={at === key ? panelOf(id, key) : undefined}
           aria-selected={at === key}
           tabIndex={at === key ? 0 : -1}
           onClick={() => choose(key)}

@@ -118,7 +118,7 @@ From [ADR 0044](docs/adr/0044-owner-workflow.md), with the screens in UX_SPEC. A
 
 ## Hosted sync
 
-From [ADR 0090](docs/adr/0090-sync-through-a-light-server.md), with the rules in [SECURITY](SECURITY.md#hosted-sync). **The server (B102, B103, B105) is online with a made-up project since 29 December 2026 (B107), and no real project syncs before B108.** Each row names the backlog rows that build it, and turns into a release test then. A project that isn't synced keeps S01. Hub on a phone isn't in the first version (B111). Use made-up projects. Tests run against a server on the test's computer, and only B101 and B107 use a real host.
+From [ADR 0090](docs/adr/0090-sync-through-a-light-server.md), with the rules in [SECURITY](SECURITY.md#hosted-sync). **The server (B102, B103, B105) has been online since 29 December 2026 (B107), and the first real project has synced since that evening, after the review (B108, B109).** The others follow when the owner wants them to. Each row names the backlog rows that build it, and turns into a release test then. A project that isn't synced keeps S01. Hub on a phone isn't in the first version (B111). Use made-up projects. Tests run against a server on the test's computer, and only B101 and B107 use a real host.
 
 | ID | Status | Requirement | Acceptance test |
 |---|---|---|---|

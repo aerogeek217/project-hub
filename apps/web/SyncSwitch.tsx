@@ -292,7 +292,7 @@ function SyncDialog({
               ))}
             </fieldset>
             <fieldset>
-              <legend>Can agents on this computer do work that comes from the cloud?</legend>
+              <legend>Let agents on this computer do work that comes from the cloud?</legend>
               {[false, true].map((yes) => (
                 <label key={`${yes}`}>
                   <input

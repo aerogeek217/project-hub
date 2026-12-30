@@ -176,6 +176,8 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 40 | `publish` in `desktop` (ADR 0201). An older app refuses it as `invalid` |
 | 41 | `computerOnly` in `create` and `edit` of `work`, and as a field of `groom`, whose `from` and `to` can be true or false (ADR 0097). It is also in what you read of an issue. An older app refuses it as `invalid` |
 | 42 | `readOnly` in `inspect`, and at `says` in `next` why work of a project is left out (ADR 0100). Nobody on a computer is asked to check what was handed out in the cloud before the owner allows it, and `fromCloud`, `cloudWords` and `cloud` say what was written there (ADR 0098) |
+| 43 | Hub no longer moves folders or writes files for agents (ADR 0203), so `desktop` has no method for either |
+| 44 | `against` with `answer` and `approved`, when a reviewer advises the owner against approving (PH-80). An older connector refuses it as `invalid` |
 
 ## Tools
 
@@ -246,7 +248,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `{type: "return", id, request, note}` | Sends a review back |
 | `{type: "close", id, request, note, doneBy}` | Closes the owner's work that someone else did (see Delivering work) |
 | `{type: "ask", id, kind: "review", for}` | Asks another agent to review work in Review |
-| `{type: "answer", id, request, outcome: "approved", note}` | Approves a Review that names you, which hands the work to the owner |
+| `{type: "answer", id, request, outcome: "approved", note, against}` | Approves a Review that names you, which hands the work to the owner. With `against`, one sentence of up to 200 characters, you advise them not to approve it. They see it first, and it stands in your note |
 | `hold`, `unhold`, `unreserve` | Puts work on hold with a reason, lifts that, or releases what it has reserved |
 | `{type: "retest", id, dependency, was, candidate, note}` | Moves one retest to another candidate. `was` is the one you read, or `null` for an ordinary prerequisite, and a `candidate` of `null` makes it ordinary again. `mismatch` when it has changed, `started` when the item ever left To do. A fresh retest is then a new issue |
 | `{type: "writes", id, resources, note}` | Sets what an item writes: `[]` for nothing, `null` for unknown. `reserved` or `unscoped` as for a claim |
@@ -262,6 +264,7 @@ The owner can write rules for agents, and longer documents (B156, [ADR 0080](doc
 - **What counts.** A project's rules count over the shared ones, but never over what is under Never. An issue can ask for more care. It allows more only when the owner said so, in an answer to `decide` or to you. Rules open nothing that Hub refuses. They say how to work, and Hub's guide says how to use Hub.
 - **`rules`** gives them again, with `documents`: a number, a title, when to read it and the version. Pass that number as `document` to read one whole, and read it once more when its version isn't the one you read. With full access, `projectId` adds the rules of a project. It works while agents are paused.
 - **`suggest`** asks the owner for a change. `of` is `shared`, `project` or `document`, and `version` is the one you read, or 0 where there is none yet. Give only the parts that change, each whole. Nothing changes before the owner's yes, and `suggestions` in `rules` says what came of it. Twenty from your access can wait. If Hub can't take one right now, try again later. A `conflict` means that the text has changed: read it again.
+- **What came of a requirement you suggested** with `propose` is `suggested` in your next reply about its project, once. `says` puts it in words, and `answers` has a row for each with `requirement`, `title`, `state` (`accepted`, `kept` when the text stays as it was, `dropped` or `deferred`) and `note`, the reason if the owner gave one. A session that starts later doesn't get it, and neither do agents in the cloud. They read the requirement.
 - **When the owner has restored a backup** you get none, until they have confirmed what came with it. `rules` says so then. Ask them before you change anything. If only the rules of one project wait, you get the rest, and ask before you change anything in that project.
 - **The project's folder.** With full access the connector sends the folder it runs in, or `CLAUDE_PROJECT_DIR`, as it connects, so that the rules of that project come at once. Hub keeps neither.
 

@@ -152,8 +152,8 @@ function Differs({
   const safe = !changed
     ? "Nothing is lost. Hub uses the history until you rebuild the saved state."
     : of.length === 1
-      ? "The saved state still has what was there before. If you rebuild it, Hub keeps a copy of the old one with your backups. For help, see Catalog and recovery in Hub's guide."
-      : "The saved states still have what was there before. If you rebuild them, Hub keeps copies of the old ones with your backups. For help, see Catalog and recovery in Hub's guide.";
+      ? "The saved state still has what was there before. If you rebuild it, Hub keeps a copy of the old one. For help, see Catalog and recovery in Hub's guide."
+      : "The saved states still have what was there before. If you rebuild them, Hub keeps copies of the old ones. For help, see Catalog and recovery in Hub's guide.";
   return (
     <>
       <p>

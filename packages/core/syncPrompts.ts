@@ -109,7 +109,7 @@ export const goOnPrompt = (title: string, computer: string, why: "left" | "withh
   detail: `Only do this if you no longer have ${named(computer)}. ${
     why === "left"
       ? "This computer is no longer connected to the server this project syncs with"
-      : "Your server isn't passing everything on"
+      : "Your server is holding something back"
   }, so Hub won't ask the server for newer changes. Anything that was changed on ${named(computer)} and hasn't reached this computer will be missing. The project continues from what's here, and your changes stay on this computer.`,
   answers: ["Continue here only"],
 });
@@ -136,7 +136,7 @@ Continue without syncing: the project continues on this computer only, and nothi
 export const insteadPrompt = (title: string): Prompt => ({
   message: `Use your server's version of ${quoted(title)}?`,
   detail:
-    "This project was changed on this computer, and your server doesn't have those changes. Your server's version will replace what's here. Hub makes a backup first, and that backup will be the only place that still has those changes.",
+    "This project was changed on this computer, and your server doesn't have those changes. If you use your server's version, it replaces what's here. Hub makes a backup first, and that backup will be the only place that still has those changes.",
   answers: ["Use the server's version"],
 });
 /** With the key of an issue it can be for that one alone, which is the first answer then. */
@@ -247,11 +247,11 @@ export function stoppedWords(
     case "strange":
       return "Something in it is marked as coming from an agent in the cloud, but agents there can't do that. Someone may have gotten into your server.";
     case "withheld":
-      return `${upper(by)} has changes to it that your server isn't sending to this computer. The server may be holding them back.`;
+      return `${upper(by)} knows about changes to it that your server isn't sending to this computer. The server may be holding them back.`;
     case "taken":
       return "It may have been changed on another of your computers while it was only on this one.";
     case "former":
-      return `Your server says this project is only on ${by}. That's either what this computer was called before you connected it again, or the computer that Hub's files here came from. If you no longer use ${by}, remove it in Settings under Sync, and the project will continue here automatically.`;
+      return `Your server says this project is only on ${by}. That's either this computer's old name, from before you connected it again, or the computer that Hub's files here came from. If you no longer use ${by}, remove it in Settings under Sync, and the project will continue here automatically.`;
     case "here":
       return "Your server says this project was moved to this computer, but Hub has no record of that here. That can happen after you restore an older backup on this computer. If you didn't do that, someone may have changed something on your server.";
     case "refused":
@@ -328,9 +328,9 @@ export const waitsWords = (why: Closed): string | undefined => {
     case "withheld":
       return "Your server isn't passing on a change from one of your computers, so Hub isn't sending anything for now.";
     case "server":
-      return "Your server is returning an error, so the rest can't be sent yet. Hub keeps trying.";
+      return "Your server is returning an error, so Hub can't send the rest yet. It keeps trying.";
     case "fault":
-      return "Something went wrong in Hub on this computer, so the rest can't be sent yet. Hub keeps trying. Check whether this computer's disk is full.";
+      return "Something went wrong in Hub on this computer, so it can't send the rest yet. It keeps trying. Check whether this computer's disk is full.";
     default:
       return undefined;
   }

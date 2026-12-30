@@ -116,8 +116,11 @@ export function accessPrompt(
     message: `Change which projects ${who} has access to?`,
     yes: "Change access",
   };
-  const more = { message: `Give ${who} access to ${what(add)}?`, yes: "Allow access" };
-  const less = { message: `Remove the access of ${who} to ${what(remove)}?`, yes: "Remove access" };
+  const more = { message: `Allow ${who} to access ${what(add)}?`, yes: "Allow access" };
+  const less = {
+    message: `Remove ${what(remove)} from what ${who} can access?`,
+    yes: "Remove access",
+  };
   const reads = others.length
     ? "What they read there may go to their AI models."
     : "What it reads there may go to its AI model.";
@@ -138,7 +141,7 @@ export function accessPrompt(
       ...(gets && others.length ? [reads] : []),
       ...(loses
         ? [
-            `It loses access to ${inProjects(remove.titles, remove.others)} at once. What it wrote there stays. If it's working on an issue there, someone else can take that once its claim has run out, or at once if you take the work back.`,
+            `It loses access to ${inProjects(remove.titles, remove.others)} right away, but everything it wrote there stays. If it's working on an issue there, someone else can take that over when its time on it runs out, or right away if you stop its work there.`,
           ]
         : []),
     ].join("\n\n"),

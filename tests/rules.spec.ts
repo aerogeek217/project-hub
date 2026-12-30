@@ -245,7 +245,7 @@ test("the owner edits a suggestion or keeps the old text, with a note (B156)", a
   await expect(title(page)).toHaveText("Oars");
   await press(page, "Decline…");
   await expect(pane(page)).toContainText(
-    "Nothing is added. Builder gets your reason and can suggest something better.",
+    "Nothing is added. Builder hears about it, with your reason if you give one, and can suggest something better.",
   );
   await pane(page).getByLabel("Reason for Builder (optional)").fill("We have engines.");
   await shot(page, "decline");
@@ -296,7 +296,9 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   const reason = detail.getByLabel("Reason for Builder (optional)");
   await detail.getByRole("button", { name: "Decline…" }).click();
   await expect(reason).toBeFocused();
-  await expect(detail).toContainText("The text stays as it is. Builder gets your reason");
+  await expect(detail).toContainText(
+    "The text stays as it is. Builder hears about it, with your reason",
+  );
   await reason.fill("Launch only at high tide.");
   await reason.press("Escape");
   await expect(detail.getByRole("button", { name: "Decline…" })).toBeFocused();

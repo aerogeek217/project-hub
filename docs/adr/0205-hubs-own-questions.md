@@ -11,7 +11,7 @@ Before something that only the owner may allow, Hub asks outside its page, so th
 - Titles and commands are text in it, with their lines and spaces.
 - Cancel comes first and has the focus. Escape, closing the window, a crash and closing Hub all say no.
 - Hub's main window does nothing while the question is there. No channel opens, reads or answers one.
-- Cancel always shows. The button that says yes comes after the last line, so in a text that doesn't fit the owner has to scroll to its end first. A long text gets a wider window, as high as the screen allows.
+- Cancel always shows. The button that says yes comes after the last line, so in a text that doesn't fit it can't be seen or pressed until the owner has scrolled to the end. A long text gets a wider window, as high as the screen allows.
 - For the first half second a yes doesn't count, so a click that was meant for the page isn't one.
 
 **The list**
@@ -25,7 +25,7 @@ Before something that only the owner may allow, Hub asks outside its page, so th
 | Link a private repository, save or remove a GitHub key | It uses the owner's GitHub account |
 | Choose what is published, save or remove its key | It puts files on the internet |
 | Join or remove a computer, leave the server | It decides who reads the projects |
-| Make, replace or revoke a key for the cloud | It lets in agents from outside |
+| Make, replace or revoke a key for the cloud, or change its projects | It lets in agents from outside |
 | Start or stop syncing, take a project back, choose a version | It sends or replaces a whole project |
 
 A note that only says something, such as about a move of a folder that didn't finish, uses the same window with **Close**. The windows for choosing a file or a folder stay those of Windows.

@@ -945,7 +945,7 @@ test("a history that was probably damaged is said, and not that nothing is lost 
   const said =
     "Part of the history of Radio has probably been damaged on the disk, so some of what you see may be wrong.";
   await expect(box).toHaveText(
-    `${said} The saved state still has what was there before. If you rebuild it, Hub keeps a copy of the old one with your backups. For help, see Catalog and recovery in Hub's guide.Rebuild it`,
+    `${said} The saved state still has what was there before. If you rebuild it, Hub keeps a copy of the old one. For help, see Catalog and recovery in Hub's guide.Rebuild it`,
     soon,
   );
   await page.getByRole("button", { name: "Settings", exact: true }).click();
