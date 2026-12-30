@@ -323,7 +323,7 @@ export class Runner {
       state.runs = state.runs.filter((other) => other !== r);
       if (r.role === "coordinator" || !r.id || !r.key) {
         this.owe(r, "failed");
-        d.trees.leave(r.run);
+        await d.trees.leave(r.run);
       } else {
         this.count(
           { projectId: r.projectId, id: r.id, key: r.key, role: r.role, tries: r.tries },
@@ -1152,7 +1152,7 @@ export class Runner {
       told,
     );
     if (!one) {
-      trees.leave(run);
+      await trees.leave(run);
       this.save();
       return;
     }
@@ -1160,7 +1160,7 @@ export class Runner {
   }
   /** Remembers how the projects stood after a coordinator run, so the next waits for a change. */
   private async groomed(r: RunState) {
-    this.d.trees.leave(r.run);
+    await this.d.trees.leave(r.run);
     const at = this.d.now();
     this.state.groomed = { at, revisions: this.state.groomed?.revisions ?? {} };
     try {

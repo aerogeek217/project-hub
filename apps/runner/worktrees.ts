@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { rename, rm, statfs } from "node:fs/promises";
+import { rename, statfs } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
 import {
   asCommitted,
@@ -29,6 +29,7 @@ import {
   TooMuch,
 } from "./agentFiles";
 import type { Reply } from "./command";
+import { erase } from "./erase";
 import { findProgram } from "./find";
 import { nowhere, shown } from "./git";
 import { fill, type Large, LargeError, stored } from "./large";
@@ -86,8 +87,11 @@ const same = (one: string, own: string) => {
   return real(one).toLowerCase() === at.toLowerCase();
 };
 
-/** `half` as long as Git is still making it, and for good when it was ended in that. */
-type Listed = { path: string; head?: string; branch?: string; half?: boolean };
+/**
+ * `half` as long as Git is still making it, and for good when it was ended in that. Such a one is `locked`
+ * as well, and so is one that the owner wants to keep.
+ */
+type Listed = { path: string; head?: string; branch?: string; half?: boolean; locked?: boolean };
 async function listed(git: Git, folder: string): Promise<Listed[]> {
   const { ok, out } = await git(folder, ["worktree", "list", "--porcelain", "-z"]);
   if (!ok) throw new WorktreeError("Git can't list the worktrees of the project's folder.");
@@ -98,6 +102,7 @@ async function listed(git: Git, folder: string): Promise<Listed[]> {
     if (last && line.startsWith("HEAD ")) last.head = line.slice("HEAD ".length);
     if (last && line.startsWith("branch ")) last.branch = line.slice("branch ".length);
     if (last && line === "locked initializing") last.half = true;
+    if (last && /^locked(?: |$)/.test(line)) last.locked = true;
   }
   return all;
 }
@@ -226,6 +231,7 @@ export function worktrees(
   free = freeOn,
 ) {
   const root = join(state, "worktrees");
+  const stopped = new AbortController();
   if (make) {
     mkdirSync(root, { recursive: true, mode: 0o700 });
     // What an earlier start was ended in the middle of. Nobody waits for that, so only what is there now.
@@ -234,10 +240,8 @@ export function worktrees(
       [join(state, "git"), /^own-/],
     ] as const)
       for (const one of existsSync(folder) ? readdirSync(folder) : [])
-        if (name.test(one))
-          void rm(join(folder, one), { recursive: true, force: true }).catch(() => {});
+        if (name.test(one)) void erase(join(folder, one), stopped.signal);
   }
-  const stopped = new AbortController();
   const git = gitWithout(stopped.signal, never);
   const commitOf = (folder: string, ref: string) => commitIn(git, folder, ref);
   /** Git may still be at work in it from an earlier start, or was ended before it was done. */
@@ -752,24 +756,18 @@ export function worktrees(
     return undefined;
   };
   /** Puts a worktree back that was being looked at when the runner was ended. */
-  const putBack = (path: string) => {
-    if (existsSync(path) || !existsSync(root)) return;
+  const putBack = (path: string, key: string) => {
+    if (!existsSync(root)) return;
     const name = `.${basename(path)}-`;
     const aside = readdirSync(root).find(
       (one) => one.startsWith(name) && /^[0-9a-f]{8}$/.test(one.slice(name.length)),
     );
-    if (aside) renameSync(join(root, aside), path);
-  };
-  /** Deletes what was taken away. When the runner stops, nobody waits for it. */
-  const erase = async (gone: string) => {
-    const { signal } = stopped;
-    const stop = new Promise<void>((done) => {
-      if (signal.aborted) done();
-      else signal.addEventListener("abort", () => done(), { once: true });
-    });
-    // What can't be deleted now goes at the next start.
-    const all = rm(gone, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-    await Promise.race([all, stop]);
+    if (!aside) return;
+    if (existsSync(path))
+      throw new WorktreeError(
+        `There are two folders for ${key}. Its worktree is ${join(root, aside)}, because the runner had just given it that name to look at it. Another program made ${path} meanwhile. See if you need anything from the second one and delete it. Then the runner puts the first one back.`,
+      );
+    renameSync(join(root, aside), path);
   };
   /**
    * Git forgets a worktree also when it couldn't delete all of it, such as while a program has something
@@ -792,6 +790,9 @@ export function worktrees(
     try {
       return await what();
     } catch (error) {
+      if (error instanceof WorktreeError) throw error;
+      if (stopped.signal.aborted)
+        throw new WorktreeError(`The runner stopped while it was at the worktree of ${key}.`);
       if (typeof (error as NodeJS.ErrnoException)?.code !== "string") throw error;
       throw new WorktreeError(`The runner can't read or write the worktree of ${key}, in ${path}.`);
     }
@@ -800,7 +801,7 @@ export function worktrees(
   const checkPath = (key: string, run: string) => join(root, `${key}-check-${run.slice(0, 8)}`);
   const makeWork = async (project: ProjectSettings, key: string, path: string) => {
     const { folder, base } = project;
-    putBack(path);
+    putBack(path, key);
     const branch = head(branchOf(key));
     const all = await listed(git, folder);
     const here = all.find((w) => same(w.path, path));
@@ -844,7 +845,7 @@ export function worktrees(
     making?: (at: string) => void,
   ) => {
     const { folder, base } = project;
-    putBack(path);
+    putBack(path, key);
     const all = await listed(git, folder);
     const here = all.find((w) => same(w.path, path));
     notHalf(here, key);
@@ -870,34 +871,51 @@ export function worktrees(
     await fillIn(project, key, at, path, large);
     return at;
   };
+  /** The commit of a worktree, if all it has is in the main branch, or nothing is new since a check began. */
+  const mergedIn = async ({ folder, base, kind, at, key }: Made, commit: string) => {
+    const now = await commitOf(folder, commit);
+    if (!now || (kind === "check" && now !== at)) return undefined;
+    if (kind === "check") return now;
+    const tip = await commitOf(folder, head(branchOf(key)));
+    for (const one of new Set([now, tip ?? now]))
+      if (!(await git(folder, ["merge-base", "--is-ancestor", one, head(base)])).ok)
+        return undefined;
+    return now;
+  };
+  /**
+   * Has Git forget a worktree whose folder is gone, because the runner was ended before it did that. Until
+   * then nobody can delete its branch. Git would forget a submodule with it, and what is in one may be
+   * nowhere else, so after somebody filled one Git goes by its own time. One that is locked it never
+   * forgets for this.
+   */
+  const forgetIn = async (made: Made, here: Listed) => {
+    if (!here.head || !(await mergedIn(made, here.head))) return;
+    const parts = join(await commonOf(made.folder), "worktrees");
+    if (readdirSync(parts).some((one) => existsSync(join(parts, one, "modules")))) return;
+    await git(made.folder, ["worktree", "remove", "--force", "--", made.path], { whole: true });
+  };
   const takeWorktree = async (made: Made, used: boolean) => {
-    const { path, folder, base, kind, at, key } = made;
-    putBack(path);
+    const { path, folder, key } = made;
+    putBack(path, key);
     const all = await listed(git, folder);
-    if (!existsSync(path)) return forget(path);
     const here = all.find((w) => same(w.path, path));
+    if (!existsSync(path)) {
+      if (here) await forgetIn(made, here);
+      return forget(path);
+    }
     if (!here) {
       const rest = await takeRest(made);
-      if (rest) await erase(rest);
-      return !!rest && forget(path);
+      return !!rest && (await erase(rest, stopped.signal)) && forget(path);
     }
-    // No longer what the runner made, so it isn't the runner's to remove.
-    if (used || !here.head || !(await leadsTo(git, folder, path))) return false;
+    // No longer what the runner made, or the owner keeps it, so it isn't the runner's to remove.
+    if (used || here.locked || !here.head || !(await leadsTo(git, folder, path))) return false;
     if (existsSync(marked(path))) {
       // It isn't whole yet, so nobody has worked in there.
       await git(folder, ["worktree", "remove", "--force", "--", path], { whole: true });
       return !existsSync(path) && forget(path);
     }
-    const now = await commitOf(folder, here.head);
+    const now = await mergedIn(made, here.head);
     if (!now) return false;
-    if (kind === "check") {
-      if (now !== at) return false;
-    } else {
-      const tip = await commitOf(folder, head(branchOf(key)));
-      for (const commit of new Set([now, tip ?? now]))
-        if (!(await git(folder, ["merge-base", "--is-ancestor", commit, head(base)])).ok)
-          return false;
-    }
     const own = await ownGit(git, state, { path, at: now });
     try {
       const lines = await uncommitted(own, path);
@@ -910,8 +928,8 @@ export function worktrees(
       if (!rest) return false;
       // Its files are gone already, so Git only forgets it.
       await git(folder, ["worktree", "remove", "--force", "--", path], { whole: true });
-      await erase(rest);
-      return forget(path);
+      // What can't be deleted now goes at the next start.
+      return (await erase(rest, stopped.signal)) && forget(path);
     } finally {
       own.close();
     }
@@ -971,19 +989,21 @@ export function worktrees(
     /**
      * Removes a worktree the runner made when nothing in it can be lost: nothing uncommitted, no
      * submodule that was filled, and every commit in the main branch, or none since the check began. Its
-     * branch stays. Gives false when it stays. One that is `used` goes only when it's no worktree any more.
+     * branch stays. Gives false when it stays, and one that the owner locked always does. One that is
+     * `used` goes only when it's no worktree any more.
      */
     remove: (made: Made, used = false): Promise<boolean> =>
       only(made.key, made.path, () => takeWorktree(made, used)),
     /** Removes a coordinator's folder, unless something was put in it. */
-    leave(run: string) {
+    async leave(run: string) {
       const path = join(state, "empty", run);
       try {
-        if (readdirSync(path).every((name) => name === ".git"))
-          rmSync(path, { recursive: true, force: true });
+        if (!readdirSync(path).every((name) => name === ".git")) return;
       } catch {
-        // It is gone already, or in use. docs/runner.md says how to clean up.
+        return;
       }
+      // If it is in use, it stays. docs/runner.md says how to clean up.
+      await erase(path);
     },
     /** Why no project can be used, for the owner, or nothing. */
     withoutGit,

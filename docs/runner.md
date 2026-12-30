@@ -248,9 +248,11 @@ Everything is in the `state` folder:
 | `worktrees/` | A folder for each item in work, named by its key |
 | `runner.json` | What runs, what is tried again and when |
 
-The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch. On Windows a worktree stays as long as a program is in there or has a file from there open, and the runner tries again later. If Git deleted only a part of one, the runner deletes the rest, as long as that is only what was committed.
+The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch. If you want to keep a worktree, lock it with `git worktree lock`.
 
-A worktree stays if you merged with a squash, because its commits aren't in the main branch then. It also stays if an agent filled a submodule in it, because what is in there may be nowhere else. To remove one yourself, run this in the project's folder. With a filled submodule Git also wants `--force` after `remove`, so look into it first.
+On Windows a worktree stays while a program works in one of its folders or has a file from there open, and the runner tries again later. A program that was only started from there doesn't always keep it. If something gets in the way while the runner is deleting one, it stops. What is left has a name that begins with `.gone-` and goes at the next start of the runner. If Git deleted only a part of a worktree, the runner deletes the rest, as long as that is only what was committed.
+
+A worktree stays if you merged with a squash, because its commits aren't in the main branch then. It also stays if an agent filled a submodule in it, because what is in there may be nowhere else, or if Git can't open a folder in it. The runner sees no more than Git does: a change that somebody told Git to overlook with `--assume-unchanged` or `--skip-worktree`, commits in a repository that somebody made inside a tracked folder, and refs under `refs/worktree` go with the worktree. To remove one yourself, run this in the project's folder. With a filled submodule Git also wants `--force` after `remove`, so look into it first.
 
 ```sh
 git worktree remove C:/Users/me/hub-runner/worktrees/PS-12
