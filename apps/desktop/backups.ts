@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, realpath, rm, stat, statfs } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import {
   type BackupFolder,
@@ -27,6 +27,10 @@ const kept = z.strictObject({
   folder: z.string().min(1).max(1000).refine(isAbsolute).optional(),
   /** Folders from before, which can still have some. */
   earlier: z.array(z.string().min(1).max(1000).refine(isAbsolute)).max(5),
+  /** The last one couldn't go to that folder. It says so until one does, also after a restart. */
+  elsewhere: z.literal(true).optional(),
+  /** The last daily one of this computer, since another one can use the same folder. */
+  daily: z.string().max(100).optional(),
 });
 type Kept = z.infer<typeof kept>;
 
@@ -63,17 +67,18 @@ export function backupDesk({
     return rest === "" || (!rest.startsWith("..") && !isAbsolute(rest));
   };
 
+  let forgot = false;
   function load(): Kept {
     try {
       return kept.parse(JSON.parse(readFileSync(file, "utf8")));
-    } catch {
+    } catch (error) {
+      forgot = (error as NodeJS.ErrnoException).code !== "ENOENT";
       return { format: 1, earlier: [] };
     }
   }
   let set = load();
   /** A folder that waits for the owner's yes, for as long as the window is open. */
   let asked: { folder: string; service: string } | undefined;
-  let elsewhere = false;
   let copying: { done: number; of: number } | undefined;
 
   function use(folder: string | undefined) {
@@ -86,7 +91,12 @@ export function backupDesk({
         .filter((one) => !same(one, now) && !same(one, usual))
         .filter((one, i, all) => all.findIndex((other) => same(one, other)) === i)
         .slice(0, 5),
+      ...(set.daily ? { daily: set.daily } : {}),
     };
+    write(next);
+    forgot = false;
+  }
+  function write(next: Kept) {
     const temp = `${file}.${randomUUID()}.tmp`;
     try {
       writeFileSync(temp, JSON.stringify(next), { mode: 0o600, flag: "wx" });
@@ -96,7 +106,22 @@ export function backupDesk({
       throw error;
     }
     set = next;
-    elsewhere = false;
+  }
+  /** Where the last one went. The backup is made by then, so nothing here makes it fail. */
+  function went(kind: "manual" | "daily", made: string, elsewhere: boolean) {
+    const { elsewhere: was, ...rest } = set;
+    const next: Kept = {
+      ...rest,
+      ...(elsewhere ? { elsewhere: true } : {}),
+      ...(kind === "daily" ? { daily: basename(made) } : {}),
+    };
+    // What can't be read stays as it is until the owner has chosen again.
+    if (forgot || (!!was === elsewhere && next.daily === set.daily)) return;
+    try {
+      write(next);
+    } catch {
+      set = next;
+    }
   }
   /** A disk that is asleep or on the network can take long, and nobody waits for that. */
   async function isThere(folder: string) {
@@ -142,7 +167,8 @@ export function backupDesk({
     return {
       folders: [shown(to), ...rest.filter((one) => one.backups > 0).map(shown)],
       ...(asked ? { asks: asked } : {}),
-      ...(elsewhere ? { elsewhere } : {}),
+      ...(set.elsewhere ? { elsewhere: true } : {}),
+      ...(forgot ? { forgot } : {}),
       ...(copying ? { copying } : {}),
     };
   }
@@ -151,17 +177,13 @@ export function backupDesk({
     if (set.folder) {
       try {
         if (!(there ?? (await isThere(set.folder)))) throw Error("Folder unavailable");
-        const made = await saveBackup(path, kind, differs, set.folder);
-        elsewhere = false;
-        return made;
+        return went(kind, await saveBackup(path, kind, differs, set.folder), false);
       } catch {
-        // The next lines do it.
+        // The next line does it.
       }
-      const made = await saveBackup(path, kind, differs);
-      elsewhere = true;
-      return made;
+      return went(kind, await saveBackup(path, kind, differs), true);
     }
-    return await saveBackup(path, kind, differs);
+    went(kind, await saveBackup(path, kind, differs), false);
   }
   /** What the owner picked, as the folder that backups go to. */
   async function placeIn(picked: string) {
@@ -170,10 +192,13 @@ export function backupDesk({
     if (within(real, await realpath(profile))) return undefined;
     return onlyBackups(await readdir(real)) ? real : join(real, ownFolder);
   }
+  /** Only trying it says whether Hub may write there. */
+  async function tryIn(folder: string) {
+    await rm(await mkdtemp(join(folder, ".partial-0-")), { recursive: true });
+  }
   async function take(folder: string) {
     await mkdir(folder, { recursive: true });
-    // Only trying it says whether Hub may write there.
-    await rm(await mkdtemp(join(folder, ".partial-0-")), { recursive: true });
+    await tryIn(folder);
     use(folder);
   }
   async function copy(id: string): Promise<Partial<BackupReply>> {
@@ -192,11 +217,21 @@ export function backupDesk({
       const needs = missing.reduce((sum, one) => sum + one.bytes, 0);
       if (needs > bavail * bsize) return { problem: "space" };
       copying = { done: 0, of: missing.length };
+      let left = 0;
       for (const { name } of missing) {
-        await copyBackup(from.folder, name, to.folder);
-        copying = { ...copying, done: copying.done + 1 };
+        try {
+          await copyBackup(from.folder, name, to.folder);
+          copying = { ...copying, done: copying.done + 1 };
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOSPC")
+            return { problem: "space", copied: copying.done };
+          // A damaged one keeps none of the others back, but a disk that is gone does.
+          if (!(await isThere(from.folder))) throw error;
+          await tryIn(to.folder);
+          left++;
+        }
       }
-      return { copied: missing.length };
+      return { copied: copying.done, ...(left ? { left } : {}) };
     } catch {
       return { problem: "failed", copied: copying.done };
     } finally {
@@ -266,7 +301,9 @@ export function backupDesk({
     async daily() {
       if (hasToday([usual])) return;
       const there = set.folder !== undefined && (await isThere(set.folder));
-      if (set.folder && there && hasToday([set.folder])) return;
+      // Another computer can keep its own there, and one of those isn't one of this Hub.
+      const own = set.daily !== undefined && hasToday([set.folder ?? usual], set.daily);
+      if (there && own) return;
       await save("daily", there);
     },
   };

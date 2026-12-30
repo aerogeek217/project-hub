@@ -197,7 +197,8 @@ app
               "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
             ),
           );
-      await schedule();
+      // The window doesn't wait for a slow disk or a large catalog. The backup goes on beside it.
+      await Promise.race([schedule(), new Promise((done) => setTimeout(done, 3000))]);
       setInterval(schedule, 3600000).unref();
     }
     app.once("will-quit", () => store.close());

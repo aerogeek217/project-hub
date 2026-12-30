@@ -98,7 +98,7 @@ test("it says when the folder is away, and asks before one that is uploaded", as
   await expect(dialog.getByRole("button", { name: "Copy to the new folder" })).toHaveCount(0);
   await press("Back up now");
   await expect(dialog.getByRole("status").first()).toHaveText(
-    "Hub couldn't save in the folder you chose, so this backup is in the usual one.",
+    "The backup is saved in the usual folder.",
   );
   await press("Change folder…");
   await expect(dialog.getByRole("alert")).toContainText(
@@ -113,5 +113,39 @@ test("it says when the folder is away, and asks before one that is uploaded", as
   await page.setViewportSize({ width: 390, height: 844 });
   const wide = await dialog.evaluate((d) => d.scrollWidth - d.clientWidth);
   expect(wide).toBeLessThanOrEqual(0);
+  hub.close();
+});
+
+test("it says what couldn't be copied, and that the last one is in the usual folder", async ({
+  page,
+}) => {
+  const last = Date.now() - 60_000;
+  const reply: BackupReply = {
+    folders: [disk, { ...usual, last, missing: 12 }],
+    elsewhere: true,
+  };
+  let left = 1;
+  const { hub, dialog, press } = await open(page, (input) => {
+    if (input.do === "copy") return { ...reply, copied: 11, left: left++ };
+    if (input.do === "usual") return { folders: [{ ...usual, last }], forgot: true };
+    return reply;
+  });
+  await expect(dialog).toContainText(
+    "Hub couldn't save the last backup in this folder, so it's in the usual one.",
+  );
+  const status = dialog.getByRole("status").first();
+  await press("Copy to the new folder");
+  await expect(status).toHaveText(
+    "Hub copied 11 backups. It couldn't copy 1 more, probably because that one is damaged.",
+  );
+  await press("Copy to the new folder");
+  await expect(status).toHaveText(
+    "Hub copied 11 backups. It couldn't copy 2 more, probably because those are damaged.",
+  );
+  await press("Use the usual folder");
+  await expect(dialog).toContainText(
+    "Hub can't read which folder you chose for backups, so they go to this one. If you had another one, choose it again.",
+  );
+  await expect(dialog).not.toContainText("Hub couldn't save the last backup");
   hub.close();
 });

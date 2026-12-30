@@ -28,14 +28,18 @@ export type BackupState = {
   folders: [BackupFolder, ...BackupFolder[]];
   /** One the owner picked that a service sends to the internet. It counts once they say so. */
   asks?: { folder: string; service: string };
-  /** Hub couldn't save in the chosen folder this time, and did it in the usual one. */
+  /** Hub couldn't save the last one in the chosen folder, and did it in the usual one. */
   elsewhere?: boolean;
+  /** Hub can't read which folder the owner chose, so they go to the usual one until they choose again. */
+  forgot?: boolean;
   copying?: { done: number; of: number };
 };
 export type BackupReply = BackupState & {
   /** What came of the request. Without one, all went well. */
   problem?: "failed" | "own" | "space" | "gone" | "busy";
-  /** How many were copied, or had been before. */
+  /** How many were copied. */
   copied?: number;
+  /** How many couldn't be, such as a damaged one. */
+  left?: number;
   saved?: true;
 };

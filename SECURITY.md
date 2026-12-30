@@ -44,7 +44,8 @@ A backup is all of Hub in plaintext, so where it goes is the owner's to decide (
 - **Only the owner chooses it,** in the system's own window. `portfolio:backups` takes no path. It names a folder by an ID that main gave it, and is no client method, so no agent can change the folder, open it or copy backups.
 - **Hub never makes that folder again** when it is gone, since its disk may only be away. The backup then goes beside the catalog. A folder inside Hub's own data is refused.
 - **OneDrive, Dropbox, Google Drive and iCloud** upload what is in their folders. Hub knows them by their names, says so and waits for a yes. It can't know every service that does this.
-- **A copy is checked** against the digests in its manifest, file by file, and one that doesn't fit isn't kept. Hub deletes no backup, in the old folder or the new one.
+- **A copy is checked** against the digests in its manifest, file by file, and one that doesn't fit isn't kept. The others are still copied. Hub deletes no backup, in the old folder or the new one.
+- **Two computers can use one folder.** Half a backup has its computer in its name, so the other one leaves it alone for a week, and each makes its own every day.
 - Whoever can read the chosen folder can read every project. Hub doesn't change who that is.
 
 ## Verification and reporting

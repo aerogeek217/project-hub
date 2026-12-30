@@ -17,6 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { copyFile, readdir, readFile, stat, utimes } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
@@ -159,6 +160,9 @@ async function copyWhole(path: string, copy: string) {
 }
 class StartsAnew extends Error {}
 const partial = ".partial-";
+/** This computer in the name of such a folder, since two can keep their backups in one place (B227). */
+const computer = createHash("sha256").update(hostname()).digest("hex").slice(0, 8);
+const ownPartial = `${partial}${process.pid}-${computer}-`;
 const named = /^\d{4}-\d\d-\d\d-(manual|migration|daily)-[0-9a-f-]{36}$/;
 /** Where backups go unless the owner chose another folder. */
 export const backupRoot = (path: string) => `${path}.backups`;
@@ -191,10 +195,11 @@ function clearPartial(root: string) {
   const day = 24 * 60 * 60 * 1000;
   for (const name of readdirSync(root)) {
     if (!name.startsWith(partial) || making.has(join(root, name))) continue;
-    const pid = Number(/^\.partial-(\d+)-/.exec(name)?.[1] ?? 0);
+    const [, id = 0, on = computer] = /^\.partial-(\d+)-(?:([a-f0-9]{8})-)?/.exec(name) ?? [];
+    const pid = Number(id);
     try {
       // Another program may be making one now. An old name doesn't say whose it is.
-      const other = pid !== 0 && pid !== process.pid && runs(pid);
+      const other = pid !== 0 && (on !== computer || (pid !== process.pid && runs(pid)));
       // A computer can sleep for days in the middle of one, and an ID is given out again some day.
       const long = other ? 7 * day : pid === 0 ? day : 0;
       // One from this very millisecond can seem to be from later, so without a wait nothing asks.
@@ -402,7 +407,7 @@ export async function saveBackup(
   if (!chosen) mkdirSync(root, { recursive: true });
   directory(root);
   clearPartial(root);
-  const dir = mkdtempSync(join(root, `${partial}${process.pid}-`));
+  const dir = mkdtempSync(join(root, ownPartial));
   making.add(dir);
   try {
     const dbPath = join(dir, "catalog.sqlite");
@@ -485,14 +490,17 @@ export function restoreBackup(source: string, destination: string) {
   });
 }
 
-/** Whether one of these folders has a daily backup of today. */
-export function hasToday(roots: string[]) {
+/** Whether one of these folders has a daily backup of today, or this very one, if it's from today. */
+export function hasToday(roots: string[], only?: string) {
   const prefix = `${localDay()}-daily-`;
   return roots.some(
     (root) =>
       existsSync(root) &&
       readdirSync(root).some(
-        (name) => name.startsWith(prefix) && existsSync(join(root, name, "manifest.json")),
+        (name) =>
+          name.startsWith(prefix) &&
+          (only === undefined || name === only) &&
+          existsSync(join(root, name, "manifest.json")),
       ),
   );
 }
@@ -541,7 +549,7 @@ export async function copyBackup(from: string, name: string, root: string) {
   directory(root);
   const list = await readFile(join(source, "manifest.json"), "utf8");
   const record = manifest.parse(JSON.parse(list));
-  const dir = mkdtempSync(join(root, `${partial}${process.pid}-`));
+  const dir = mkdtempSync(join(root, ownPartial));
   making.add(dir);
   try {
     mkdirSync(join(dir, "artifacts"));

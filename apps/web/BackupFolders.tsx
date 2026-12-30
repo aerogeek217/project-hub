@@ -24,18 +24,21 @@ export function sizeOf(bytes: number) {
 const count = (n: number) => `${n} ${n === 1 ? "backup" : "backups"}`;
 /** What came of a press, in one line. */
 function said(did: BackupRequest["do"], reply: BackupReply) {
-  const { problem, copied = 0 } = reply;
+  const { problem, copied = 0, left = 0 } = reply;
   if (did === "copy" && problem === "failed")
     return copied
       ? `Hub copied ${count(copied)} and then had to stop. Try again to copy the rest.`
       : "Hub couldn't copy them. Try again.";
+  if (did === "copy" && problem === "space" && copied)
+    return `Hub copied ${count(copied)}, and then the disk was full.`;
   if (problem === "failed" && did === "save") return problems.save;
   if (problem) return problems[problem];
-  if (did === "copy") return `Hub copied ${count(copied)}.`;
+  if (did === "copy")
+    return left
+      ? `Hub copied ${count(copied)}. It couldn't copy ${left} more, probably because ${left === 1 ? "that one is" : "those are"} damaged.`
+      : `Hub copied ${count(copied)}.`;
   if (!reply.saved) return "";
-  return reply.elsewhere
-    ? "Hub couldn't save in the folder you chose, so this backup is in the usual one."
-    : "The backup is saved.";
+  return reply.elsewhere ? "The backup is saved in the usual folder." : "The backup is saved.";
 }
 
 /** Saving a backup, and where they go (B58, B227, PH-158). Only in the app, never in the demo. */
@@ -94,6 +97,17 @@ export function BackupFolders() {
           {to.away && (
             <p className="backup-away">
               Hub can't find this folder right now. Until it's back, backups go to the usual folder.
+            </p>
+          )}
+          {!to.away && state?.elsewhere && (
+            <p className="backup-away">
+              Hub couldn't save the last backup in this folder, so it's in the usual one.
+            </p>
+          )}
+          {state?.forgot && (
+            <p className="backup-away">
+              Hub can't read which folder you chose for backups, so they go to this one. If you had
+              another one, choose it again.
             </p>
           )}
           <div className="actions">
