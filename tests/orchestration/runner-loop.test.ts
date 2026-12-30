@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { preview } from "../../apps/runner/loop";
 import { system } from "../../apps/runner/processes";
+import { branchOf } from "../../apps/runner/programs";
 import { emptyState, lockState } from "../../apps/runner/state";
 import { worktrees } from "../../apps/runner/worktrees";
 import type { Item } from "../../packages/contracts/work";
@@ -606,6 +607,54 @@ trial("a folder that can't be listed holds up its own item and no other (B212)",
   } finally {
     open();
   }
+});
+
+trial("a worktree that was refused isn't made again at every look (B212)", async (w) => {
+  const id = w.add();
+  const settings = join(w.repo, ".claude", "settings.json");
+  mkdirSync(join(w.repo, ".claude"));
+  writeFileSync(settings, "{}\n");
+  const commit = (message: string) => {
+    git(w.repo, "add", "-f", ".");
+    git(w.repo, "commit", "-q", "--allow-empty", "-m", message);
+  };
+  commit("Settings");
+  // Git writes them in another way than they were committed, and the owner hasn't said so.
+  const own = join(w.repo, ".git", "info", "attributes");
+  mkdirSync(join(w.repo, ".git", "info"), { recursive: true });
+  writeFileSync(own, ".claude/* working-tree-encoding=UTF-16LE-BOM\n");
+  const trees = worktrees(w.state);
+  let made = 0;
+  const work: typeof trees.work = (...args) => {
+    made++;
+    return trees.work(...args);
+  };
+  const runner = w.runner({}, { trees: { ...trees, work } });
+  for (let n = 0; n < 5; n++) {
+    await runner.pass();
+    w.later(30_000);
+  }
+  expect(made).toBe(1);
+  expect(w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`))).toHaveLength(1);
+  w.later(3 * 60_000);
+  await runner.pass();
+  await runner.pass();
+  expect(made).toBe(2);
+  // A new commit on the main branch or the item's can be the answer, so that isn't waited for.
+  writeFileSync(settings, "{ }\n");
+  commit("Other settings");
+  await runner.pass();
+  await runner.pass();
+  expect(made).toBe(3);
+  git(w.repo, "branch", "-f", branchOf(w.key(id)), "main");
+  await runner.pass();
+  await runner.pass();
+  expect(made).toBe(4);
+  rmSync(own);
+  commit("Nothing else");
+  await runner.pass();
+  expect(runner.running).toBe(1);
+  expect(made).toBe(5);
 });
 
 trial(

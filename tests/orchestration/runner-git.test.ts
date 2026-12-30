@@ -499,6 +499,186 @@ describe("no agent starts among settings that the work brought along", () => {
     write(settings, "{}\n", path);
     expect(await again()).toBe(path);
   });
+  /** Commits a file just as it is said here, whatever Git would make of it. */
+  const exactly = (name: string, text: string) =>
+    git(repo, "update-index", "--add", "--cacheinfo", `100644,${blob(text)},${name}`);
+  const starts = async () => {
+    const path = await again();
+    expect(await again()).toBe(path);
+    const { path: reviewed } = await review();
+    git(repo, "worktree", "remove", "--force", reviewed);
+    return path;
+  };
+  test(
+    "a submodule among the settings is no change, and what is put in there is one",
+    async () => {
+      write(settings, "{}\n");
+      commit(repo, "The owner's settings");
+      const shared = join(dir, "shared");
+      git(repo, "clone", "-q", repo, shared);
+      const [name, allow] = [".claude/skills/shared", "protocol.file.allow=always"];
+      git(repo, "-c", allow, "submodule", "add", "-q", shared, name);
+      git(repo, "commit", "-q", "-m", "Shared skills");
+      const path = await starts();
+      expect(readdirSync(join(path, name))).toEqual([]);
+      write(`${name}/SKILL.md`, "Text\n", path);
+      await expect(again()).rejects.toThrow(
+        `The runner can't compare what is in ${name}, in ${path}, because that is a submodule. Empty the folder first.`,
+      );
+      rmSync(join(path, name, "SKILL.md"));
+      // An empty folder in the place of the owner's own file is no submodule.
+      rmSync(join(path, settings));
+      mkdirSync(join(path, settings));
+      await expect(again()).rejects.toThrow(refused(settings));
+      rmSync(join(path, settings), { recursive: true });
+      write(settings, "{}\n", path);
+      expect(await again()).toBe(path);
+    },
+    slow,
+  );
+  const kinds = {
+    "an ident": ["ident", "# $Id$\n", Buffer.from('# $Id: "of": "the work" $\n')],
+    "an encoding": [
+      "text working-tree-encoding=UTF-16LE-BOM eol=crlf",
+      "one\ntwo\n",
+      Buffer.from("\ufeffone\r\nthree\r\n", "utf16le"),
+    ],
+    "both line ends": ["text eol=crlf", "one\r\ntwo\n", Buffer.from("one\r\nthree\r\n")],
+  } as const;
+  test.for(Object.keys(kinds) as (keyof typeof kinds)[])(
+    "a file that Git writes in another way is no change: %s",
+    { timeout: slow },
+    async (kind) => {
+      const [attribute, text, changed] = kinds[kind];
+      const name = ".claude/hooks/run.ps1";
+      write(".gitattributes", `*.ps1 ${attribute}\n`);
+      commit(repo, "Attributes");
+      exactly(name, text);
+      git(repo, "commit", "-q", "-m", "A hook");
+      const path = await starts();
+      const own = readFileSync(join(path, name));
+      expect(own.equals(Buffer.from(text))).toBe(false);
+      for (const other of [changed, Buffer.from(own.subarray(0, -1))]) {
+        write(name, other, path);
+        await expect(again()).rejects.toThrow(refused(name));
+      }
+      write(name, own, path);
+      expect(await again()).toBe(path);
+      // Nor does another file count under the hash of the owner's.
+      git(repo, "worktree", "remove", "--force", path);
+      forge(at(`main:${name}`), blob(text.replace("two", "six").replace("# ", "# six ")));
+      await expect(again()).rejects.toThrow(refused(name));
+      expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+    },
+  );
+  test("nor do other .gitattributes count under the hash of the owner's", async () => {
+    write(settings, "{}\n");
+    write(".gitattributes", "# Nothing yet\n");
+    commit(repo, "The owner's settings");
+    forge(at("main:.gitattributes"), blob("*.json working-tree-encoding=UTF-16LE-BOM\n"));
+    await expect(again()).rejects.toThrow(refused(settings));
+    await expect(review()).rejects.toThrow(refused(settings));
+  });
+  test(
+    "only the owner's .gitattributes say how a file of theirs is written",
+    async () => {
+      write(settings, '{ "of": "the owner" }\n');
+      commit(repo, "The owner's settings");
+      const evil = ".claude/* working-tree-encoding=UTF-16LE-BOM\n";
+      const path = await again();
+      write(".gitattributes", evil, path);
+      // Not with the settings, which Git would read in the new way and write down differently.
+      git(path, "add", ".gitattributes");
+      git(path, "commit", "-q", "-m", "Attributes");
+      await expect(review()).rejects.toThrow(refused(settings));
+      git(repo, "worktree", "remove", "--force", path);
+      git(repo, "branch", "-D", "hub/ps-1");
+      // Git's own settings can name another file for them.
+      write("attributes", evil, dir);
+      git(repo, "config", "core.attributesFile", slash(join(dir, "attributes")));
+      await expect(again()).rejects.toThrow(/^The runner can't tell .*attributes has a say in/);
+      git(repo, "config", "--unset", "core.attributesFile");
+      write(".git/info/attributes", `# Mine\n${evil}`);
+      await expect(review()).rejects.toThrow(
+        `The runner can't tell whether the work changed ${settings}, because .git/info/attributes in the project has a say in how Git writes files. Move what it says to .gitattributes on main.`,
+      );
+      expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+      write(".git/info/attributes", "# Mine\n");
+      await starts();
+    },
+    slow,
+  );
+  const sparse = {
+    "by folders": ["--cone", "x"],
+    "by patterns": ["--no-cone", "/x/"],
+    "all but some": ["--no-cone", "/*", "!/.*", "!/z/"],
+    // As it was done before Git had a command for it.
+    "written by hand": [],
+  } as const;
+  test.for(Object.keys(sparse) as (keyof typeof sparse)[])(
+    "settings are there too in a sparse checkout, and compared: %s",
+    { timeout: slow },
+    async (way) => {
+      const deep = "z/a/.codex/config.toml";
+      for (const name of [settings, ".mcp.json", "x/y.txt", "z/b/y.txt", deep]) write(name, "{}\n");
+      commit(repo, "The owner's settings");
+      if (sparse[way].length) git(repo, "sparse-checkout", "set", ...sparse[way]);
+      else {
+        write(".git/info/sparse-checkout", "/x/\n");
+        git(repo, "config", "core.sparseCheckout", "true");
+        git(repo, "read-tree", "-mu", "HEAD");
+      }
+      const own = () =>
+        ["config", "config.worktree", "info/sparse-checkout"].map((name) => {
+          const file = join(repo, ".git", name);
+          return existsSync(file) && readFileSync(file, "utf8");
+        });
+      const before = own();
+      expect(existsSync(join(repo, settings))).toBe(false);
+      const path = await starts();
+      const out = (...names: string[]) => names.filter((name) => !existsSync(join(path, name)));
+      // The rest stays out, and nothing seems to be changed.
+      const all = [settings, ".mcp.json", deep, "x/y.txt"];
+      expect(out(...all, "z/b/y.txt")).toEqual(["z/b/y.txt"]);
+      expect(git(path, "status", "--porcelain")).toBe("");
+      // They stay when Git looks at it anew, as in a merge, also ones that come later.
+      write(".codex/config.toml", "\n");
+      git(repo, "add", "--sparse", ".codex");
+      git(repo, "commit", "-q", "-m", "More settings");
+      git(path, "merge", "-q", "main");
+      git(path, "sparse-checkout", "reapply");
+      expect(out(...all, ".codex/config.toml", "z/b/y.txt")).toEqual(["z/b/y.txt"]);
+      expect(await again()).toBe(path);
+      // The owner's own folder is as it was.
+      expect(own()).toEqual(before);
+      expect(existsSync(join(repo, settings))).toBe(false);
+
+      write(settings, '{ "of": "the work" }\n', path);
+      await expect(again()).rejects.toThrow(refused(settings));
+      git(path, "commit", "-q", "-a", "-m", "Its settings");
+      await expect(review()).rejects.toThrow(refused(settings));
+      git(path, "reset", "-q", "--hard", "HEAD~");
+      expect(await again()).toBe(path);
+      // An agent can leave them out as well, and then the owner's limits are gone.
+      git(path, "sparse-checkout", "set", "--no-cone", "/x/");
+      await expect(again()).rejects.toThrow(
+        `The sparse checkout in ${path} leaves out ${settings}, which agents start with.`,
+      );
+    },
+  );
+  test("nothing is written through a link in a worktree that is used again", async () => {
+    write(settings, "{}\n");
+    commit(repo, "The owner's settings");
+    git(repo, "sparse-checkout", "set", "--no-cone", "/a.txt");
+    const path = await again();
+    rmSync(join(path, ".claude"), { recursive: true });
+    const elsewhere = join(dir, "elsewhere");
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, join(path, ".claude"), "junction");
+    git(path, "update-index", "--skip-worktree", settings);
+    await expect(again()).rejects.toThrow(refused(".claude"));
+    expect(readdirSync(elsewhere)).toEqual([]);
+  });
   test("a folder that is only a link counts as one that was changed", async () => {
     write(settings, "{}\n");
     commit(repo, "The owner's settings");
@@ -526,7 +706,8 @@ describe("no agent starts among settings that the work brought along", () => {
     ])
       expect([name, isSettings(name)]).toEqual([name, false]);
     const was = new Map([[".mcp.json", "1"]]);
-    expect(changedSettings([was], new Map([[".mcp.json", "2"]]))).toEqual([".mcp.json"]);
-    expect(changedSettings([was, new Map()], new Map())).toEqual([]);
+    const other = changedSettings([was], new Map([[".mcp.json", "2"]]));
+    expect(other).toEqual({ changed: [".mcp.json"], unsure: [] });
+    expect(changedSettings([was, new Map()], new Map()).changed).toEqual([]);
   });
 });

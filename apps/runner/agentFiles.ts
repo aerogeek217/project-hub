@@ -8,7 +8,7 @@ import {
   readlinkSync,
   type Stats,
 } from "node:fs";
-import { join, sep } from "node:path";
+import { join, posix, sep } from "node:path";
 
 /**
  * What Claude Code, Codex and the like take from a project's folder as their settings (B212): hooks
@@ -21,6 +21,9 @@ import { join, sep } from "node:path";
 const settings =
   /(?:^|\/)(?:\.(?:claude|codex|agents|gemini)(?!\/(?:(?:claude|claude\.local|agents)|agent-memory(?:-local)?\/[^/]+\/[^/]+)\.md$)|\.mcp\.json)(?:\/|$)/i;
 export const isSettings = (path: string) => settings.test(path);
+/** The whole folder that a settings file belongs to, such as `a/.claude`, and `a` for `a/.mcp.json`. */
+export const settingsFolder = (name: string) =>
+  /^(?:.*?\/)?\.(?:claude|codex|agents|gemini)(?=\/)/is.exec(name)?.[0] ?? posix.dirname(name);
 
 /** The files of a commit, each with the hash of what is in it. */
 export type Files = ReadonlyMap<string, string>;
@@ -50,7 +53,10 @@ function withLf(data: Buffer) {
     if (data[i] !== 13 || data[i + 1] !== 10) out[n++] = data[i] as number;
   return out.subarray(0, n);
 }
-/** The hashes Git may have for a file: as it is, and with the line ends it has in a commit. */
+/**
+ * The hashes Git may have for a file: as it is, and with the line ends it has in a commit. A link has
+ * only the first, and what is no file has none.
+ */
 function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   const link = is.isSymbolicLink();
   // Anything else than a file can't be what it was, and reading a pipe would never end.
@@ -58,13 +64,23 @@ function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   left.bytes -= is.size;
   if (left.bytes < 0) throw new TooMuch();
   // Windows writes a link with its own strokes, and Git doesn't.
-  const as = link ? Buffer.from(readlinkSync(path).replaceAll(sep, "/")) : readFileSync(path);
-  return [as, withLf(as)].map((data) =>
-    createHash(long ? "sha256" : "sha1")
-      .update(`blob ${data.length}\0`)
-      .update(data)
-      .digest("hex"),
-  );
+  if (link) return [hash(Buffer.from(readlinkSync(path).replaceAll(sep, "/")), long)];
+  const as = readFileSync(path);
+  return [as, withLf(as)].map((data) => hash(data, long));
+}
+const hash = (data: Buffer, long: boolean) =>
+  createHash(long ? "sha256" : "sha1")
+    .update(`blob ${data.length}\0`)
+    .update(data)
+    .digest("hex");
+/** Git leaves an empty folder for another repository that belongs to this one. */
+function isEmpty(path: string) {
+  const dir = opendirSync(path);
+  try {
+    return !dir.readSync();
+  } finally {
+    dir.closeSync();
+  }
 }
 /**
  * Each file below a folder. A link is one itself, wherever it leads, and so is a folder that can't be
@@ -94,12 +110,13 @@ function below(folder: string, name: string, left: Left, deep = 1): string[] {
 /**
  * The settings of agents that are different from every one of `were`: in the files of a commit, or in
  * a folder. There Git isn't asked what changed, because it can be told to say nothing, and it leaves
- * out ignored files. `listed` are the names it knows, for the settings further down.
+ * out ignored files. `listed` are the names it knows, for the settings further down. `unsure` are
+ * files with other bytes than were committed, which Git can have written like that.
  */
 export function changedSettings(
   were: readonly Files[],
   now: Files | { folder: string; listed: readonly string[] },
-): string[] {
+): { changed: string[]; unsure: string[] } {
   const names = new Set(were.flatMap((files) => [...files.keys()]).filter(isSettings));
   /** The hashes of what is there, or nothing if it isn't. Only what was `known` is worth reading. */
   let is: (name: string, known: boolean) => readonly string[] | undefined;
@@ -117,7 +134,9 @@ export function changedSettings(
       const path = join(folder, name);
       try {
         const there = lstatSync(path, { throwIfNoEntry: false });
-        return there && (known ? hashes(path, there, long, left) : []);
+        // Nothing is in there to start with, so it's as if it weren't there. That can be a change too.
+        if (!there || (there.isDirectory() && isEmpty(path))) return undefined;
+        return known ? hashes(path, there, long, left) : [];
       } catch (error) {
         if (error instanceof TooMuch) throw error;
         // What can't be read isn't what it was.
@@ -131,10 +150,15 @@ export function changedSettings(
       return hash ? [hash] : undefined;
     };
   }
-  return [...names].sort().filter((name) => {
+  const changed: string[] = [];
+  const unsure: string[] = [];
+  for (const name of [...names].sort()) {
     const was = were.map((files) => files.get(name));
     const known = was.filter((hash) => hash !== undefined);
     const found = is(name, known.length > 0);
-    return found ? !known.some((hash) => found.includes(hash)) : !was.includes(undefined);
-  });
+    if (found ? known.some((hash) => found.includes(hash)) : was.includes(undefined)) continue;
+    // Two hashes are those of a file in a folder.
+    (found?.length === 2 ? unsure : changed).push(name);
+  }
+  return { changed, unsure };
 }

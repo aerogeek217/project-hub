@@ -8,7 +8,7 @@ It is optional. Hub works the same without it, and you can still work by hand or
 
 - Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
-- Git 2.40 or newer, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
+- Git 2.41 or newer, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
 - A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
@@ -84,12 +84,18 @@ Line endings are as your settings say.
 
 ### Settings that the work changed
 
-Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, and at the top of the project ones that Git ignores. If it made the folder just now and something changed, it removes the folder again. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` don't count, because they are only text for the agent.
+Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, and at the top of the project ones that Git ignores. If it made the folder just now and something changed, it removes the folder again. It makes a new one after five minutes, or as soon as the item's branch or your main branch has moved. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` don't count, because they are only text for the agent.
 
 The runner says which file it is. Look at it first:
 
 - **If you want the change,** commit the same files on the main branch. The runner then goes on by itself.
 - **If you don't,** undo it on the item's branch or in its worktree.
+
+A few projects are special here:
+
+- **A Git submodule in there** stays empty in the runner's worktrees, so an agent has to do without its skills. If the agent fills it, nobody starts there until the folder is empty again, because the runner can't compare what is in it.
+- **Files that Git writes in another way than you committed them,** because of `ident` or `working-tree-encoding` for example, are fine if the `.gitattributes` in your main branch say so. What is in `.git/info/attributes` or in your own Git settings doesn't count, because an agent could have written it. Move it to `.gitattributes`.
+- **With a sparse checkout** the runner's worktrees have these settings too, even if you left them out. Otherwise an agent would start without your limits. Your own folder stays as it is. In cone mode Git can only add whole folders, so for `web/.mcp.json` you get all of `web`.
 
 A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either.
 

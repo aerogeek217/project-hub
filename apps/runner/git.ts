@@ -6,7 +6,7 @@ import { programEnv } from "./keys";
  * filter, no pager, and nothing that fetches or signs in. It gets no keys either.
  */
 /** A path where nothing can ever be, since a program is no folder. */
-const nowhere = `${process.execPath}/none`;
+export const nowhere = `${process.execPath}/none`;
 /** Hooks are in a folder, or since Git 2.54 in the settings. */
 export const gitWords = [
   ...["--no-pager", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${nowhere}`],
@@ -76,4 +76,5 @@ export function programsIn(out: string): Programs {
   return { filters, off, ...(why ? { why } : {}) };
 }
 /** A name that an agent may have made up, for a line in the owner's terminal. */
-export const shown = (name: string) => name.replace(/[^\x20-\x7e]/g, "?").slice(0, 100);
+export const shown = (name: string, most = 100) =>
+  name.replace(/[^\x20-\x7e]/g, "?").slice(0, most);
