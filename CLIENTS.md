@@ -29,7 +29,7 @@ An agent's host may send titles and text it reads to its own provider. Check tha
 
 ### Agents in the cloud
 
-**Only for trying out so far,** since the server is still being tested with a made-up project (B105 to B107, [ADR 0096](docs/adr/0096-keys-for-agents-in-the-cloud.md)). An agent that runs in the cloud gets a key instead of a grant. The owner makes it under **Agent access** on the Agents page, for chosen projects, with **Read**, **Work** or **Coordinate** and a last day. Hub shows there how each app is set up.
+An agent that runs in the cloud gets a key instead of a grant (B105 to B107, B233, [ADR 0096](docs/adr/0096-keys-for-agents-in-the-cloud.md)). Claude, with a connector on claude.ai, and Codex in the cloud were both connected to the real server on 30 December 2026. The owner makes the key under **Agent access** on the Agents page, for chosen projects, with **Read**, **Work** or **Coordinate** and a last day. Hub shows there how each app is set up.
 
 - **Its tools are the ones below,** by MCP over HTTPS at one address. `standard` gives the guide, which begins with what is different there. A tool that isn't in its list isn't for its key.
 - **A session uses one of the two.** On a computer with Hub that is `project-hub`, and never `project-hub-cloud`, which is what the server is called in every app. Both guides say so. A connector on claude.ai can show up in sessions on a computer too: switch it off there with `/mcp`, or with `disableClaudeAiConnectors` in Claude Code's settings ([its documentation](https://code.claude.com/docs/en/mcp)). In the Claude app only an organization can set that.

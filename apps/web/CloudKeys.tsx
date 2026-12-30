@@ -7,12 +7,14 @@ import {
   aboutKey,
   changedKeys,
   cloudHosts,
+  connectorHost,
   dayIn,
   isGood,
   keyLevelSays,
   keyLevels,
   mostDays,
   oneOfTwo,
+  onlyConnector,
   seenKeys,
   usualDays,
 } from "../../packages/core/cloudKeys";
@@ -219,7 +221,9 @@ export function CloudKeys({
         {works && made?.id !== one.id && (
           <details className="key-setup">
             <summary>Set up {withoutCode(one.name)}</summary>
-            <Setup name={one.name} address={at.address} runtime={runtime} />
+            <Setup
+              {...{ name: one.name, address: at.address, runtime, limited: !!one.addresses }}
+            />
           </details>
         )}
       </li>
@@ -267,6 +271,7 @@ export function CloudKeys({
         <MadeKey
           key={made.id}
           {...{ made, runtime, address: at.address, name: shown?.name ?? "the agent" }}
+          limited={!!shown?.addresses}
           done={() => {
             show(undefined);
             heading.current?.focus();
@@ -373,6 +378,7 @@ function MadeKey(o: {
   name: string;
   address: string;
   runtime: string | undefined;
+  limited: boolean;
   done: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -388,7 +394,10 @@ function MadeKey(o: {
         keeps a clipboard history, as Windows can, delete the key from there too.
       </p>
       <CopyText text={o.made.key} label="the key" />
-      <Setup name={o.name} address={o.address} runtime={o.runtime} secret={o.made.key} />
+      <Setup
+        {...{ name: o.name, address: o.address, runtime: o.runtime, limited: o.limited }}
+        secret={o.made.key}
+      />
       <button type="button" className="primary" onClick={o.done}>
         I have the key
       </button>
@@ -397,28 +406,40 @@ function MadeKey(o: {
 }
 
 /** For each app: where the key goes, how to see that it works and how to put in another one. */
-function Setup(o: { name: string; address: string; runtime: string | undefined; secret?: string }) {
+function Setup(o: {
+  name: string;
+  address: string;
+  runtime: string | undefined;
+  /** Whether the key works only from certain addresses. Hub makes those only for connectors. */
+  limited: boolean;
+  secret?: string;
+}) {
   const group = useId();
-  const hosts = cloudHosts(o.address, o.secret, o.runtime);
+  const hosts = cloudHosts(o.address, o.secret, o.runtime).filter(
+    ({ id }) => !o.limited || id === connectorHost,
+  );
   const [picked, choose] = useState(hosts[0]?.id);
-  const host = hosts.find(({ id }) => id === picked);
+  // A key that was just made can turn out to be a limited one only once the list has it.
+  const host = hosts.find(({ id }) => id === picked) ?? hosts[0];
   return (
     <div className="cloud-setup">
-      <p>{oneOfTwo}</p>
-      <fieldset>
-        <legend>Which app does it run in?</legend>
-        {hosts.map(({ id, label }) => (
-          <label key={id} className="check">
-            <input
-              type="radio"
-              name={`cloud-${group}`}
-              checked={id === picked}
-              onChange={() => choose(id)}
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
+      <p>{o.limited ? onlyConnector : oneOfTwo}</p>
+      {!o.limited && (
+        <fieldset>
+          <legend>Which app does it run in?</legend>
+          {hosts.map(({ id, label }) => (
+            <label key={id} className="check">
+              <input
+                type="radio"
+                name={`cloud-${group}`}
+                checked={id === picked}
+                onChange={() => choose(id)}
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {host && (
         <dl>
           <dt>Where the key goes</dt>
@@ -575,7 +596,8 @@ function NewKey(o: {
         />
         <span>
           <b>Only from Claude's connectors</b> The key then only works from the addresses that
-          Anthropic publishes for connectors on claude.ai. Leave this off for any other app.
+          Anthropic publishes for connectors on claude.ai. Leave this off for any other app, such as
+          Codex.
         </span>
       </label>
       <button
