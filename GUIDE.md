@@ -670,6 +670,8 @@ Under Import projects, select up to 25 and expand **Categorize selection with AI
 
 Many models think before they answer, and you pay for that too. Hub asks for as little of it as it can and allows up to 4,096 tokens for thinking and answer together. The cost Hub shows you first is for all of them, so most requests cost less. If an answer is cut off there, Hub says so and uses none of it. Try again, or choose another model.
 
+When a suggestion fails, Hub says why: the provider refused it, took longer than a minute, couldn't be reached, or sent something Hub can't use. Each of these counts toward your limits, and unless the provider refused it, you may also be charged for it.
+
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 
 ## Catalog and recovery

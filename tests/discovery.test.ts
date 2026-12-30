@@ -77,6 +77,7 @@ import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { ask as askOwner, type Caller, Sessions } from "../apps/desktop/agents";
 import { discoverySession } from "../apps/desktop/discovery";
+import { failure, noSuggestion } from "../apps/web/discoveryWords";
 import type { Location } from "../packages/contracts/locations";
 import { cached } from "../packages/core/discovery";
 import { Gate } from "../packages/core/inbox";
@@ -335,11 +336,11 @@ test("one-shot housekeeping sends only reviewed inputs and rejects unsafe output
   });
   expect(calls).toBe(1);
   const claude = { ...options, key: () => `sk-ant-${"x".repeat(22)}` };
-  await expect(
-    ask("Claude", [{ title: "Lamp", signals: [] }], claude, p, async () =>
+  expect(
+    await ask("Claude", [{ title: "Lamp", signals: [] }], claude, p, async () =>
       Response.json({ content: [{ type: "text", text: '["../move"]' }] }),
     ),
-  ).rejects.toThrow();
+  ).toEqual({ kind: "error", reason: "unusable" });
 });
 
 test("private branch comparison discloses only the approved target and a one-use token", async () => {
@@ -712,7 +713,7 @@ test("a model that thinks first has room for its answer, and one that is cut off
     expect(used().unconfirmed).toBe(before.unconfirmed + 1);
     // One that only thought and says that it's done gave no answer.
     reply = said(provider);
-    await expect(title()).rejects.toThrow();
+    expect(await title()).toEqual({ kind: "error", reason: "unusable" });
   }
 });
 
@@ -831,9 +832,9 @@ test("a title is suggested once the owner turned titles on and saved a key, and 
 
     // What isn't a title, or has the key in it, never comes through. Each still counts.
     reply = '["The lamp hums"]';
-    expect(await title()).toEqual({ kind: "error", reason: "provider" });
+    expect(await title()).toEqual({ kind: "error", reason: "unusable" });
     reply = JSON.stringify({ title: `Use ${key}` });
-    expect(await title()).toEqual({ kind: "error", reason: "provider" });
+    expect(await title()).toEqual({ kind: "error", reason: "unusable" });
     expect(await title()).toEqual({ kind: "error", reason: "quota" });
     expect(sent).toHaveLength(4);
     expect(await title({ text: "  " })).toEqual({ kind: "error", reason: "invalid" });
@@ -943,7 +944,7 @@ test("a project's details are suggested from its form and its readme, once the o
     const readmes = sent.splice(2).map((one) => JSON.parse(one).readme);
     expect(readmes).toEqual([expect.stringContaining("Fits a pocket."), ""]);
     reply = ["A synth."];
-    expect(await details()).toEqual({ kind: "error", reason: "provider" });
+    expect(await details()).toEqual({ kind: "error", reason: "unusable" });
     expect(await details({ projectId: crypto.randomUUID() })).toEqual({
       kind: "error",
       reason: "changed",
@@ -1289,5 +1290,127 @@ test("an agent gets nothing sent that the owner didn't confirm, whatever it asks
   } finally {
     sessions.close();
     db.close();
+  }
+});
+
+test("each kind of suggestion says the same of the same problem, and not that a folder is wrong (PH-119)", async () => {
+  const profile = temp();
+  const root = temp();
+  writeFileSync(join(root, "package.json"), "{}");
+  const db = await openCatalog(":memory:");
+  const keys = { OpenAI: `sk-${"o".repeat(28)}`, Claude: `sk-ant-${"c".repeat(28)}` } as const;
+  let copied = "";
+  let answer: (signal: AbortSignal) => Promise<Response> = async () => Response.json({});
+  const { timeout } = AbortSignal;
+  const patience = vi.spyOn(AbortSignal, "timeout");
+  const call = discoverySession(
+    db,
+    async () => scan(root),
+    (_url, init) => answer(init?.signal as AbortSignal),
+    {
+      profile,
+      key: () => copied,
+      vault: {
+        encrypt: async (plain) => Buffer.from(plain).reverse(),
+        decrypt: async (bytes) => Buffer.from(bytes).reverse().toString(),
+      },
+    },
+  );
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const settings = {
+    ...{ ...initialAI(), enabled: true, titles: true, details: true },
+    ...{ attempts: 100, dailyCents: 1000 },
+  };
+  /** Waits until Hub gives up, as a provider that says nothing does. */
+  const silent = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  const text = (said: string) =>
+    Response.json({
+      output: [{ content: [{ type: "output_text", text: said }] }],
+      content: [{ type: "text", text: said }],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  const problems: [string, typeof answer][] = [
+    ["late", silent],
+    [
+      "late",
+      async (signal) =>
+        new Response(new ReadableStream({ pull: () => silent(signal) }), { status: 200 }),
+    ],
+    [
+      "unreached",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+    [
+      "unreached",
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull: (stream) => stream.error(new TypeError("terminated")),
+          }),
+        ),
+    ],
+    ["unusable", async () => text("Sorry, I can't help with that.")],
+    ["unusable", async () => text('{"something":"else"}')],
+    ["unusable", async () => text("7")],
+    ["unusable", async () => Response.json({})],
+    ["unusable", async () => Response.json(null)],
+    ["unusable", async () => new Response("<html>")],
+    ["unusable", async () => new Response(null)],
+    ["provider", async () => Response.json({}, { status: 401 })],
+    ["provider", async () => Response.json({}, { status: 529 })],
+  ];
+  try {
+    patience.mockImplementation(() => timeout.call(AbortSignal, 5));
+    for (const provider of ["OpenAI", "Claude"] as const) {
+      copied = keys[provider];
+      await call({ action: "saveAI", settings: { ...settings, preferred: provider } }, p);
+      await call({ action: "storeKey", provider }, p);
+    }
+    const { id: projectId, revision } = db.importCandidate(
+      await inspectLocation(temp(), "folder"),
+      { title: "Lamp" },
+    );
+    const found = await call({ action: "scan" }, p);
+    if (found.kind !== "scan") throw Error("No match");
+    const ids = found.report.items.map((one) => one.location.id);
+    for (const provider of ["OpenAI", "Claude"] as const) {
+      await call({ action: "saveAI", settings: { ...settings, preferred: provider } }, p);
+      // Each of these requests counts, and all of them are more than a day allows.
+      rmSync(join(profile, "requests-v1.json"), { force: true });
+      const kinds = [
+        { action: "group", provider, ids, feature: "categories" },
+        { action: "group", provider, ids, feature: "tags" },
+        { action: "design", provider, projectId, revision },
+        { action: "title", of: "bug", text: "It hums." },
+        { action: "details", title: "Lamp", brief: "", nextAction: "", projectId },
+      ];
+      for (const [i, [reason, does]] of problems.entries()) {
+        answer = does;
+        for (const kind of kinds) {
+          const said = await call(kind, p);
+          // Details may be anything, so an object without them leaves all of it empty.
+          if (kind.action === "details" && i === 5) expect(said.kind).toBe("details");
+          else expect([kind, said]).toEqual([kind, { kind: "error", reason }]);
+        }
+      }
+    }
+    expect(new Set(patience.mock.calls.map(([wait]) => wait))).toEqual(new Set([60_000]));
+  } finally {
+    patience.mockRestore();
+    db.close();
+  }
+  // Whatever may have to be paid says so, and none of it leads to a folder.
+  for (const reason of ["late", "unreached", "cut", "unusable", "provider"] as const) {
+    const said = failure({ kind: "error", reason }, "Claude");
+    expect(said).toBe(noSuggestion("Claude")[reason]);
+    expect(said).toMatch(/Claude/);
+    expect(said).toMatch(/[Tt]ry again/);
+    expect(said).not.toMatch(/folder|file/);
+    expect([reason, /still be charged/.test(said)]).toEqual([reason, reason !== "provider"]);
   }
 });

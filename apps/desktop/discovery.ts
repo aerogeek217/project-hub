@@ -130,7 +130,7 @@ export function discoverySession(
         };
         return await askDetails(about, options, p, request);
       } catch {
-        return { kind: "error", reason: "provider" };
+        return { kind: "error", reason: "unsafe" };
       } finally {
         suggesting = false;
       }

@@ -338,6 +338,9 @@ interface Question {
   /** Checks what it returned. It throws when that isn't what was asked for. */
   read(json: unknown): DiscoveryResult;
 }
+/** The connection broke while the answer came, or it took too long, and not the answer is wrong. */
+const broken = (error: unknown) =>
+  error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError");
 /** One paid request, inside the owner's daily limits. The owner sees all of it first, except for a title. */
 async function paid(
   provider: Provider,
@@ -402,46 +405,57 @@ async function paid(
   };
   saveSetting(file, held);
   const little = thinksLittle(provider, model);
-  const response = await request(url, {
-    method: "POST",
-    credentials: "omit",
-    redirect: "error",
-    signal: AbortSignal.timeout(patience),
-    headers: {
-      "Content-Type": "application/json",
-      ...headers(provider, key),
-    },
-    body: JSON.stringify(
-      ai
-        ? {
-            model,
-            store: false,
-            instructions,
-            input,
-            max_output_tokens: most.output,
-            ...(little ? { reasoning: { effort: "low" } } : {}),
-          }
-        : {
-            model,
-            system: instructions,
-            messages: [{ role: "user", content: input }],
-            max_tokens: most.output,
-            ...(little ? { output_config: { effort: "low" } } : {}),
-          },
-    ),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    return { kind: "error", reason: "provider" };
+  const body = JSON.stringify(
+    ai
+      ? {
+          model,
+          store: false,
+          instructions,
+          input,
+          max_output_tokens: most.output,
+          ...(little ? { reasoning: { effort: "low" } } : {}),
+        }
+      : {
+          model,
+          system: instructions,
+          messages: [{ role: "user", content: input }],
+          max_tokens: most.output,
+          ...(little ? { output_config: { effort: "low" } } : {}),
+        },
+  );
+  // What the provider sent, or undefined when it can't be read. From here on it may have to be paid,
+  // whatever comes of it, so each way it can fail says what it is (PH-119).
+  let result: Awaited<ReturnType<typeof metadata>>;
+  try {
+    const response = await request(url, {
+      method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(patience),
+      headers: {
+        "Content-Type": "application/json",
+        ...headers(provider, key),
+      },
+      body,
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { kind: "error", reason: "provider" };
+    }
+    result = await metadata(response).catch((error) => {
+      if (broken(error)) throw error;
+    });
+  } catch (error) {
+    const late = error instanceof Error && error.name === "TimeoutError";
+    return { kind: "error", reason: late ? "late" : "unreached" };
   }
-  const result = await metadata(response);
   p.authorize();
   const tokens = z
     .object({
       input_tokens: z.int().nonnegative().max(10000000),
       output_tokens: z.int().nonnegative().max(10000000),
     })
-    .safeParse(result.usage);
+    .safeParse(result?.usage);
   if (tokens.success && day() === held.day) {
     const { input_tokens, output_tokens } = tokens.data;
     const latest = today(options.profile);
@@ -453,18 +467,22 @@ async function paid(
       unconfirmed: latest.unconfirmed - 1,
     });
   }
-  // It ran out of tokens, maybe before it wrote a word. Half an answer isn't one.
-  const cut = ai
-    ? result.incomplete_details?.reason === "max_output_tokens"
-    : result.stop_reason === "max_tokens";
-  if (cut) return { kind: "error", reason: "cut" };
-  const parts = ai
-    ? result.output.flatMap((v: { content?: unknown[] }) => v.content ?? [])
-    : result.content;
-  const raw = parts.find((v: { type: string }) => v.type === (ai ? "output_text" : "text"))?.text;
-  const said = z.string().max(4096).parse(raw);
-  // Some models put their JSON in a code block, whatever they are told.
-  const json = JSON.parse(said.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ""));
-  if (said.includes(key) || JSON.stringify(json).includes(key)) throw Error("Invalid reply");
-  return read(json);
+  try {
+    // It ran out of tokens, maybe before it wrote a word. Half an answer isn't one.
+    const cut = ai
+      ? result.incomplete_details?.reason === "max_output_tokens"
+      : result.stop_reason === "max_tokens";
+    if (cut) return { kind: "error", reason: "cut" };
+    const parts = ai
+      ? result.output.flatMap((v: { content?: unknown[] }) => v.content ?? [])
+      : result.content;
+    const raw = parts.find((v: { type: string }) => v.type === (ai ? "output_text" : "text"))?.text;
+    const said = z.string().max(4096).parse(raw);
+    // Some models put their JSON in a code block, whatever they are told.
+    const json = JSON.parse(said.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ""));
+    if (said.includes(key) || JSON.stringify(json).includes(key)) throw Error("Invalid reply");
+    return read(json);
+  } catch {
+    return { kind: "error", reason: "unusable" };
+  }
 }

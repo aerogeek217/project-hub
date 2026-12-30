@@ -319,7 +319,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await openDesktop(page, [d.p], [], [], []);
   const ai = await suggests(page, "title", [
     { kind: "title", title: "The sweep clicks in fast songs" },
-    { kind: "error", reason: "provider" },
+    { kind: "error", reason: "unusable" },
     { kind: "error", reason: "cut" },
   ]);
   await openRow(page, /Review.*Filter sweep/s);
@@ -357,7 +357,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await expect.poll(() => ai.asked.length).toBe(2);
   ai.answer();
   await expect(details(page).locator(".suggest [role=status]")).toHaveText(
-    "Claude didn't suggest a usable title. Try again, or write one yourself.",
+    "Claude answered, but Hub can't use the answer. Try again, or choose another model in Settings, under AI providers. You may still be charged for this one.",
   );
   await expect(bug).toHaveValue("It clicks. On the left side.");
   // One that was cut off says so, and what can be done about it (B200).
