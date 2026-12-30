@@ -209,6 +209,15 @@ async function withoutFilters(git: Git, folder: string, commit: string, has: Fil
     );
   return { off, lfs };
 }
+/** What Git says about a line in a list of patterns or attributes. It leaves out that line and goes on. */
+const ofLists =
+  /^(?:warning: (?:unrecognized (?:negative )?pattern|disabling cone pattern matching|your sparse-checkout file may|ignoring overly l|negative patterns are)|use '\\!' for |(?!warning: |error: |fatal: ).* (?:is not a valid attribute name|not allowed): .*:\d+$)/i;
+/**
+ * Whether Git warned of something else. What it can't open it leaves out of its answer, and only a warning
+ * says so. So after one that isn't known here nobody can say that nothing is missing.
+ */
+const isBlind = ({ said = "" }: Reply) =>
+  said.split(/\r?\n/).some((line) => line && !ofLists.test(line));
 /**
  * A file's name for a line that the owner reads. An agent may have made it up, and one that isn't plain
  * could pass for a part of the sentence.
@@ -550,7 +559,9 @@ export function worktrees(
           : `The settings that agents start with are ${most}, and the runner doesn't compare that many. Look at those of ${key}${where}.`,
       );
     const modules = new Set<string>();
+    let submodules: string[] = [];
     let left: string[] = [];
+    let blind = false;
     let there: Parameters<typeof changedSettings>[1];
     if (typeof now === "string") {
       if (!fresh && !(await leadsTo(git, folder, now)))
@@ -561,8 +572,11 @@ export function worktrees(
       // knows itself there are three words more in between, the first of which is the kind of file.
       const list = async () => {
         const words = ["ls-files", "-t", "--stage", "-z", "--cached", "--others"];
-        const { ok, out } = await git(now, fresh ? words : [...words, "--exclude-standard"]);
+        if (!fresh) words.push("--exclude-standard");
+        const reply = await git(now, words, { warns: true });
+        const { ok, out } = reply;
         if (!ok) throw new WorktreeError(`Git can't list the files in the worktree of ${key}.`);
+        blind = isBlind(reply);
         return out.split("\0").flatMap((line) => {
           const own = !line.startsWith("?");
           const [, letter = "", kind = "", name = ""] =
@@ -585,6 +599,7 @@ export function worktrees(
       const others = all.flatMap(({ name, module }) =>
         (module || name.endsWith("/")) && !isSettings(name) ? name.replace(/\/$/, "") : [],
       );
+      submodules = all.flatMap(({ name, module }) => (module ? name : []));
       there = { folder: now, listed: all.map(({ name }) => name), others };
     } else there = now;
     let changed: string[];
@@ -650,10 +665,19 @@ export function worktrees(
         throw refuse(
           `The runner can't compare what is in ${plainly(first)}${where}, because that is a submodule. Empty the folder first.`,
         );
+    const submodule = submodules.find((name) => first?.startsWith(`${name}/`));
+    if (first && submodule !== undefined)
+      throw refuse(
+        `Somebody filled the submodule ${plainly(submodule)}${where}, and it has settings that agents start with: ${plainly(first)}. Empty that submodule first${plainly(submodule) === submodule ? `, with git submodule deinit ${submodule}` : ""}.`,
+      );
     if (first)
       throw refuse(
-        `The work changed settings that agents start with: ${plainly(first)}${more.length ? ` and ${more.length} more` : ""}. Look at them first. If you want the change, commit the same files on ${base}. If you don't, undo it on the branch ${branchOf(key)}${where}.`,
+        `The work${fresh ? ", or another program just now," : ""} changed settings that agents start with: ${plainly(first)}${more.length ? ` and ${more.length} more` : ""}. Look at them first. If you want the change, commit the same files on ${base}. If you don't, undo it on the branch ${branchOf(key)}${where}.`,
         sure,
+      );
+    if (blind)
+      throw new WorktreeError(
+        `Git can't look into everything in the worktree of ${key}, so agents could start with settings that the runner doesn't see. Run git status in ${now} to read what it says.`,
       );
   };
   /**
@@ -726,8 +750,9 @@ export function worktrees(
   const uncommitted = async (own: Own, files: string) => {
     // To look into a submodule Git would go by the settings in there.
     const how = ["--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=dirty"];
-    const { ok, out } = await own.git(files, ["status", ...how]);
-    return ok && !(await isFilled(own, files)) ? out.split("\0").filter(Boolean) : undefined;
+    const reply = await own.git(files, ["status", ...how], { warns: true });
+    if (!reply.ok || isBlind(reply) || (await isFilled(own, files))) return undefined;
+    return reply.out.split("\0").filter(Boolean);
   };
   /** Under another name, for a moment. Windows may refuse it while a virus scanner looks at a file. */
   const move = async (from: string, to: string) => {

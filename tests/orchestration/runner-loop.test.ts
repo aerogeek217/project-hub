@@ -650,7 +650,7 @@ trial("and so does a file that nobody may look at (B219)", async (w) => {
 });
 
 trial(
-  "a worktree that was refused isn't made again until something is another (PH-176)",
+  "a worktree that was refused isn't made again for an hour, unless something is another (PH-176)",
   async (w) => {
     const id = w.add();
     const settings = join(w.repo, ".claude", "settings.json");
@@ -678,31 +678,35 @@ trial(
     }
     expect(made).toBe(1);
     expect(w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`))).toHaveLength(1);
-    for (let n = 0; n < 5; n++) {
-      w.later(60 * minute);
-      await runner.pass();
-    }
+    w.later(56 * minute);
+    await runner.pass();
     expect(made).toBe(1);
+    // Another program can have been the reason, and nothing here shows when that is over.
+    w.later(2 * minute);
+    await runner.pass();
+    await runner.pass();
+    expect(made).toBe(2);
+    expect(w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`))).toHaveLength(1);
     // The owner may have changed what they wrote there.
     writeFileSync(own, "# Mine\n.claude/* working-tree-encoding=UTF-16LE-BOM\n");
     await runner.pass();
     await runner.pass();
-    expect(made).toBe(2);
+    expect(made).toBe(3);
     // A new commit on the main branch or the item's can be the answer, so that isn't waited for.
     writeFileSync(settings, "{ }\n");
     commit("Other settings");
     await runner.pass();
     await runner.pass();
-    expect(made).toBe(3);
+    expect(made).toBe(4);
     git(w.repo, "branch", "-f", branchOf(w.key(id)), "main");
     await runner.pass();
     await runner.pass();
-    expect(made).toBe(4);
+    expect(made).toBe(5);
     rmSync(own);
     commit("Nothing else");
     await runner.pass();
     expect(runner.running).toBe(1);
-    expect(made).toBe(5);
+    expect(made).toBe(6);
   },
 );
 

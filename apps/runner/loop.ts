@@ -963,7 +963,8 @@ export class Runner {
       if (this.stopping) return true;
       // Not the item's fault, so it isn't counted. The owner reads why, once.
       this.tell(`folder ${c.key}`, `${c.key}: not started. ${error.message}`);
-      const until = error.stays ? Number.POSITIVE_INFINITY : d.now() + 5 * minute;
+      // What stays the same mostly hangs on the work or on the owner, but another program can have done it.
+      const until = d.now() + (error.stays ? 60 : 5) * minute;
       if (error.made || error.stays) this.refused.set(same, { until, stand });
       else if (before) before.after = until;
       return false;

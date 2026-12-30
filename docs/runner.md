@@ -78,11 +78,12 @@ The runner uses Git to make and remove worktrees. A project's Git settings can n
 
 - **A project whose files need a filter,** other than that of Git LFS, would have wrong files in its worktrees. So nothing starts there. If only the branch of one item needs a filter, only that item isn't started.
 - **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
+- **An `attr.tree` in Git's settings** is refused as well. With it Git takes `.gitattributes` from somewhere else than the commit.
 - **A partial clone** may lack files, and the runner's Git doesn't fetch them. Then it can't make the worktree. Fetch them yourself first.
 
 Of these settings the runner's Git takes only how files are written, such as their line endings.
 
-**If the runner can't use one of your projects,** it leaves that one out, says why, and starts the others. Besides the two above that is a project whose folder is gone, isn't a Git repository or has no main branch, one with [too many settings](#settings-that-the-work-changed) in its main branch, or one whose [large files](#large-files-in-git-lfs) aren't on this computer. Put it right and start the runner again.
+**If the runner can't use one of your projects,** it leaves that one out, says why, and starts the others. Besides those above that is a project whose folder is gone, isn't a Git repository or has no main branch, one with [too many settings](#settings-that-the-work-changed) in its main branch, or one whose [large files](#large-files-in-git-lfs) aren't on this computer. Put it right and start the runner again.
 
 ### Large files in Git LFS
 
@@ -98,7 +99,7 @@ An agent's own Git uses Git LFS as always.
 
 Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, at the top of the project ones that Git ignores, and all in another repository that somebody put in there, such as a submodule that an agent filled. A link that leads out of such a repository counts as changed too. Line endings are no change, whatever your `.gitattributes` say about them. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` or `.claude/agent-memory-local` don't count, because they are only text for the agent.
 
-If it made the folder just now and something changed, it removes the folder again. It makes no other until the item's branch, your main branch or the project's Git settings have changed. If it only couldn't read something, it tries again after five minutes.
+If it made the folder just now and something changed, it removes the folder again. It makes no other for an hour, or until the item's branch, your main branch or the project's Git settings have changed. Another program can be the reason too, such as a virus scanner that deleted a script. If the runner only couldn't read something, it tries again after five minutes.
 
 The runner says which file it is, or only that it has an unusual name. Then you find it among the changes on the item's branch or in its worktree. Look at it first:
 
@@ -107,11 +108,11 @@ The runner says which file it is, or only that it has an unusual name. Then you 
 
 A few projects are special here:
 
-- **A Git submodule in there** stays empty in the runner's worktrees, so an agent has to do without its skills. If the agent fills it, nobody starts there until the folder is empty again, because the runner can't compare what is in it.
+- **A Git submodule in there** stays empty in the runner's worktrees, so an agent has to do without its skills. If the agent fills it, nobody starts there until the folder is empty again, because the runner can't compare what is in it. The same goes for a submodule anywhere else that brings such settings along. The runner names it, with the command that empties it: `git submodule deinit`.
 - **Files that Git writes in another way than you committed them,** because of `ident` or `working-tree-encoding` for example, are fine if the `.gitattributes` in your main branch say so. What is in `.git/info/attributes` or in your own Git settings doesn't count, because an agent could have written it. Move it to `.gitattributes`.
 - **With a sparse checkout** the runner's worktrees have these settings too, even if you left them out. Otherwise an agent would start without your limits. Your own folder stays as it is. In cone mode Git can only add whole folders, so for `web/.mcp.json` you get all of `web`, and all settings in there are compared.
 
-A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either. Files in Git LFS count with their own size. The same goes for another repository in there with more than 50,000 files and folders. If your main branch itself has that much in there, move what isn't a setting somewhere else, such as large files. Until then the runner leaves the project out.
+A folder in there that can't be opened counts as changed. If Git can't open one anywhere else in the worktree, nobody starts there either, because settings could be in it. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either. Files in Git LFS count with their own size. The same goes for another repository in there with more than 50,000 files and folders. If your main branch itself has that much in there, move what isn't a setting somewhere else, such as large files. Until then the runner leaves the project out.
 
 The settings in your main branch count as yours. If they start scripts of the project, keep those in `.claude` or `.codex` too, because only what is in there is compared.
 

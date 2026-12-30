@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -28,14 +28,17 @@ import { git, unlisted } from "./fixtures/runnerWorld";
 /** Hears what the runner is about to give Git, to list or to delete, so that a test can do something just then. */
 const meanwhile = vi.hoisted(() => ({
   does: (_words: string[]): void => {},
+  /** What Git warns of besides, wherever the runner asks for that. */
+  warns: "",
   lists: (_path: string): void => {},
   deletes: (_path: string): void => {},
 }));
 vi.mock("../../apps/runner/command", async (original) => {
   const real = await original<typeof import("../../apps/runner/command")>();
-  const command: typeof real.command = (name, args, o) => {
+  const command: typeof real.command = async (name, args, o) => {
     meanwhile.does(args);
-    return real.command(name, args, o);
+    const reply = await real.command(name, args, o);
+    return o.warns ? { ...reply, said: `${reply.said}${meanwhile.warns}` } : reply;
   };
   return { ...real, command };
 });
@@ -100,6 +103,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   meanwhile.does = () => {};
+  meanwhile.warns = "";
   meanwhile.lists = () => {};
   meanwhile.deletes = () => {};
   vi.unstubAllEnvs();
@@ -321,6 +325,11 @@ describe("Git starts nothing that a repository names", () => {
     git(repo, "config", "--unset", "includeIf.onbranch:hub/ps-1.path");
     git(repo, "config", "filter.a=b.smudge", says("smudge"));
     await expect(trees.work(project(), "PS-1")).rejects.toThrow("can't switch off “a=b”");
+    git(repo, "config", "--unset", "filter.a=b.smudge");
+    // Git would take .gitattributes from there, and write files in another way than the runner.
+    git(repo, "config", "attr.tree", "main");
+    await expect(trees.work(project(), "PS-1")).rejects.toThrow("settings have an attr.tree here");
+    expect(await trees.wrong(project())).toContain("settings have an attr.tree here");
     expect(existsSync(join(state, "worktrees", "PS-1"))).toBe(false);
     // An includeIf of the owner's own is theirs. For Git 2.54, each hook is switched off by name.
     const out = ["global", "includeif.gitdir:~/x/.path", "local", "hook.mine.command", ""];
@@ -837,6 +846,55 @@ describe("no agent starts among settings that the work brought along", () => {
     expect(await trees.remove({ ...work, folder: repo, path })).toBe(true);
     expect(existsSync(path)).toBe(false);
   });
+  test("a folder that can't be listed may hold work or settings, so nothing goes and nobody starts", async () => {
+    const path = await again();
+    write("mine/work.txt", "hours of work\n", path);
+    const made = { ...work, folder: repo, path };
+    const open = unlisted(join(path, "mine"));
+    try {
+      expect(git(path, "status", "--porcelain")).toBe("");
+      expect(await trees.remove(made)).toBe(false);
+      await expect(again()).rejects.toThrow(
+        `Git can't look into everything in the worktree of PS-1, so agents could start with settings that the runner doesn't see. Run git status in ${path} to read what it says.`,
+      );
+    } finally {
+      open();
+    }
+    expect(await again()).toBe(path);
+    expect(await trees.remove(made)).toBe(false);
+    rmSync(join(path, "mine"), { recursive: true });
+    expect(await trees.remove(made)).toBe(true);
+  });
+  test("what Git says about a line in a list of patterns or attributes is no reason to stop", async () => {
+    write(".gitattributes", "*.txt text # a comment that is none\n!a.txt text\n[attr]mine text\n");
+    write("sub/.gitattributes", "[attr]other text\n");
+    commit(repo, "Attributes");
+    const path = await again();
+    // Changed and put back, so that Git reads the file and its attributes.
+    write("a.txt", "changed\n", path);
+    write("a.txt", "made up\n", path);
+    const { stderr } = spawnSync("git", ["-C", path, "status"], { encoding: "utf8" });
+    expect(stderr).toContain("is not a valid attribute name");
+    expect(stderr).toContain("not allowed: sub/.gitattributes:1");
+    expect(await again()).toBe(path);
+    const made = { ...work, folder: repo, path };
+    const [no, cone] = [": Permission denied", "warning: disabling cone pattern matching\n"];
+    // A folder can have any name, and Git may warn of something that nobody here knows.
+    for (const other of [
+      `warning: could not open directory 'x/'${no}`,
+      `warning: could not open directory 'x is not a valid attribute name: a:1'`,
+      `warning: could not open directory 'x\n${cone}/'${no}`,
+      "error: made up",
+      "made up",
+    ]) {
+      meanwhile.warns = `${cone}${other}\n`;
+      await expect(again(), other).rejects.toThrow("Git can't look into everything in");
+      expect([other, await trees.remove(made)]).toEqual([other, false]);
+    }
+    meanwhile.warns = `warning: unrecognized pattern: 'x*y'\r\n${cone}warning: ignoring overly long attributes line 1\n`;
+    expect(await again()).toBe(path);
+    expect(await trees.remove(made)).toBe(true);
+  });
   test("a folder that was made again beside the worktree is named, and nothing is lost", async () => {
     const path = await again();
     write("late.txt", "hours of work\n", path);
@@ -950,16 +1008,34 @@ describe("no agent starts among settings that the work brought along", () => {
     await expect(again()).rejects.toThrow("can't look through lib, in");
   });
   test("a submodule that was filled is looked through as well", async () => {
-    const shared = join(dir, "shared");
-    git(repo, "clone", "-q", repo, shared);
-    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", shared, "lib");
-    commit(repo, "A submodule");
+    const allow = ["-c", "protocol.file.allow=always"];
+    for (const name of ["lib", "tools"]) {
+      const shared = join(dir, name);
+      git(repo, "clone", "-q", repo, shared);
+      git(shared, "config", "user.name", "Test");
+      git(shared, "config", "user.email", "test@example.invalid");
+      write(name === "tools" ? settings : "shared.txt", "{}\n", shared);
+      commit(shared, "Shared");
+      git(repo, ...allow, "submodule", "add", "-q", shared, name);
+    }
+    commit(repo, "Two submodules");
     const path = await again();
     expect(await again()).toBe(path);
-    git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
+    git(path, ...allow, "submodule", "update", "--init", "-q", "lib");
     expect(await again()).toBe(path);
     write("lib/web/.claude/settings.json", "{}\n", path);
-    await expect(again()).rejects.toThrow(refused("lib/web/.claude/settings.json"));
+    await expect(again()).rejects.toThrow(
+      `Somebody filled the submodule lib, in ${path}, and it has settings that agents start with: lib/web/.claude/settings.json. Empty that submodule first, with git submodule deinit lib.`,
+    );
+    // Git does that only with -f when something in there is nowhere else, and says so.
+    expect(() => git(path, "submodule", "deinit", "lib")).toThrow("use '-f' to discard them");
+    git(path, "submodule", "deinit", "-f", "lib");
+    expect(await again()).toBe(path);
+    // One that has settings of its own is refused as it is, and there the command is enough.
+    git(path, ...allow, "submodule", "update", "--init", "-q", "tools");
+    await expect(again()).rejects.toThrow("with git submodule deinit tools.");
+    git(path, "submodule", "deinit", "tools");
+    expect(await again()).toBe(path);
   });
   test("what the computer refuses ends work on that one item, and nothing else", async () => {
     const about = { ...work, folder: repo, path: await again() };

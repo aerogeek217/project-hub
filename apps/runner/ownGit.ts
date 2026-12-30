@@ -13,7 +13,7 @@ import { askPrograms, gitEnv, gitWords, type Programs, programsIn } from "./git"
 
 /**
  * Git said no, or a folder is not what it should be. Its message is for the owner. One that `stays` is
- * the same at the next try, until one of the things in `stand` is another.
+ * most likely the same at the next try, until one of the things in `stand` is another.
  */
 export class WorktreeError extends Error {
   /** A worktree was made for this and removed again, so it isn't worth another try at once. */
@@ -29,7 +29,13 @@ export class WorktreeError extends Error {
 export type Git = (
   folder: string,
   args: string[],
-  o?: { whole?: boolean; input?: string; bytes?: boolean; env?: NodeJS.ProcessEnv },
+  o?: {
+    whole?: boolean;
+    input?: string;
+    bytes?: boolean;
+    warns?: boolean;
+    env?: NodeJS.ProcessEnv;
+  },
 ) => Promise<Reply>;
 /** Git itself is never taken from a folder in `never`. */
 export const gitWithout =
