@@ -10,6 +10,8 @@ import { projectId } from "./sync";
  */
 
 const text = z.string().min(1).max(2_000);
+/** How far something is that isn't done. */
+const percent = z.int().min(0).max(99);
 /** How it stands with a project on this computer. */
 export const syncState = z.discriminatedUnion("is", [
   /** It is on this computer alone: it never synced, or the owner moved it here. */
@@ -20,8 +22,8 @@ export const syncState = z.discriminatedUnion("is", [
     /** The owner wanted the server to keep nothing of it, and Hub couldn't delete it there yet. */
     kept: z.literal(true).optional(),
   }),
-  /** Something is on its way, such as the first copy. */
-  z.strictObject({ is: z.literal("sending") }),
+  /** Something is on its way, such as the first copy. That one says how far it is, once it takes long. */
+  z.strictObject({ is: z.literal("sending"), percent: percent.optional() }),
   z.strictObject({ is: z.literal("current") }),
   /** The server doesn't answer, so the project can only be read. */
   z.strictObject({ is: z.literal("offline") }),
@@ -121,6 +123,8 @@ export const syncStatus = z.strictObject({
       computer: z.string().optional(),
       /** That this computer has it too, by itself, or why it couldn't take it. */
       text: text.optional(),
+      /** How far it is on its way here, once that takes long. */
+      percent: percent.optional(),
     })
     .array(),
   /** The owner has to say which lists count before anything comes here (`lists`). */

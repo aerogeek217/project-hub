@@ -11,12 +11,15 @@ import type { Trusted } from "../../packages/core/trust";
 import { chained, signedIt, signText } from "../../packages/platform/signing";
 import type { Instead, Synced } from "../../packages/sqlite/synced";
 import type { Refusing } from "./calls";
+import { howFar } from "./howFar";
 import type { Server } from "./server";
 import {
   type News as Coming,
   type Ended,
   isRefusal,
   neverRead,
+  noParts,
+  type Parts,
   type SyncingDesk,
   type SyncingOptions,
 } from "./syncing";
@@ -26,11 +29,21 @@ import {
  * there, moving one to a computer and back, and what the owner decides about one that stopped.
  *
  * Each of these can be cut off anywhere. What was sent of a first copy counts for nothing until the
- * server has said that all of it is there, so it begins again. While the last word on a copy or a
- * move is out, nothing changes in the project (`ending`), and it's asked for again.
+ * server has said that all of it is there, and it goes on from what the server has by then. While the
+ * last word on a copy or a move is out, nothing changes in the project (`ending`), and it's asked for
+ * again.
  */
 /** Bytes of a part of a copy before it's packed, and how many texts are in one. */
-const part = { bytes: 3_000_000, texts: 4_000 } as const;
+const usual = { bytes: 3_000_000, texts: 4_000 };
+/**
+ * Which share of the time some of it takes, as measured with a project of 3,000 entries: signing what
+ * goes, before any of it is sent, and getting all of it, before it's checked and written.
+ */
+const takesOf = { signing: 0.2, getting: 0.9 } as const;
+/** What came of a project that was cut off is kept so long for the next try, in milliseconds. */
+const partsKept = 10 * 60_000;
+/** How much of a copy the server has. The signatures are those of its changes. */
+type Sent = { copy: string; revision: number; said: number; signed: number };
 /** What the owner is told when a step didn't work. */
 export type Failed =
   | Closed
@@ -73,6 +86,8 @@ export type CopyingOptions = Pick<
   desk: SyncingDesk;
   /** Whether a computer that is new here knows enough to begin (trust.ts). */
   canBegin(): boolean;
+  /** Another size of the parts, for tests with projects that aren't as large as real ones. */
+  part?: typeof usual | undefined;
   /** A backup, made and checked, before anything of the owner's is replaced. */
   backup(): Promise<void>;
   /** From which entry and message on a computer signed something that doesn't count (trust.ts). */
@@ -84,6 +99,7 @@ export type CopyingOptions = Pick<
 export function copyingDesk(o: CopyingOptions) {
   const { store, desk } = o;
   const { sync } = store;
+  const { part = usual } = o;
   const now = o.now ?? Date.now;
   const { inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes } =
     desk.parts;
@@ -92,6 +108,11 @@ export function copyingDesk(o: CopyingOptions) {
   const failures = new Map<string, Failed>();
   /** The projects that the owner doesn't want to send after all, while the copy still goes. */
   const cancelled = new Set<string>();
+  const far = howFar({ changed: o.changed, now });
+  /** How much of each copy on its way the server has, as far as Hub knows since it started. */
+  const sent = new Map<string, Sent>();
+  /** What came of each project whose parts were cut off, until it's asked for again. */
+  const partly = new Map<string, { address: string; parts: Parts; over: NodeJS.Timeout }>();
   /** The copy of each project of which the pictures were compared with the server's since Hub started. */
   const pictured = new Map<string, string>();
 
@@ -113,9 +134,16 @@ export function copyingDesk(o: CopyingOptions) {
   const breath = () => new Promise<void>((next) => setImmediate(next));
   /** Puts everything of a project in the list of what goes, in parts, each with a signature. */
   async function lists(server: Server, id: string) {
-    while (sync.extend(id, signs(server, id))) {
+    const left = sync.unlisted(id);
+    let done = 0;
+    for (let some = next(); some; some = next()) {
+      done += some.bytes;
+      far.at(id, (takesOf.signing * done) / Math.max(done, left));
       await breath();
       wanted(id);
+    }
+    function next() {
+      return sync.extend(id, signs(server, id));
     }
   }
   function wanted(id: string) {
@@ -144,6 +172,26 @@ export function copyingDesk(o: CopyingOptions) {
     });
     return fits < 0 ? texts : texts.slice(0, Math.max(1, fits));
   }
+  const none = { revision: 0, said: 0, signed: 0 };
+  /** How much of the list here a copy that isn't whole has there, or none where it's another one. */
+  function begunAt(id: string, there: Refusing["at"]) {
+    const chains = there && !there.whole ? sync.chainsAt(id)(there) : undefined;
+    if (!there || !chains || !isAt({ ...there, ...chains }, there)) return none;
+    return { revision: there.revision, said: there.said, signed: 0 };
+  }
+  /**
+   * How much of a copy the server has by now, so that one that was cut off goes on from there. After
+   * a start of Hub only the server knows, and it says so of one that takes no other's place.
+   */
+  async function sentOf(server: Server, id: string): Promise<Sent> {
+    const { of, instead } = read(id);
+    const had = sent.get(id);
+    if (had?.copy === of.id) return had;
+    const there = instead ? undefined : (await server.stands(id)).at;
+    const one = { copy: of.id, ...begunAt(id, there) };
+    sent.set(id, one);
+    return one;
+  }
   /**
    * Sends what is in the list and not on the server yet. `sent` says how far that is, and moves on
    * with each part, so whoever calls it again goes on from there.
@@ -151,10 +199,13 @@ export function copyingDesk(o: CopyingOptions) {
   async function sendsCopy(
     server: Server,
     id: string,
-    sent: { revision: number; said: number; signed: number },
+    sent: Sent,
     instead: Instead | undefined,
   ): Promise<Refusing | undefined> {
     const { at, of } = read(id);
+    const { signing } = takesOf;
+    const hears = () => far.at(id, signing + (1 - signing) * sync.shareOf(id, sent));
+    hears();
     const sends = async (what: "entries" | "messages" | "written", from: number, all: string[]) => {
       wanted(id);
       const reply = await server.copies(id, { what, from: from + 1, texts: all, instead });
@@ -169,12 +220,14 @@ export function copyingDesk(o: CopyingOptions) {
       const no = await sends("entries", sent.revision, texts);
       if (no) return no;
       sent.revision += texts.length;
+      hears();
     }
     while (sent.said < at.said) {
       const texts = some(id, "message", sent.said, at.said);
       const no = await sends("messages", sent.said, texts);
       if (no) return no;
       sent.said += texts.length;
+      hears();
     }
     const ranges = sync.ranges(id, of);
     while (sent.signed < ranges.length) {
@@ -201,6 +254,8 @@ export function copyingDesk(o: CopyingOptions) {
     const over = { ending: undefined, home: undefined, instead: undefined };
     sync.stands(id, { mode: "on", copied, ...over });
     failures.delete(id);
+    far.ends(id);
+    sent.delete(id);
     o.changed(id);
     return saved;
   }
@@ -211,10 +266,12 @@ export function copyingDesk(o: CopyingOptions) {
   function refusedCopy(id: string, no: Refusing, mayBeThere = false): Ended {
     const why = refused(no);
     if (!mayBeThere) unlocks(id);
-    // These go by, and then the copy begins again.
+    // These go by, and then the copy goes on.
     if (why?.is === "closed" && why.why !== "full" && why.why !== "older") return why;
-    if (["order", "differs", "gone", "internal", "limited"].includes(no.reason))
-      return closed("offline");
+    if (["internal", "limited"].includes(no.reason)) return closed("offline");
+    // What the server has of it isn't what was sent, so all of it goes there once more.
+    sent.set(id, { copy: read(id).of.id, ...none });
+    if (["order", "differs", "gone"].includes(no.reason)) return closed("offline");
     // Somebody went on with what this one was to take the place of, and the owner hasn't seen that.
     if (read(id).instead && ["moved", "there", "away"].includes(no.reason)) {
       stops(id, { doubt: "taken" });
@@ -223,6 +280,7 @@ export function copyingDesk(o: CopyingOptions) {
     if (!why) o.failed(Error(`The server refused a copy: ${no.reason} ${no.why ?? ""}`));
     // Anything else stays like that, so the project is on this computer alone, as before.
     sync.stands(id, { mode: "here", home: undefined, instead: undefined });
+    far.ends(id);
     const isClosed = why?.is === "closed" ? why.why : "refused";
     failures.set(id, no.reason === "there" ? "moved" : isClosed === "full" ? "room" : isClosed);
     o.changed(id);
@@ -253,15 +311,27 @@ export function copyingDesk(o: CopyingOptions) {
         again(id, { instead: read(id).instead });
       }
       const { of, instead } = read(id);
-      const sent = { revision: 0, said: 0, signed: 0 };
-      for (;;) {
+      const sent = await sentOf(server, id);
+      far.begins(id);
+      /** Whether this goes on from what was sent before, which may be gone. */
+      const isOld = sent.revision > 0;
+      for (let tries = 0; ; ) {
         await lists(server, id);
         const { at } = read(id);
-        const isAll = sent.revision === at.revision && sent.said === at.said;
+        const isSaid = sent.revision === at.revision && sent.said === at.said;
+        const isAll = isSaid && sent.signed === sync.ranges(id, of).length;
         // What is written from here on waits until the copy is there.
         if (isAll) sync.stands(id, { ending: true });
         await lists(server, id);
         const no = await sendsCopy(server, id, sent, instead);
+        // A part got there without an answer to it, or what was sent before isn't there any more.
+        const isElsewhere =
+          no?.reason === "order" || (isOld && /^(gone|there)$/.test(no?.reason ?? ""));
+        if (no && isElsewhere && tries++ < 3) {
+          Object.assign(sent, begunAt(id, no.at));
+          unlocks(id);
+          continue;
+        }
         if (no) return refusedCopy(id, no);
         if (isAll) break;
       }
@@ -461,6 +531,34 @@ export function copyingDesk(o: CopyingOptions) {
       drops(id);
     }
   }
+  /** Gets all of a project, from where it was cut off before. */
+  async function getsAll(server: Server, id: string): Promise<Coming | Refusing> {
+    const { address } = server.joined;
+    const had = partly.get(id);
+    clearTimeout(had?.over);
+    partly.delete(id);
+    const parts = had?.address === address ? had.parts : noParts();
+    const keeps = () => {
+      const over = setTimeout(() => {
+        partly.delete(id);
+        far.ends(id);
+      }, partsKept).unref();
+      partly.set(id, { address, parts, over });
+      far.rests(id);
+    };
+    far.begins(id);
+    try {
+      const got = await everything(server, id, nothing, parts, (share) => {
+        desk.parts.answered();
+        far.at(id, takesOf.getting * share);
+      });
+      if ("ok" in got && ["internal", "limited"].includes(got.reason)) keeps();
+      return got;
+    } catch (error) {
+      if (!(error instanceof Doubtful)) keeps();
+      throw error;
+    }
+  }
   /** Why the server doesn't give a project that this computer wants. */
   function declined(no: Refusing): Done {
     if (no.reason === "older") return { ok: false, why: "stopped", about: { doubt: "newer" } };
@@ -476,8 +574,14 @@ export function copyingDesk(o: CopyingOptions) {
   ) {
     const { of } = sync.syncedAt(id) ?? {};
     const to = address ?? read(id).of.address;
-    sync.begin(id, { address: to, id: randomUUID(), n: Math.max(n, of?.n ?? 0) + 1 }, instead);
+    fresh(id, { address: to, id: randomUUID(), n: Math.max(n, of?.n ?? 0) + 1 }, instead);
     o.changed(id);
+  }
+  /** A copy begins, of which nothing was sent before. */
+  function fresh(id: string, of: CopyOf, instead?: Instead) {
+    sync.begin(id, of, instead);
+    far.ends(id);
+    sent.set(id, { copy: of.id, ...none });
   }
   /** What is here takes the place of what the server has, for all of the owner's computers. */
   async function sendsInstead(server: Server, id: string): Promise<Done> {
@@ -677,13 +781,15 @@ export function copyingDesk(o: CopyingOptions) {
         });
       // What the server still has of it is compared first, so nobody's work is written over.
       if (!had || had.of.address !== of.address) {
-        sync.begin(id, { address: of.address, id: randomUUID(), n: (had?.of.n ?? 0) + 1 });
+        fresh(id, { address: of.address, id: randomUUID(), n: (had?.of.n ?? 0) + 1 });
       } else sync.stands(id, { back: true, emptying: undefined });
       o.changed(id);
       begins(id);
       return done;
     },
     goesOn,
+    /** How far it is on its way for the first time, in percent, or nothing where none is. */
+    far: far.of,
     /**
      * The owner doesn't want a project to go to the server after all, while it's on its way there.
      * What the server has of a first copy goes too. It stays there of one that was to come back, and
@@ -721,6 +827,8 @@ export function copyingDesk(o: CopyingOptions) {
             sync.stands(id, { mode: "here", ...isBack, instead: undefined });
           }
           failures.delete(id);
+          far.ends(id);
+          sent.delete(id);
           o.changed(id);
           return done;
         } catch (error) {
@@ -837,7 +945,7 @@ export function copyingDesk(o: CopyingOptions) {
         }
         if (!o.canBegin()) return failed("new");
         try {
-          const got = await everything(server, id, nothing);
+          const got = await getsAll(server, id);
           if ("ok" in got) return declined(got);
           if (had) checks(server, id, got, countingIn(id, got));
           if (instead && !(await backsUp(id))) return failed("changed");
@@ -876,6 +984,8 @@ export function copyingDesk(o: CopyingOptions) {
           if (error instanceof PrefixTaken)
             return { ok: false, why: "named", prefix: error.prefix };
           return toldOf(without(error));
+        } finally {
+          if (!partly.has(id)) far.ends(id);
         }
       }),
 

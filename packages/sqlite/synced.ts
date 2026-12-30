@@ -330,6 +330,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     "SELECT record,requestId FROM history WHERE projectId=? AND revision>? ORDER BY revision",
   );
   const going = db.prepare(goingMessages);
+  const bytesLeft = db.prepare(`SELECT
+    (SELECT TOTAL(OCTET_LENGTH(record)) FROM history WHERE projectId=?1 AND revision>?4)
+    +(SELECT TOTAL(OCTET_LENGTH(record)) FROM (${goingMessages})) AS bytes`);
   const topicOf = db.prepare(
     "SELECT record FROM discussion WHERE projectId=? AND discussionId=? ORDER BY revision",
   );
@@ -1052,8 +1055,21 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const range = { from: placeOf(from), to: placeOf(to), format };
         signs(id, [{ ...range, ...sign(now.of, from, to, format) }], now.of);
         save({ ...now, at: to });
-        return { from, to };
+        return { from, to, bytes };
       }),
+    /** About how many bytes of a project aren't in its list yet. */
+    unlisted(id: string) {
+      const { revision, said } = synced(id)?.at ?? nothing;
+      return Number(bytesLeft.get(id, said, -1, revision)?.bytes);
+    },
+    /** What share of its list the first so many entries and messages are, by their bytes. */
+    shareOf(id: string, { revision, said }: { revision: number; said: number }) {
+      const { at } = having(id);
+      const bytes = (to: { revision: number; said: number }) =>
+        list.bytesTo(id, "entry", to.revision) + list.bytesTo(id, "message", to.said);
+      const all = bytes(at);
+      return all ? bytes({ revision, said }) / all : 0;
+    },
     alike,
     /** How much there is of a project here: its entries, and all messages, also those that stay here. */
     sizeOf(id: string) {

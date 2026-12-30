@@ -8,7 +8,13 @@ import { type Closed, isApart, SyncClosed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Synced } from "../../packages/sqlite/synced";
 import { type Joined, type Line, NoAnswer, Strange } from "./calls";
-import { type CopyingDesk, copyingDesk, type Done, failed as didNot } from "./copying";
+import {
+  type CopyingDesk,
+  type CopyingOptions,
+  copyingDesk,
+  type Done,
+  failed as didNot,
+} from "./copying";
 import type { TrustHere } from "./joined";
 import { type Server, serverOf } from "./server";
 import { type Ended, isRefusal, type Store, sleep, syncingDesk, whyClosed } from "./syncing";
@@ -50,6 +56,7 @@ export type SyncOptions = {
   now?: () => number;
   patience?: number;
   waits?: number;
+  part?: CopyingOptions["part"];
   pause?: (ms: number) => Promise<void>;
   readOnly?: boolean;
 };
@@ -151,6 +158,7 @@ export function syncDesk(o: SyncOptions) {
   const copying: CopyingDesk = copyingDesk({
     ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
     ...{ canBegin: () => !barred() && trust.canBegin(count()), backup: o.backup, barred },
+    part: o.part,
     strange: (id) => trust.strange(id, true),
     decides: (server, id) => trust.begins(server, id),
   });

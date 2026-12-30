@@ -17,6 +17,7 @@ import {
   unsavedNote,
   unsentNote,
 } from "../../packages/core/cloudSays";
+import { HowFar } from "./HowFar";
 import { firstClick } from "./press";
 import { Named } from "./Said";
 import { doSync, useSync, useSyncOf } from "./syncing";
@@ -127,6 +128,7 @@ export function OnOtherComputers() {
 function Other({ one }: { one: Elsewhere }) {
   const { busy, error, ask } = useAsk();
   const words = elsewhereWords(one);
+  const goes = busy || one.percent !== undefined;
   return (
     <li>
       <span>
@@ -137,14 +139,17 @@ function Other({ one }: { one: Elsewhere }) {
           </small>
         )}
       </span>
+      <HowFar percent={one.percent} label={`Getting ${one.title}`} />
       <button
         type="button"
         className="soft"
-        aria-disabled={busy || undefined}
-        aria-label={`Get a copy of ${one.title}`}
-        onClick={firstClick(() => void ask({ type: "bring", projectId: one.id }))}
+        aria-disabled={goes || undefined}
+        aria-label={`${goes ? "Getting" : "Get"} a copy of ${one.title}`}
+        onClick={firstClick(() => {
+          if (!goes) void ask({ type: "bring", projectId: one.id });
+        })}
       >
-        {busy ? "Getting it…" : "Get a copy"}
+        {goes ? "Getting it…" : "Get a copy"}
       </button>
       {error && <p role="alert">{error}</p>}
     </li>

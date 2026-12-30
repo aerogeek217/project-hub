@@ -608,7 +608,8 @@ test("a copy that goes on after its connection was gone is on its way again", as
   good(await desk.asks(start(id), "Start syncing"));
   await rounds(4, desk);
   expect(shown.length).toBeGreaterThan(0);
-  expect(shown).toEqual(shown.map(() => ({ is: "sending" })));
+  // It took longer than two seconds, so it says how far it is too.
+  expect(shown).toEqual(shown.map(() => ({ is: "sending", percent: expect.any(Number) })));
   expect(await desk.shows(id)).toEqual({ is: "current" });
 });
 

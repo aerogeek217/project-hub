@@ -244,6 +244,34 @@ test("a line says what isn't as usual, on each page of the project (PH-23)", asy
   await expect(line(page)).toHaveCount(0);
 });
 
+test("a project that takes long shows how far it is (PH-179)", async ({ page }) => {
+  await start(page, { is: "sending" });
+  const bar = view(page).getByRole("progressbar", { name: "Syncing Macro Pad" });
+  const heard = view(page).locator(".sync .sr-only[role=status]");
+  await expect(beside(page)).toHaveText("Syncing…");
+  await expect(bar).toHaveCount(0);
+  for (const [percent, words] of [
+    [4, ""],
+    [31, "Syncing Macro Pad, 25%"],
+    [48, "Syncing Macro Pad, 25%"],
+    [80, "Syncing Macro Pad, 75%"],
+  ] as const) {
+    await show(page, { is: "sending", percent });
+    await expect(bar).toHaveJSProperty("value", percent);
+    await expect(view(page).locator(".how-far")).toHaveText(`${percent}%`);
+    await expect(heard).toHaveText(words);
+    // What a screen reader hears at each change stays the same.
+    await expect(beside(page)).toHaveText("Syncing…");
+  }
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.screenshot({ path: `test-results/sync-far-${width}.png`, animations: "disabled" });
+  }
+  await show(page, { is: "current" });
+  await expect(bar).toHaveCount(0);
+  await expect(heard).toBeEmpty();
+});
+
 test("turning it off is left to what syncs, and the bar says what went wrong (PH-23)", async ({
   page,
 }) => {

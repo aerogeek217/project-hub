@@ -1,5 +1,5 @@
 import { format } from "../../packages/contracts/format";
-import type { Home, Listed, Reached, Written } from "../../packages/contracts/sync";
+import type { Home, Listed, Reached } from "../../packages/contracts/sync";
 import { arriving, Doubtful, type Got } from "../../packages/core/arriving";
 import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
@@ -85,6 +85,9 @@ const closedToAll = (why: Closed, until?: number): Ended => ({
 });
 /** Everything that is new in a project, from one place on. */
 export type News = Got & { home?: Home | undefined };
+/** What came so far of a project that comes in parts. */
+export type Parts = Pick<Got, "entries" | "messages" | "written"> & { of: string | undefined };
+export const noParts = (): Parts => ({ entries: [], messages: [], written: [], of: undefined });
 export const isRefusal = <T extends { ok: true }>(reply: T | Refusing): reply is Refusing =>
   !reply.ok;
 /** Midnight at Cloudflare, where each day's limit begins again. */
@@ -488,15 +491,18 @@ export function syncingDesk(o: SyncingOptions) {
     return isOver && !sync.held(id) ? again : ended;
   }
 
-  /** All that is new in a project after some of it, in as many parts as it takes. */
+  /**
+   * All that is new in a project after some of it, in as many parts as it takes. `parts` keeps what
+   * came where it's cut off, for whoever asks again. `hears` is told what share is there.
+   */
   async function everything(
     server: Server,
     id: string,
     after: Pick<Reached, "revision" | "said">,
+    parts = noParts(),
+    hears: (share: number) => void = () => {},
   ): Promise<News | Refusing> {
-    const [entries, messages]: [string[], string[]] = [[], []];
-    const written: Written[] = [];
-    let of: string | undefined;
+    const { entries, messages, written } = parts;
     let anew = 0;
     for (;;) {
       const reply = await server.newer(id, {
@@ -504,13 +510,13 @@ export function syncingDesk(o: SyncingOptions) {
         said: after.said + messages.length,
       });
       if (isRefusal(reply)) return reply;
-      const isOther = of !== undefined && of !== reply.copy.of.id;
-      of = reply.copy.of.id;
+      const isOther = parts.of !== undefined && parts.of !== reply.copy.of.id;
+      parts.of = reply.copy.of.id;
       if (isOther) {
         // Another copy took its place between two parts, and the first ones are of the former.
         if (++anew > 5) throw new Doubtful("unsound", { revision: 1, said: 1 });
         for (const some of [entries, messages, written]) some.length = 0;
-        of = undefined;
+        parts.of = undefined;
         continue;
       }
       entries.push(...reply.entries);
@@ -518,6 +524,7 @@ export function syncingDesk(o: SyncingOptions) {
       // A change that is in two parts comes with both.
       written.push(...reply.written.filter((one) => one.signature !== written.at(-1)?.signature));
       const { copy, at, home } = reply;
+      hears((entries.length + messages.length) / Math.max(1, at.revision + at.said));
       if (after.revision + entries.length >= at.revision && after.said + messages.length >= at.said)
         return { copy, at, entries, messages, written, home };
       // It says that there is more, and gives nothing of it.

@@ -148,6 +148,37 @@ test("the owner gets a project that only another computer has", async ({ page })
   expect(desk.asked).toEqual(Array(2).fill({ type: "bring", projectId: "p2" }));
 });
 
+test("a project that comes shows how far it is, and says it at each quarter (PH-179)", async ({
+  page,
+}) => {
+  const shed = { id: "p2", title: "Garden shed", key: "GS" };
+  const { desk } = await open(page, { others: [{ ...shed, percent: 12 }] });
+  await goTo(page, "Projects");
+  const list = page.getByRole("region", { name: "On your other computers" });
+  const bar = list.getByRole("progressbar", { name: "Getting Garden shed" });
+  const said = list.getByRole("status");
+  await expect(bar).toHaveJSProperty("value", 12);
+  await expect(said).toBeEmpty();
+  for (const [percent, words] of [
+    [26, "Getting Garden shed, 25%"],
+    [49, "Getting Garden shed, 25%"],
+    [62, "Getting Garden shed, 50%"],
+  ] as const) {
+    desk.status = { ...desk.status, others: [{ ...shed, percent }] };
+    await news(page);
+    await expect(list).toContainText(`${percent}%`);
+    await expect(said).toHaveText(words);
+  }
+  await shot(page, "getting");
+  // It comes by itself, so asking for it changes nothing.
+  await list.getByRole("button", { name: "Getting a copy of Garden shed" }).click({ force: true });
+  expect(desk.asked).toEqual([]);
+  desk.status = { ...desk.status, others: [shed] };
+  await news(page);
+  await expect(bar).toHaveCount(0);
+  await expect(list.getByRole("button", { name: "Get a copy of Garden shed" })).toBeEnabled();
+});
+
 test("work from the cloud waits for the owner, for one issue or for all of a project", async ({
   page,
 }) => {

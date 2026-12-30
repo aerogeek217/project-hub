@@ -17,6 +17,7 @@ import {
 } from "../../packages/core/syncShown";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { HowFar } from "./HowFar";
 import { firstClick } from "./press";
 import { useProjectSync } from "./projectSync";
 import { Named } from "./Said";
@@ -76,6 +77,10 @@ export function SyncSwitch({ project }: { project: Project }) {
       >
         {beside && <Named text={beside} name={state.is === "away" ? state.computer : undefined} />}
       </span>
+      <HowFar
+        percent={state.is === "sending" ? state.percent : undefined}
+        label={`Syncing ${project.title}`}
+      />
       {asks && <SyncDialog project={project} actions={actions} close={() => ask(false)} />}
     </div>
   );

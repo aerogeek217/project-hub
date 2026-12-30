@@ -111,8 +111,12 @@ export function syncSwitch(o: SwitchOptions) {
     const fails = desk.fails(id) ? syncFailed.fails : undefined;
     const no = waits ?? fails;
     const failing = trouble?.why === "server" ? { failing: true as const } : {};
+    const percent = mode === "first" ? desk.copying.far(id) : undefined;
     const sending: SyncState =
-      limit ?? (no ? { is: "closed", text: no, ...failing } : { is: "sending" });
+      limit ??
+      (no
+        ? { is: "closed", text: no, ...failing }
+        : { is: "sending", ...(percent === undefined ? {} : { percent }) });
     switch (mode) {
       case "here":
         if (back || ending) return sending;
@@ -165,11 +169,13 @@ export function syncSwitch(o: SwitchOptions) {
         const no = desk.unfit(id);
         const isHere = sync.syncedAt(id) && { text: syncFailed.alone };
         const text = (no && ended(no, id)) ?? isHere;
+        const percent = desk.copying.far(id);
         return {
           // No title in Hub is longer, and the server could give many that are.
           ...{ id, title: withoutCode(title.slice(0, 160)), ...text },
           ...(prefix ? { key: prefix } : {}),
           ...(home ? { computer: withoutCode(home.name) } : {}),
+          ...(percent === undefined ? {} : { percent }),
         };
       }),
       differs: isIn && !!desk.trust.difference(),
