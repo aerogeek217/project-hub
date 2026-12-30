@@ -174,11 +174,10 @@ async function smallFiles(git: Git, folder: string, hashes: string[]) {
   return all;
 }
 /**
- * A commit needs a filter when some file has one that the settings know. Without it that file would be
- * wrong in the worktree, so there is none then. An unknown one Git leaves out too. What Git LFS does
- * the runner can do itself, so those files are given back.
+ * What a commit needs of the filters that the settings know: `lfs` are the files for Git LFS, and `needs`
+ * is another one that some file has. An unknown one Git leaves out.
  */
-async function withoutFilters(git: Git, folder: string, commit: string, has: Files) {
+async function filtersFor(git: Git, folder: string, commit: string, has: Files) {
   const { filters, off } = await programs(git, folder);
   // Among the settings of agents a pointer always is one, whatever the project says by now.
   const settings = [...has.keys()].filter(isSettings);
@@ -189,13 +188,21 @@ async function withoutFilters(git: Git, folder: string, commit: string, has: Fil
   // Three words for each file: its name, `filter` and which one.
   const words = out.split("\0");
   const needs = words.find((word, i) => i % 3 === 2 && filters.has(word) && word !== "lfs");
+  const isLfs = (name: string, i: number) => i % 3 === 0 && !!name && words[i + 2] === "lfs";
+  const lfs = filters.has("lfs") ? words.filter(isLfs) : [];
+  return { off, lfs: [...new Set([...settings, ...lfs])], needs };
+}
+/**
+ * Without its filter a file would be wrong in the worktree, so there is none then. What Git LFS does the
+ * runner can do itself.
+ */
+async function withoutFilters(git: Git, folder: string, commit: string, has: Files) {
+  const { off, lfs, needs } = await filtersFor(git, folder, commit, has);
   if (needs !== undefined)
     throw new WorktreeError(
       `Some files need the Git filter “${shown(needs)}”. The runner starts no filters, because an agent could have changed them, and without it those files would be wrong.`,
     );
-  const isLfs = (name: string, i: number) => i % 3 === 0 && !!name && words[i + 2] === "lfs";
-  const lfs = filters.has("lfs") ? words.filter(isLfs) : [];
-  return { off, lfs: [...new Set([...settings, ...lfs])] };
+  return { off, lfs };
 }
 /**
  * A file's name for a line that the owner reads. An agent may have made it up, and one that isn't plain
@@ -334,6 +341,24 @@ export function worktrees(
     }
   };
   /**
+   * Git noted the size of each pointer when it wrote it. With the large file in its place any other Git
+   * would take that for a change and refuse to rebase or merge. Listed anew without a size, Git looks at
+   * the file itself.
+   */
+  const listAnew = async (own: Own, key: string, path: string, large: Large[]) => {
+    if (!large.length) return;
+    const names = new Set(large.map(({ name }) => name));
+    const { ok, out } = await own.git(path, ["ls-files", "-t", "--stage", "-z"]);
+    // An S stands before what a sparse checkout leaves out, and that has no file.
+    const lines = out
+      .split("\0")
+      .filter((line) => line.startsWith("H ") && names.has(line.slice(line.indexOf("\t") + 1)))
+      .map((line) => `${line.slice(2)}\0`);
+    const words = ["update-index", "-z", "--index-info"];
+    if (!ok || !(await own.git(path, words, { input: lines.join("") })).ok)
+      throw new WorktreeError(`Git can't make a worktree for ${key}.`);
+  };
+  /**
    * Without its filter Git takes a large file for changed, since the commit only has its pointer.
    * Whether that is all: each is the very file that its pointer names, and the project has it too. Gives
    * a way to see later on that they still are as they were, or nothing.
@@ -360,6 +385,27 @@ export function worktrees(
         return undefined;
     }
     return (files: string) => looksOf(files).every((one, i) => one === before[i]);
+  };
+  /** The large files that a commit points to. */
+  const largeIn = async (folder: string, commit: string, has: Files): Promise<Large[]> => {
+    const { lfs } = await filtersFor(git, folder, commit, has);
+    const hashes = lfs.flatMap((name) => has.get(name) ?? []);
+    const texts = await smallFiles(git, folder, hashes);
+    return lfs.flatMap((name) => {
+      const to = readPointer(texts.get(has.get(name) ?? "") ?? "");
+      return to && to !== "odd" ? { name, ...to } : [];
+    });
+  };
+  /**
+   * Whether the project still has each large file that is in there. A Git with its filter notes them as
+   * they are, and then nobody finds a change, but the only one on this computer would go.
+   */
+  const hasLarge = async (folder: string, path: string, at: string) => {
+    const [large, common] = [
+      await largeIn(folder, at, await files(git, folder, at)),
+      await commonOf(folder),
+    ];
+    return large.every((one) => inside(path, one.name)?.size !== one.size || stored(common, one));
   };
   type Began = { at: string; files: Files };
   const leftOut = (name: string, where: string, stays: boolean) =>
@@ -627,7 +673,10 @@ export function worktrees(
         const words = ["reset", "--hard", "--quiet", "--no-recurse-submodules"];
         if (!(await own.git(path, words)).ok)
           throw new WorktreeError(`Git can't make a worktree for ${key}.`);
-        const fill = () => withLarge(folder, key, path, large);
+        const fill = async () => {
+          await withLarge(folder, key, path, large);
+          await listAnew(own, key, path, large);
+        };
         await sameSettings(project, key, at, path, { own, fill });
       } finally {
         own.close();
@@ -733,19 +782,8 @@ export function worktrees(
     if (!commit) return undefined;
     const has = await files(git, folder, commit);
     const common = await commonOf(folder);
-    /** The large files that the commit points to, as far as the project has them. */
-    const large = async () => {
-      const { lfs } = await withoutFilters(git, folder, commit, has);
-      const texts = await smallFiles(
-        git,
-        folder,
-        lfs.flatMap((name) => has.get(name) ?? []),
-      );
-      return [...texts.values()].flatMap((text) => {
-        const to = readPointer(text ?? "");
-        return to && to !== "odd" && stored(common, to) ? to : [];
-      });
-    };
+    const large = async () =>
+      (await largeIn(folder, commit, has)).filter((one) => stored(common, one));
     const fine = (files: string) => asCommitted(files, has, large, stopped.signal);
     return (await fine(path)) ? takeAway(path, fine) : undefined;
   };
@@ -864,7 +902,7 @@ export function worktrees(
     try {
       const lines = await uncommitted(own, path);
       const still = lines?.length ? await onlyLarge(folder, path, now, lines) : () => true;
-      if (!lines || !still) return false;
+      if (!lines || !still || !(await hasLarge(folder, path, now))) return false;
       const rest = await takeAway(path, async (files) => {
         const again = await uncommitted(own, files);
         return again?.join("\0") === lines.join("\0") && still(files);
