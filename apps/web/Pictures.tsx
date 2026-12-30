@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, MoveHorizontal, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -44,6 +44,7 @@ import { More, useSlots } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { focusPlace } from "./answerFocus";
 import { askPicture } from "./catalog";
+import { FullWidth } from "./FullWidth";
 import { Section } from "./Requests";
 import { Said } from "./Said";
 import { showDialog } from "./showDialog";
@@ -781,14 +782,7 @@ function Large({ project, source, image: start, close }: Ask & { close: () => vo
             </h2>
           </div>
           <div className="picture-steps">
-            <button
-              type="button"
-              className="picture-wide"
-              aria-pressed={full}
-              onClick={() => setWide(!full)}
-            >
-              <MoveHorizontal size={16} aria-hidden="true" /> Full width
-            </button>
+            <FullWidth on={full} set={setWide} />
             {order.length > 1 && (
               <>
                 <button type="button" className="soft" onClick={() => step(-1)}>

@@ -34,13 +34,8 @@ export function RuleShownText({ text }: { text: RuleText }) {
       {!!hides.length && (
         <p className="rule-hides">
           Formatting hides {listed(hides)}. Agents read that too.{" "}
-          <button
-            type="button"
-            className="text-link"
-            aria-pressed={plain}
-            onClick={() => setPlain(!plain)}
-          >
-            Show plain text
+          <button type="button" className="text-link" onClick={() => setPlain(!plain)}>
+            {plain ? "Show formatted text" : "Show plain text"}
           </button>
         </p>
       )}

@@ -164,7 +164,7 @@ async function everywhere(page: Page, scope: Locator, what: string) {
     }
     await page.setViewportSize({ width: 1280, height: 900 });
   }
-  await scope.getByRole("button", { name: /^Beside the/ }).click();
+  await button(scope, "Exit full width").click();
   return wrong;
 }
 test("nothing in the strip lies over anything else, at any width (B184, B189)", async ({

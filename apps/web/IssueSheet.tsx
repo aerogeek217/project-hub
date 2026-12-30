@@ -5,8 +5,6 @@ import {
   CircleDashed,
   Info,
   Lightbulb,
-  Maximize2,
-  Minimize2,
   Pause,
   TriangleAlert,
   UserRound,
@@ -58,6 +56,7 @@ import { FromCloud } from "./CloudWork";
 import { CommitLine } from "./Commits";
 import { forget, resultIn, useKept } from "./DiscussionForm";
 import { FoldsOf, talkFold, useOpens } from "./Fold";
+import { FullWidth } from "./FullWidth";
 import { type CameBy, IdeaView } from "./IdeaView";
 import { useMoves } from "./IssueMoves";
 import { IssueTalk, type TalkAim, type Wrote } from "./IssueTalk";
@@ -482,23 +481,7 @@ function Sheet({
           <Info size={15} aria-hidden="true" /> {details ? "Back" : "Details"}
           {!details && steps > 0 && <span className="sheet-new">{steps} new</span>}
         </button>
-        <button
-          type="button"
-          className="soft sheet-wide"
-          title={wide ? undefined : "Full width"}
-          onClick={() => setWide(!wide)}
-        >
-          {wide ? (
-            <>
-              <Minimize2 size={15} aria-hidden="true" />{" "}
-              {where === "inbox" ? "Beside the list" : "Beside the page"}
-            </>
-          ) : (
-            <>
-              <Maximize2 size={15} aria-hidden="true" /> <span>Full width</span>
-            </>
-          )}
-        </button>
+        <FullWidth on={wide} set={setWide} />
         {tail}
       </header>
       {error && (

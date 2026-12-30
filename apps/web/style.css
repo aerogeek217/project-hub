@@ -31,7 +31,7 @@ p{line-height:1.6}
 :is(.soft,:where(.actions,footer)>button):not(.text-link,.primary,.danger,:disabled,[aria-disabled=true]):hover{border-color:#8fa89c}
 .primary:not(:disabled,[aria-disabled=true]):hover{background:#14513f}
 .danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
-.soft[aria-label^=Close]{flex:none;width:38px;padding:0}
+.soft:is([aria-label^=Close],.full-width){flex:none;width:38px;padding:0}
 button:disabled{opacity:.55;cursor:default}
 /* "Suggest a title", with one line beside it that says what it does and what came of it (B146). */
 .suggest{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:#53635e}

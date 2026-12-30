@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
   type Definition,
@@ -18,6 +18,7 @@ import { stillUsed } from "../../packages/core/removedUses";
 import { typeName } from "../../packages/core/typeName";
 import { Help } from "./Help";
 import { Options } from "./Settings";
+import { panelOf, Tabs, tabOf } from "./Tabs";
 
 type Stage = (typeof stages)[number];
 const renaming =
@@ -70,60 +71,25 @@ export function ListSettings({
   const used = useMemo(() => references(projects), [projects]);
   return (
     <>
-      <Tabs id={id} tab={tab} choose={choose} />
+      <Tabs
+        id={id}
+        label="Lists"
+        all={keys.map((key) => [key, groups[key]])}
+        at={tab}
+        choose={choose}
+      />
       {keys.map((group) => (
         <div
           key={group}
           role="tabpanel"
-          id={`${id}-${group}`}
-          aria-labelledby={`${id}-${group}-tab`}
+          id={panelOf(id, group)}
+          aria-labelledby={tabOf(id, group)}
           hidden={tab !== group}
         >
           <List {...{ group, original, p, set, used, away, say }} />
         </div>
       ))}
     </>
-  );
-}
-
-/** One tab is in the order of the Tab key, and the arrow keys go to the others. */
-function Tabs({ id, tab, choose }: { id: string; tab: Group; choose: (tab: Group) => void }) {
-  const row = useRef<HTMLDivElement>(null);
-  function move(e: KeyboardEvent) {
-    const at = keys.indexOf(tab);
-    const to =
-      e.key === "ArrowRight"
-        ? (at + 1) % keys.length
-        : e.key === "ArrowLeft"
-          ? (at + keys.length - 1) % keys.length
-          : e.key === "Home"
-            ? 0
-            : e.key === "End"
-              ? keys.length - 1
-              : undefined;
-    const next = to === undefined ? undefined : keys[to];
-    if (!next || to === undefined) return;
-    e.preventDefault();
-    choose(next);
-    row.current?.querySelectorAll("button")[to]?.focus();
-  }
-  return (
-    <div className="setting-tabs" role="tablist" aria-label="Lists" ref={row} onKeyDown={move}>
-      {keys.map((group) => (
-        <button
-          type="button"
-          role="tab"
-          key={group}
-          id={`${id}-${group}-tab`}
-          aria-controls={`${id}-${group}`}
-          aria-selected={tab === group}
-          tabIndex={tab === group ? 0 : -1}
-          onClick={() => choose(group)}
-        >
-          {groups[group]}
-        </button>
-      ))}
-    </div>
   );
 }
 

@@ -1301,7 +1301,8 @@ test("Pause all agents holds every agent, and says so while it does (B35, H27)",
   await expect(did(page)).toContainText("Your agents are paused.");
   await expect(pane(page)).toContainText("Agents are paused.");
   const resume = pane(page).getByRole("button", { name: "Resume agents" });
-  await expect(resume).toHaveAttribute("aria-pressed", "true");
+  // Its words say what a press does, so nothing says "pressed" as well (PH-148).
+  await expect(resume).not.toHaveAttribute("aria-pressed");
   await expect(resume).toBeFocused();
   // The menu says it on every page, without the colour of what waits for the owner.
   await goTo(page, "Issues");

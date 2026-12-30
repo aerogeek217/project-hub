@@ -137,10 +137,10 @@ test("the full width and back lose nothing that was typed or chosen (W30)", asyn
     expect((await scope.boundingBox())?.width).toBe(narrow);
   };
   await find(page, at.check.key);
-  await check(issue(page), "Beside the page");
+  await check(issue(page), "Exit full width");
   await page.reload();
   await openRow(page, at.check.title);
-  await check(pane(page), "Beside the list");
+  await check(pane(page), "Exit full width");
   expect(at.errors).toEqual([]);
 });
 

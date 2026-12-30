@@ -546,6 +546,8 @@ test("text that formatting hides can be read as written (B156)", async ({ page }
   );
   await press(page, "Show plain text");
   await expect(pane(page).locator(".rule-text .rule-plain")).toHaveText([may]);
+  await press(page, "Show formatted text");
+  await expect(pane(page).locator(".rule-text .rule-plain")).toHaveCount(0);
 });
 
 test("everything works by keyboard and at 390 pixels (B156)", async ({ page }) => {

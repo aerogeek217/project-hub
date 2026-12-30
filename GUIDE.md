@@ -288,7 +288,7 @@ It's also a conversation you can come back to, under **Conversation** when you o
 - **The priority, the assignee and the epic** change right below the title. The status in the strip is only a label, and **Move** beside it changes it.
 - **If you leave a message unsent,** a line below the list leads you back to it once the issue leaves your Inbox.
 - **Details** has all that you rarely need: **Edit**, history, questions and reviews, files, pull requests and the assignment. "2 new" on it means that something was done since you last looked.
-- **Full width** gives the issue the whole page, with the conversation beside the work. The same button takes it back. What you typed or selected stays.
+- **Full width**, the button with two arrows, gives the issue the whole page, with the conversation beside the work. The same button takes it back. What you typed or selected stays.
 
 - **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More**, which says what is set there.
 - **Edit** sets the **Assignee**, who is **Working on it** and the **Reviewer**, under **More**. These are only names and start no agent.
