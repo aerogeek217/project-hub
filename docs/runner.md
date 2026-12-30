@@ -8,7 +8,7 @@ It is optional. Hub works the same without it, and you can still work by hand or
 
 - Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
-- Git, and each project in a Git repository on this computer.
+- Git 2.40 or newer, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
 - A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
@@ -54,7 +54,7 @@ The setup of a remembered name shows where its grant file is. The settings hold 
 | Setting | What it does |
 |---|---|
 | `projects` | The only projects it takes work from. `base` is the main branch, `main` if you leave it out |
-| `services` | The programs it may start. `command`, `args` and `model` are optional. `atOnce` is how many of that service may run together, 1 if you leave it out. Codex can't have more |
+| `services` | The programs it may start. `command`, `args` and `model` are optional. `atOnce` is how many of that service may run together, 1 if you leave it out. Codex can't have more. On Windows, see [which program it starts](#which-program-it-starts-on-windows) |
 | `roles` | Which service does what. `reviewer` and `coordinator` are optional. Each can have a separate `grantFile` |
 | `atOnce` | How many run together in all: 2 if you leave it out, and at most 8 |
 | `silentMinutes` | Stop a run that has printed nothing for this long: 15 |
@@ -63,6 +63,46 @@ The setup of a remembered name shows where its grant file is. The settings hold 
 | `state` | A folder for its notes, logs and worktrees. It can't be inside a project |
 | `turn` | Optional. Tells agents to let heavy jobs [take turns](turns.md) |
 | `allowKeys` | `true` lets runs use API keys from your environment. **They are then billed by use** |
+
+### Which program it starts on Windows
+
+If `command` is only a name, such as `claude`, the runner looks for it in your PATH, and not in the folder you start it from. It also skips its `state` folder with the worktrees in it, your projects, and any folder in PATH that isn't a full path. To use a program from one of those, give its full path. Git is found in the same way. If the runner doesn't find a program, it says so and starts nothing.
+
+It starts only an `.exe` or a `.com`. A `.cmd` file, which is what `npm` installs, needs a shell, and a shell could read a part of the instruction as a command. In that case put `node` and the full path of the program's own script in `command`, such as `["node", "C:/path/to/codex.js"]`.
+
+An agent's own commands don't look in the folder they run in either. So to run a script from there, it has to write `.\build.cmd` and not `build.cmd`. Claude Code already works like that.
+
+### What Git starts
+
+The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It also takes the project's files as they were committed, whatever [`git replace`](https://git-scm.com/docs/git-replace) puts in their place. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
+
+- **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. The runner says so and doesn't start until you take that project out of its settings. If only the branch of one item needs a filter, only that item isn't started.
+- **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
+- **A partial clone** may lack files, and the runner's Git doesn't fetch them. Then it can't make the worktree. Fetch them yourself first.
+
+Line endings are as your settings say.
+
+### Settings that the work changed
+
+Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, and at the top of the project ones that Git ignores. If it made the folder just now and something changed, it removes the folder again. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` don't count, because they are only text for the agent.
+
+The runner says which file it is. Look at it first:
+
+- **If you want the change,** commit the same files on the main branch. The runner then goes on by itself.
+- **If you don't,** undo it on the item's branch or in its worktree.
+
+A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either.
+
+The settings in your main branch count as yours. If they start scripts of the project, keep those in `.claude` or `.codex` too, because only what is in there is compared.
+
+### Keys an agent doesn't get
+
+The runner leaves these out of what an agent gets from your environment, and says at the start which ones, by name:
+
+- API keys and paid providers, unless you set `allowKeys` (see [At a usage limit](#at-a-usage-limit)).
+- Keys, tokens and codes of Hub, Cloudflare and GitHub, such as `PROJECT_HUB_KEY`, `CLOUDFLARE_API_TOKEN` and `GITHUB_TOKEN`. An agent that the runner starts has its own connection to Hub, and it doesn't push or deploy.
+
+It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also in quotes or after `Bearer`. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
 
 ### Choose permissions with care
 
@@ -149,7 +189,7 @@ The exit code is 0 after the first Ctrl-C and when the time is up, since both ar
 
 The runner releases the item, says until when the service rests, and starts nothing with it before then. If no time is given it tries again after an hour. It isn't counted as a failed try. The other service keeps working.
 
-It stops a run that has met the limit, so that it doesn't continue with usage that costs extra. It never buys usage. It also takes API keys and paid cloud providers out of the environment of what it starts, and says at the start which ones, by name. **If you have allowed extra usage in your account, turn that off there if you don't want it.** The runner can't see it.
+It stops a run that has met the limit, so that it doesn't continue with usage that costs extra. It never buys usage. It also takes API keys and paid cloud providers out of [what an agent gets](#keys-an-agent-doesnt-get). **If you have allowed extra usage in your account, turn that off there if you don't want it.** The runner can't see it.
 
 ## After a crash
 
@@ -193,7 +233,7 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 - Start by itself, run past the time you gave it, or take work from a project you haven't named.
 - Take what a person or another agent has.
 - Start something in a project that can only be read, such as one that syncs while Hub can't reach your server. What it still has to write there it writes later.
-- Take or check work that was handed out in the cloud before you allow that for the project or the issue.
+- Take or check work that was handed out in the cloud before you allow that for the project or the issue. That includes work it had begun, if somebody in the cloud changed it after the last session ended. Until you allow it, it waits.
 - Merge, push, or delete a branch. A reviewer it starts is told not to merge either, also when it is the coordinator, and to say in its note that the branch still has to be merged.
 - Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
 - Switch off permissions, read a sign-in, or buy usage.
@@ -203,10 +243,11 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 The runner has been tested with made-up agents only. These wait for the trial with real ones (B124):
 
+- **Settings that the work changed.** Which files count comes from the documents of Claude Code and Codex, and wasn't tried with either.
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
 - **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a separate group keeps running. We don't know yet whether Claude Code or Codex do that.
 - **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
 - **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. An agent that says with `progress` how long its work waits isn't stopped before then. Raise `silentMinutes` if it happens to others.
-- **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's program.
+- **Windows.** A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's program.

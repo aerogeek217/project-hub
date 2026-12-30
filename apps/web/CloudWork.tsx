@@ -1,7 +1,7 @@
 import { Cloud } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { SyncRequest } from "../../packages/contracts/syncing";
+import type { SyncRequest, SyncStatus } from "../../packages/contracts/syncing";
 import type { Item } from "../../packages/contracts/work";
 import {
   cloudBox,
@@ -10,6 +10,7 @@ import {
   type Elsewhere,
   elsewhereWords,
   syncNote,
+  unansweredNote,
   unconfirmedNote,
   unreachedNote,
   unsavedNote,
@@ -18,6 +19,7 @@ import {
 import { firstClick } from "./press";
 import { Named } from "./Said";
 import { doSync, useSync, useSyncOf } from "./syncing";
+import { useNow } from "./useNow";
 import "./projectTop.css";
 
 /** One thing at a time, with what went wrong. The desktop asks the owner before it does any of it. */
@@ -36,7 +38,28 @@ function useAsk() {
   return { busy, error, ask };
 }
 
-/** In the frame of every page: what the owner has to do before projects are the same everywhere. */
+/** Until Hub has asked the server a second time, so that a moment without a network says nothing. */
+const goneMs = 50_000;
+/** That the server doesn't answer, once it has lasted, or that the limit of the day is used up. */
+function useUnanswered(status: SyncStatus) {
+  const now = useNow();
+  const isGone = status.projects.some(({ state }) => state.is === "offline");
+  const [lasts, set] = useState(false);
+  useEffect(() => {
+    if (!isGone) return;
+    const timer = setTimeout(() => set(true), goneMs);
+    return () => {
+      clearTimeout(timer);
+      set(false);
+    };
+  }, [isGone]);
+  return isGone && !lasts ? undefined : unansweredNote(status, now);
+}
+
+/**
+ * In the frame of every page: that the projects that sync can't be changed now, and what the owner
+ * has to do before they are the same everywhere.
+ */
 export function SyncNote({ openSync }: { openSync: () => void }) {
   const status = useSync();
   const { busy, error, ask } = useAsk();
@@ -45,8 +68,10 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
   const unsaved = unsavedNote(status);
   const unreached = unreachedNote(status);
   const unconfirmed = unconfirmedNote(status);
+  const unanswered = useUnanswered(status);
   return (
     <>
+      {unanswered && <p className="alone">{unanswered}</p>}
       {text && (
         <>
           <p>

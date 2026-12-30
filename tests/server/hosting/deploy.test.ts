@@ -1,11 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { settingsIn, settingsOf } from "../../../apps/hosting/config";
 import { deploy, read } from "../../../apps/hosting/deploy";
 import { stage } from "../../../apps/hosting/stage";
-import { tagged } from "../../../apps/hosting/tag";
+import { Refused, sameAsTag, tagged } from "../../../apps/hosting/tag";
 import { runtimeDate } from "./host";
 import { checkout } from "./repo";
 
@@ -104,6 +113,105 @@ describe("a tag", () => {
     repo.more.push("secret.ts");
     expect(repo.git("status", "--porcelain")).toBe("");
     await expect(run(["server-1"])).rejects.toThrow("secret.ts");
+  });
+  test.skipIf(process.platform !== "win32")("Git never comes out of that folder", () => {
+    const System32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    copyFileSync(join(System32, "whoami.exe"), join(repo.root, "git.exe"));
+    repo.git("add", ".");
+    repo.git("commit", "--quiet", "-m", "With a program in it");
+    repo.git("tag", "server-5");
+    const commit = repo.git("rev-parse", "HEAD");
+    const [before, path] = [process.cwd(), process.env.PATH];
+    // This one makes Windows leave the folder out by itself.
+    vi.stubEnv("NoDefaultCurrentDirectoryInExePath", undefined);
+    process.chdir(repo.root);
+    try {
+      expect(tagged(repo.root, "server-5").commit).toBe(commit);
+      vi.stubEnv("PATH", `.;;${repo.root};${path}`);
+      expect(tagged(repo.root, "server-5").commit).toBe(commit);
+      vi.stubEnv("PATH", `.;${repo.root}`);
+      expect(() => tagged(repo.root, "server-5")).toThrow("so it isn't started. Install Git");
+      vi.stubEnv("PATH", ".");
+      expect(() => tagged(repo.root, "server-5")).toThrow("git isn't in any folder on your PATH");
+    } finally {
+      process.chdir(before);
+      vi.unstubAllEnvs();
+    }
+  });
+  test("Git starts nothing that its settings name", () => {
+    const ran = join(repo.root, "dist-server", "ran.txt");
+    const says = (what: string, then: string) =>
+      `sh -c 'echo ${what} >> "${ran.replaceAll("\\", "/")}"${then}'`;
+    mkdirSync(join(repo.root, "dist-server"), { recursive: true });
+    // A commit that says it is signed, since Git asks another program about those alone.
+    const text = `${repo.git("cat-file", "commit", "HEAD")}\n`;
+    const signature = "-----BEGIN PGP SIGNATURE-----\n \n made up\n -----END PGP SIGNATURE-----";
+    writeFileSync(
+      join(repo.root, "dist-server", "commit"),
+      text.replace("\n\n", `\ngpgsig ${signature}\n\n`),
+    );
+    const file = join("dist-server", "commit");
+    repo.git("update-ref", "HEAD", repo.git("hash-object", "-t", "commit", "-w", file));
+    repo.git("tag", "server-6");
+    repo.git("config", "log.showSignature", "true");
+    const gpg = join(repo.root, "dist-server", "gpg");
+    writeFileSync(gpg, `#!/bin/sh\necho gpg >> "${ran.replaceAll("\\", "/")}"\n`, { mode: 0o755 });
+    repo.git("config", "gpg.program", gpg);
+    repo.git("config", "hook.mine.event", "post-index-change");
+    repo.git("config", "hook.mine.command", says("hook", ""));
+    repo.git("config", "core.fsmonitor", says("watcher", ""));
+    repo.git("config", "filter.x.clean", says("filter", "; cat"));
+    repo.write(".git/info/attributes", "* filter=x\n");
+    const name = join(repo.root, "apps/server/cloudflare.ts");
+    const now = new Date(Date.now() + 5000);
+    utimesSync(name, now, now);
+    const tag = tagged(repo.root, "server-6");
+    expect(tag).toMatchObject({ subject: "The first server", inMain: false });
+    sameAsTag(repo.root, tag, [name]);
+    expect(existsSync(ran)).toBe(false);
+    repo.git("config", "includeIf.onbranch:x.path", "more");
+    expect(() => tagged(repo.root, "server-6")).toThrow("has an includeIf");
+  });
+  describe("nothing stands in for what the tag has", () => {
+    const name = "apps/server/cloudflare.ts";
+    /** The tree of the tag with something else in that file. */
+    const other = (hash: string) => {
+      const index = { env: { ...process.env, GIT_INDEX_FILE: join(repo.root, ".git", "other") } };
+      const run = (...args: string[]) =>
+        spawnSync("git", ["-C", repo.root, ...args], { encoding: "utf8", ...index }).stdout.trim();
+      run("read-tree", "HEAD");
+      run("update-index", "--cacheinfo", `100644,${hash},${name}`);
+      return run("write-tree");
+    };
+    const ways: Record<string, (hash: string) => void> = {
+      "a file": (hash) => repo.git("replace", `HEAD:${name}`, hash),
+      "a tree": (hash) => repo.git("replace", "HEAD^{tree}", other(hash)),
+      "a commit": (hash) =>
+        repo.git("replace", "HEAD", repo.git("commit-tree", other(hash), "-m", "Made up")),
+    };
+    test.each(Object.keys(ways))("%s", (way) => {
+      repo.git("tag", "server-7");
+      const honest = tagged(repo.root, "server-7");
+      const file = join(repo.root, name);
+      sameAsTag(repo.root, honest, [file]);
+      writeFileSync(join(repo.root, "dist-server-other"), "// Something else\n");
+      const hash = repo.git("hash-object", "-w", "dist-server-other");
+      rmSync(join(repo.root, "dist-server-other"));
+      ways[way]?.(hash);
+      // As somebody does who gets the tag. For Git, all is as it should be.
+      rmSync(file);
+      repo.git("checkout", "--quiet", "--force", "--detach", "server-7");
+      repo.git("reset", "--quiet", "--hard", "server-7");
+      expect(readFileSync(file, "utf8")).toContain("// Something else");
+      const all = () => sameAsTag(repo.root, tagged(repo.root, "server-7"), [file]);
+      expect(all).toThrow(Refused);
+      expect(() => sameAsTag(repo.root, honest, [file])).toThrow(
+        `These files aren't the ones in server-7: ${name}`,
+      );
+      // A file on its own shows only by what is in it, as Git goes by its size and time.
+      if (way !== "a file")
+        expect(() => tagged(repo.root, "server-7")).toThrow("isn't as it is in server-7");
+    });
   });
   test("other packages than the tag's are refused", async () => {
     repo.write("node_modules/.pnpm/lock.yaml", "packages: { other: 1 }\n");

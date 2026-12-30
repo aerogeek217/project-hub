@@ -31,8 +31,11 @@ export const accessOf = (name: string) =>
   `${Buffer.from(name.padEnd(4, "x")).toString("hex").slice(0, 8)}-1111-4222-8333-444455556666`;
 const everybody = { to: null, audience: "project" };
 
+/** Every catalog that was opened here, so that a file of tests can close them before it cleans up. */
+export const openStores: { close: () => void }[] = [];
 export async function computerAt(path: string, me: ComputerKey = newComputerKey()) {
   const store = await openCatalog(path, "linux", undefined, undefined, undefined, () => [home]);
+  openStores.push(store);
   const { sync } = store;
   const get = (id: string) => {
     const p = store.get(id);

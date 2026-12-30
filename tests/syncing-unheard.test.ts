@@ -33,7 +33,7 @@ test("a pause that doesn't reach a computer says so, until the code is entered t
   for (const at of all) await at.knows();
   await rounds(3, ...all);
   const here =
-    "This computer doesn't know “Laptop” and “Desk” yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.";
+    "This computer doesn't know “Laptop” and “Desk” yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more. Read each code on the screen of the computer it belongs to.";
   expect(await says(kitchen)).toEqual([undefined, here]);
   // Nothing is paused, so there is nothing to say on the others yet.
   for (const at of [desk, laptop]) expect(await says(at)).toEqual(quiet);
@@ -137,4 +137,51 @@ test("the window hears once a computer that it read as not confirmed turns out t
   await looks(laptop);
   expect(laptop.own.news).toBeGreaterThan(0);
   expect(await says(laptop)).toEqual(quiet);
+});
+
+test("what the server says of who is in doesn't take the note away", async () => {
+  const { server, desk, laptop, kitchen } = await three();
+  await desk.rejoins(laptop);
+  await looks(desk);
+  await confirms(laptop, desk);
+  for (const at of [desk, laptop, kitchen]) await at.knows();
+  await rounds(3, desk, laptop, kitchen);
+  pause(laptop, true);
+  await rounds(2, desk, laptop, kitchen);
+  type Listed = { key: string; name: string; removed?: number; removedBy?: string };
+  /** The computers as the server lists them to that one, with something changed. */
+  const listed = async (at: On, make: (one: Listed) => Listed[]) => {
+    const { signed } = server;
+    server.signed = async (...sent) => {
+      const reply = await signed(...sent);
+      reply.computers = (reply.computers as Listed[]).flatMap(make);
+      return reply;
+    };
+    await at.knows();
+    server.signed = signed;
+    await looks(at);
+    const { unreached, unconfirmed } = await statusOf(at);
+    return { unreached, unconfirmed };
+  };
+  const removed = { removed: Date.now(), removedBy: laptop.me.key };
+  const ways: ((name: string) => (one: Listed) => Listed[])[] = [
+    (name) => (one) => (one.name === name ? [] : [one]),
+    (name) => (one) => [one.name === name ? { ...one, ...removed } : one],
+    (name) => (one) => [one.name === name ? { ...one, name: "Somebody" } : one],
+  ];
+  const [honest, there] = [await statusOf(laptop), (await statusOf(kitchen)).unconfirmed];
+  expect([honest.unreached, there]).toEqual([["Kitchen"], ["Laptop", "Desk"]]);
+  for (const way of ways) {
+    expect(await listed(laptop, way("Kitchen"))).toEqual({ unreached: ["Kitchen"] });
+    // The kitchen went by the laptop before, and has that in writing. The desk's new key is new.
+    const { unconfirmed = [] } = await listed(kitchen, way("Laptop"));
+    expect([...unconfirmed].sort()).toEqual(["Desk", "Laptop"]);
+  }
+  // With nobody else in the list, a computer still knows that nobody hears it.
+  expect(await listed(laptop, (one) => (one.key === laptop.me.key ? [one] : []))).toEqual({
+    unreached: ["Kitchen"],
+  });
+  // Once the owner removes it, that is signed, and the note is over whatever the server lists.
+  await removes(server, laptop, kitchen, desk);
+  expect(await listed(laptop, ({ removed: _, ...one }) => [one])).toEqual({});
 });

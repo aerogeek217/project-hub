@@ -71,6 +71,10 @@ export const serverStop = z.enum([
   /** The code the owner entered to confirm one is this computer's, or none that joined has it. */
   "ownCode",
   "noneHas",
+  /** The code that was typed can be read out of a name that came through the server. */
+  "inName",
+  /** The server gave more names and titles than Hub keeps, so it can't look for the code in them. */
+  "tooMuch",
   "before",
   "many",
   /** So many ask to join already that the server takes no more. */

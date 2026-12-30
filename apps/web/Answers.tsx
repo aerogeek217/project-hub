@@ -88,7 +88,7 @@ export type Notice = {
 };
 /**
  * What the bar says of something else that was saved, a bug the owner reported or an idea they
- * added (B64). It stays until the next one, or until they close it, so Undo is there all the time.
+ * added (B64). It has the bar until the next one, until they close it, or until its time is over (B215).
  */
 export type Told = ToldLine & {
   text: string;

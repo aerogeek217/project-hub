@@ -38,9 +38,13 @@ export type Stage = {
 const most = 64 * 1024 * 1024;
 /** What reads the tag and decides what goes up has to be the tag's as well. */
 const own = [
-  ...["config.ts", "deploy.ts", "goes-back.mjs", "back.ts", "hub.mjs", "stage.ts", "tag.ts"],
-  "wrangler.jsonc",
-].map((name) => `apps/hosting/${name}`);
+  ...[
+    ...["config.ts", "deploy.ts", "goes-back.mjs", "back.ts", "hub.mjs", "stage.ts", "tag.ts"],
+    "wrangler.jsonc",
+  ].map((name) => `apps/hosting/${name}`),
+  // They find Git and start it.
+  ...["find.ts", "git.ts", "keys.ts"].map((name) => `apps/runner/${name}`),
+];
 
 /**
  * Builds into `dist-server/<name>`. With `back` the module that puts a project back to an earlier

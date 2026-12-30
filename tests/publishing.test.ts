@@ -14,7 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { build } from "esbuild";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import type { KeyVault } from "../apps/desktop/githubKeys";
 import {
@@ -26,6 +27,7 @@ import {
   publishAsked,
   publishingDesk,
 } from "../apps/desktop/publishing";
+import { readPlaceApart } from "../apps/desktop/readApart";
 import type { Project } from "../packages/contracts";
 import {
   type PublishingRequest,
@@ -52,7 +54,7 @@ import {
   siteKeyIn,
 } from "../packages/core/publishing";
 import { callOwner } from "../packages/platform/channel";
-import { type PublishError, readPlace } from "../packages/platform/publishing";
+import { PublishError, readPlace } from "../packages/platform/publishing";
 import { openCatalog } from "../packages/sqlite";
 
 const secret = "ab".repeat(32);
@@ -214,6 +216,7 @@ function hub(more: More = {}): Hub {
       project: (id) => projects.find((p) => p.id === id),
       review: () => h.standard,
       request: site.request,
+      read: readPlace,
       site: { waitMs: 1 },
       ...rest,
     }),
@@ -340,6 +343,7 @@ test("a project goes online with what the owner picked, and an update sends only
     project: () => madeUp("boat", "My Boat"),
     review: () => undefined,
     request: h.site.request,
+    read: readPlace,
   });
   expect(await next.request({ type: "status", projectId: "boat" }, h.asks)).toEqual({
     secure: true,
@@ -614,6 +618,133 @@ test.each(slowFiles)("a file with %s doesn't hold Hub up while it is searched", 
       expect(askedFromTop(path, all, () => false)).toBeUndefined();
       expect(performance.now() - start, `${path} ${all.slice(0, 20)}`).toBeLessThan(1500);
     }
+});
+
+test("Hub goes on while it reads what is published, also a file that takes long (B212)", async () => {
+  const script = join(dir, "inspection.cjs");
+  await build({
+    ...{ entryPoints: ["apps/desktop/inspection.ts"], outfile: script, logLevel: "error" },
+    ...{ bundle: true, platform: "node", target: "node24" },
+  });
+  const h = hub({ read: (place, signal) => readPlaceApart(place, signal, script) });
+  const at = await h.ready();
+  await h.publish();
+  /** The longest time in which nothing else had its turn. */
+  const longest = async <T>(run: () => Promise<T>) => {
+    let [most, last] = [0, performance.now()];
+    const look = () => {
+      const now = performance.now();
+      [most, last] = [Math.max(most, now - last), now];
+    };
+    const timer = setInterval(look, 5);
+    const said = await run().finally(() => clearInterval(timer));
+    look();
+    return { said, most };
+  };
+  const slow = "<a src=/b>".repeat(publishLimits.text / 10);
+  write(at, { "index.html": slow });
+  const looked = await longest(() => h.ask({ type: "look", projectId: "boat" }));
+  expect(looked.said).toMatchObject({ changed: true });
+  expect(looked.most).toBeLessThan(500);
+  const sent = await longest(() => h.publish());
+  expect(sent.said).toMatchObject({ changed: false });
+  expect(sent.most).toBeLessThan(500);
+  // Stopped while it reads, it ends at once.
+  write(at, { "index.html": `${slow} ` });
+  await h.ask({ type: "publish", projectId: "boat" });
+  const start = performance.now();
+  await h.ask({ type: "stop", projectId: "boat" });
+  expect(performance.now() - start).toBeLessThan(500);
+  expect(await h.over()).toMatchObject({ stopped: "stopped" });
+  // Why it can't publish comes through as before.
+  write(at, { "index.html": '<script src="/more.html"></script>', "more.html": "x" });
+  expect(await h.ask({ type: "look", projectId: "boat" })).toMatchObject({
+    ...{ stopped: "rooted", about: "index.html asks for /more.html" },
+  });
+  rmSync(at, { recursive: true });
+  expect(await h.ask({ type: "look", projectId: "boat" })).toMatchObject({ stopped: "missing" });
+  // A thread that can't start is no reason to wait forever.
+  const none = readPlaceApart({ kind: "folder", path: at }, undefined, join(dir, "none.cjs"));
+  await expect(none).rejects.toMatchObject({ reason: "moved" });
+}, 60_000);
+
+test("a project's files are read once at a time, however many ask (B212)", async () => {
+  let [now, most, all] = [0, 0, 0];
+  let isSlow = false;
+  let goes = () => {};
+  const h = hub({
+    async read(place, signal) {
+      all++;
+      most = Math.max(most, ++now);
+      try {
+        if (isSlow)
+          await new Promise<void>((resolve, reject) => {
+            goes = resolve;
+            signal?.addEventListener("abort", () => reject(new PublishError("stopped")));
+          });
+        return readPlace(place);
+      } finally {
+        now--;
+      }
+    },
+  });
+  await h.ready();
+  isSlow = true;
+  const before = all;
+  const asked = [1, 2, 3].map(() => h.ask({ type: "look", projectId: "boat" }));
+  await vi.waitFor(() => expect(now).toBe(1));
+  asked.push(h.ask({ type: "look", projectId: "boat" }));
+  // Publish doesn't wait for the look, and nobody hears that this one was given up.
+  expect(await h.ask({ type: "publish", projectId: "boat" })).toMatchObject({ sending: {} });
+  await vi.waitFor(() => expect(all).toBe(before + 2));
+  for (const state of await Promise.all(asked)) expect(state.stopped).toBeUndefined();
+  // Whoever asks meanwhile hears of the upload, and what the owner picks is read after it.
+  expect((await h.ask({ type: "look", projectId: "boat" })).sending).toBeDefined();
+  const chosen = h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect([now, most, all - before]).toEqual([1, 1, 2]);
+  isSlow = false;
+  goes();
+  expect((await chosen).stopped).toBeUndefined();
+  await h.over();
+  expect([now, most, all - before]).toEqual([0, 1, 3]);
+});
+
+test("a reading that never ends holds up nobody for good (B212)", async () => {
+  const other = { type: "choose", projectId: "other", kind: "folder", name: "other" } as const;
+  const boat = { type: "choose", projectId: "boat", kind: "folder", name: "boat" } as const;
+  const read: string[] = [];
+  let hangs = false;
+  const more = {
+    read: (place: { kind: "folder" | "file"; path: string }) => {
+      read.push(place.path);
+      return hangs ? new Promise<never>(() => {}) : readPlace(place);
+    },
+  };
+  const h = hub(more);
+  const at = await h.ready();
+  expect((await h.ask(other)).stopped).toBeUndefined();
+  hangs = true;
+  const first = h.ask(boat);
+  await vi.waitFor(() => expect(read).toHaveLength(3));
+  // An upload waits for that, and ends when the owner stops it. Then other projects have their turn.
+  expect((await h.ask({ type: "publish", projectId: "boat" })).sending).toBeDefined();
+  expect((await h.ask({ type: "stop", projectId: "boat" })).stopped).toBe("stopped");
+  hangs = false;
+  await h.ask({ type: "publish", projectId: "other" });
+  await vi.waitFor(() => expect(h.site.online.has("other")).toBe(true));
+  expect(read).toHaveLength(4);
+  // What the owner picks next ends the one before.
+  expect((await h.ask(boat)).stopped).toBeUndefined();
+  expect((await first).stopped).toBe("stopped");
+  // One that nobody stops ends by itself, so the others don't hear forever that Hub is busy.
+  hangs = true;
+  const slow = hub({ ...more, readMs: 50 });
+  slow.picks = at;
+  expect((await slow.publish()).stopped).toBe("slow");
+  expect(await slow.ask({ type: "look", projectId: "boat" })).toMatchObject({ stopped: "slow" });
+  hangs = false;
+  expect((await slow.publish()).stopped).toBeUndefined();
 });
 
 test("a project that is online says so when its files stop working under its address", async () => {
@@ -952,6 +1083,7 @@ test("another program can't change what the owner picked", async () => {
       project: () => madeUp("boat", "My Boat"),
       review: () => undefined,
       request: h.site.request,
+      read: readPlace,
     }).request({ type: "status", projectId: "boat" }, h.asks);
   expect((await next()).place?.name).toBe("boat");
   const evil = { domain, name: "boat", kind: "folder", path: "/private" };

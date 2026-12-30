@@ -32,7 +32,7 @@ import { workspace } from "../../packages/core/work";
 import { useInSheet } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { demo } from "./catalog";
-import { useKept } from "./DiscussionForm";
+import { isKept, useKept } from "./DiscussionForm";
 import { firstClick } from "./press";
 import { Said } from "./Said";
 import { Config, Options, useNames } from "./Settings";
@@ -81,9 +81,14 @@ type Props = {
   /** The field for a reason, above the buttons, and the way to it, below them. */
   reason?: { field: ReactNode; open: ReactNode };
 };
+/** Where what they chose for a new one is kept until they answer. */
+const chosenIn = (project: string, item: string) => `chosen:${project}:${item}`;
+/** Whether they chose something else for it than what stands there by itself (B211). */
+export const hasChosen = (project: string, item: string) =>
+  ["priority", "epic"].some((what) => isKept(`${chosenIn(project, item)}:${what}`));
 /** What they chose is there when they come back to the page of the issue, as what they typed is. */
 function useChosen(name: string, keeps: boolean) {
-  const kept = useKept<string | undefined>(`chosen:${name}`, undefined);
+  const kept = useKept<string | undefined>(name, undefined);
   const here = useState<string>();
   return keeps ? kept : here;
 }
@@ -102,8 +107,9 @@ export function WorkOnThis(props: Props) {
   const { items } = workspace(project);
   const call = advice?.call;
   const own = item.priority ?? project.priority;
-  const [priority, setPriority] = useChosen(`${project.id}:${item.id}:priority`, inSheet);
-  const [epic, setEpic] = useChosen(`${project.id}:${item.id}:epic`, inSheet);
+  const chosen = chosenIn(project.id, item.id);
+  const [priority, setPriority] = useChosen(`${chosen}:priority`, inSheet);
+  const [epic, setEpic] = useChosen(`${chosen}:epic`, inSheet);
   const [box, setBox] = useState<"merge" | "epic">();
   const { open, setOpen, box: menu, toggle, pick } = usePopup();
   /** Where it would go when the owner chooses nothing: what is suggested, else where it is. */
@@ -203,7 +209,10 @@ export function WorkOnThis(props: Props) {
       <div className="work-rows">
         <label>
           <span>Priority</span>
-          <select value={priority ?? own} onChange={(e) => setPriority(e.target.value)}>
+          <select
+            value={priority ?? own}
+            onChange={({ target: { value } }) => setPriority(value === own ? undefined : value)}
+          >
             {!priorities.some((one) => one.id === own) && (
               <option value={own}>{display(priorities, own)}</option>
             )}
@@ -215,7 +224,12 @@ export function WorkOnThis(props: Props) {
             <span>
               Epic <small>optional</small>
             </span>
-            <select value={under} onChange={(e) => setEpic(e.target.value)}>
+            <select
+              value={under}
+              onChange={({ target: { value } }) =>
+                setEpic(value === (start ?? "") ? undefined : value)
+              }
+            >
               <option value="">None</option>
               {places.map((one) => (
                 <option key={one.id} value={one.id}>

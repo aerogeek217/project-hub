@@ -95,6 +95,7 @@ import { chooseProfile, profileTitle } from "./profile";
 import { projectsDesk, saveReply } from "./projects";
 import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
+import { readPlaceApart } from "./readApart";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
 import { agentsHere, rulesFor } from "./sharing";
@@ -319,13 +320,11 @@ app
         const p = link && store.get(link.projectId);
         return p ? { projectId: p.id, project: p.title } : null;
       },
-      confirm: async ({ action, message, detail }) => {
+      confirm: async ({ message, detail, yes }) => {
         if (smoke || win.isDestroyed()) return false;
         const result = await dialog.showMessageBox(win, {
-          type: "warning",
-          message: `Allow Claude Code to use ${action}?`,
-          detail: `${message}\n\n${detail}`.slice(0, 4000),
-          buttons: ["Cancel", "Allow"],
+          ...{ type: "warning", message, detail },
+          buttons: yes ? ["Cancel", yes] : ["Close"],
           defaultId: 0,
           cancelId: 0,
         });
@@ -471,6 +470,7 @@ app
       rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
       backup: async () => void (await saveBackup(path, "manual", store.doubt)),
       removed: joined.removed,
+      heard: joined.heard,
       changed: () => news(),
       failed: (error) => console.error(error),
       isActive: () => win.isFocused() || agents.isUsed(),
@@ -506,6 +506,7 @@ app
       project: store.get,
       review: () => store.preferences().review,
       request: smoke ? askGithub : fetch,
+      read: readPlaceApart,
     });
     win.once("closed", () => publishing.close());
     ipcMain.handle("portfolio:publishing", async (event, ...args) => {

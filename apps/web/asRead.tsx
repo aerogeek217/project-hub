@@ -46,6 +46,8 @@ export type Stop = {
   label?: string;
   /** The row of the Inbox that it leads to. */
   next?: string;
+  /** Who did what, for when the page itself has gone from an empty Inbox (B211). */
+  said?: string;
 };
 /**
  * Why the buttons around it do nothing, and the way on. While there is a reason no button in its

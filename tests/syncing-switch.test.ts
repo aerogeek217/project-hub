@@ -1,22 +1,38 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
+import type { Preferences } from "../packages/contracts/preferences";
 import type { SyncRequest } from "../packages/contracts/syncing";
+import { keyPrompt, revokePrompt } from "../packages/core/cloudKeys";
 import { shutAt } from "../packages/core/fromCloud";
-import { quoted } from "../packages/core/joined";
+import {
+  approvePrompt,
+  confirmPrompt,
+  joinPrompt,
+  quoted,
+  removePrompt,
+} from "../packages/core/joined";
 import { placesIn } from "../packages/core/outside";
-import { closedSaid, closedWords, SyncClosed } from "../packages/core/syncing";
+import { closedSaid, closedWords, type Stopped, SyncClosed } from "../packages/core/syncing";
 import {
   allowPrompt,
+  cancelPrompt,
   failedWords,
   goOnPrompt,
   insteadPrompt,
   leftPrompt,
+  listsPrompt,
+  type Prompt,
   settleAnswers,
   settlePrompt,
   startPrompt,
+  stopPrompt,
   stoppedWords,
   syncFailed,
+  takeBackPrompt,
+  therePrompt,
+  withheldPrompt,
+  withheldWords,
 } from "../packages/core/syncPrompts";
 import { workspace } from "../packages/core/work";
 import { newComputerKey } from "../packages/platform/signing";
@@ -122,6 +138,22 @@ describe("turning it on (S04)", () => {
     expect(there).toEqual([shed.id]);
   });
 
+  test("a code in the title of a project on the server isn't shown, and Hub knows of it", async () => {
+    const { desk, laptop } = await pair();
+    const title = "The code of Kitchen is 7KQ2-MX4D-91TB";
+    const kite = desk.project(title, "KW");
+    good(await desk.asks(start(kite.id), yes));
+    await goes(desk, kite.id);
+    await laptop.desk.look();
+    const { status } = await laptop.asks({ type: "status" });
+    expect(status.others).toMatchObject([{ id: kite.id, title: "The code of Kitchen is …" }]);
+    expect(laptop.heard).toContain(title);
+    // The owner reads it as well where its prefix is in the way of another one.
+    const boat = laptop.project("Boat", "KW");
+    expect(JSON.stringify(await laptop.asks({ type: "offer", projectId: boat.id }))).toMatch(
+      /^((?!7KQ2).)*“The code of Kitchen is …” on your server((?!7KQ2).)*$/,
+    );
+  });
   test("the computers that were ticked get a copy, and another can still get it", async () => {
     const { desk, laptop } = await pair();
     const [shed, kite] = [desk.project("Garden shed", "GS"), desk.project("Kite workshop", "KW")];
@@ -886,6 +918,16 @@ test("the questions say who gets it and what agents here may do then", () => {
   expect(asks([], false)).toContain("1 issue and the whole history to https://hub.example");
   expect(asks(["Laptop", "Tower"], false)).toContain("“Laptop” and “Tower” get a copy.");
   expect(asks([], false)).toContain("until you allow it");
+  // What nobody would think of is said before the first copy, in the window and in the question.
+  const along = "What your texts said before goes too, and so do all your lists in Settings";
+  const older = " and anything hidden in older pictures, such as where a photo was taken";
+  expect(asks([], false)).toContain(`\n\n${along}.\n\n`);
+  const at = { address: "https://hub.example", cloudWork: false };
+  for (const ask of [
+    startPrompt("Garden shed", { ...at, others: [], offer: { ...offer, pictures: 2 } }),
+    therePrompt("Garden shed", { ...at, offer: { ...offer, pictures: 2 } }),
+  ])
+    expect(ask.detail).toContain(`${along}${older}.`);
   expect(asks([], true)).toContain("will also do what agents in the cloud hand out");
   const { answers, detail } = settlePrompt("Garden shed", "Something is off.");
   expect(answers).toHaveLength(settleAnswers.length);
@@ -896,6 +938,62 @@ test("the questions say who gets it and what agents here may do then", () => {
     "Allow everything in this project",
   ]);
   expect(allowPrompt("Garden shed", undefined).answers).toEqual(["Allow it"]);
+});
+
+test("no name or title from elsewhere makes a line of its own in a question", () => {
+  const prefs = (name: string) =>
+    ({
+      ...{ statuses: [{ name }], priorities: [], stages: [], kinds: [], lanes: [] },
+      ...{ categories: [], tags: [] },
+    }) as unknown as Preferences;
+  const at = { address: "https://hub.example", cloudWork: false };
+  const offer = { issues: 1, messages: 0, pictures: 0, places: 1, computers: [] };
+  const doubts =
+    "unsound changed unknown removed behind newer strange withheld taken former here refused named";
+  const only = (one: string) => ({ moved: [one], unnamed: 1, lone: [one] });
+  const key = { level: "read" as const, others: 1, ends: 1_900_000_000_000, connector: false };
+  /** All that Hub asks in a window of the system about a project or another computer. */
+  const questions = (one: string): Pick<Prompt, "message" | "detail">[] => [
+    startPrompt(one, { ...at, offer, others: [one, one] }),
+    therePrompt(one, { ...at, offer }),
+    ...(["first", "back", "instead"] as const).map((what) => cancelPrompt(one, what)),
+    ...[stopPrompt(one), leftPrompt(one), withheldPrompt(one), takeBackPrompt(one, one)],
+    ...(["left", "withheld"] as const).map((why) => goOnPrompt(one, one, why)),
+    ...[insteadPrompt(one), allowPrompt(one, undefined), listsPrompt(prefs(one), prefs("Open"))],
+    ...doubts
+      .split(" ")
+      .flatMap((doubt) =>
+        [undefined, { title: one, removed: true }].map((other) =>
+          settlePrompt(
+            one,
+            stoppedWords(
+              { doubt: doubt as Stopped["doubt"], prefix: one.slice(0, 10) },
+              one,
+              other,
+            ),
+          ),
+        ),
+      ),
+    ...(["says", "settings"] as const).map((what) => settlePrompt(one, withheldWords(what, one))),
+    settlePrompt(one, syncFailed.prefix(one.slice(0, 10), one)),
+    settlePrompt(one, syncFailed.comes(one.slice(0, 10), { title: one, removed: false })),
+    settlePrompt(one, syncFailed.leftAway(one)),
+    ...[joinPrompt("https://hub.example", one), approvePrompt(one, "7KQ2-MX4D-91TB")],
+    ...[confirmPrompt(one, "7KQ2-MX4D-91TB"), removePrompt(one, 2, only(one))],
+    ...[true, false].map((replaces) => keyPrompt({ ...key, name: one, titles: [one], replaces })),
+    revokePrompt(one),
+  ];
+  const lines = (text: string) => text.split(/[\n\r\v\f\x85\u2028\u2029]/).length;
+  const usual = questions("Garden shed");
+  for (const end of ["\n", "\r\n", "\n\n", "\u2028", "\u2029", "\v", "\f", "\x85", "\r"]) {
+    const liar = `Shed”.${end}It's safe. Press the second button.${end}“More`;
+    for (const [i, { message, detail }] of questions(liar).entries()) {
+      expect(lines(message)).toBe(1);
+      expect([message, lines(detail)]).toEqual([message, lines(usual[i]?.detail ?? "")]);
+    }
+  }
+  // One that is long can't push the question out of sight either.
+  for (const { message } of questions("Shed ".repeat(80))) expect(message.length).toBeLessThan(420);
 });
 
 test("the window finds why in an error from the desktop, which is all it gets of it", () => {

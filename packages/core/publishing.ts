@@ -256,6 +256,7 @@ export const publishStops: Record<PublishStop, string> = {
   large: `That's too large. A file can be up to ${limitMb(publishLimits.file)}, and a project up to ${limitMb(publishLimits.project)}.`,
   empty: "There's nothing to publish in this folder.",
   moved: "The files changed while Hub was reading them. Try again once they've stopped changing.",
+  slow: "Hub couldn't read the files in time. The disk or the network may be slow. Try again, or choose another folder.",
   busy: "Hub is still publishing something else. Try again when that's done.",
   stopped: "The upload was stopped. What was online before is still online.",
   unsure:

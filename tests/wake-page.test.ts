@@ -57,7 +57,10 @@ async function desk(o: { lead?: boolean; silent?: boolean } = {}) {
   const who = () => whoWords(row().who);
   return { ...b, id, call, edit, project, item, inbox, needs, row, page, letGo, note, who, goesBy };
 }
-const time = "9:00\\sAM|2:00\\sPM";
+/** Nine o'clock, as this computer's own time zone shows it. */
+const time = new Date(nine)
+  .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+  .replace(/\s/, "\\s");
 
 test("what an agent has to wake for says so in the list, on the board and on its page (B182)", async () => {
   const d = await desk();

@@ -107,7 +107,7 @@ Pictures from agents. The rules are in SECURITY under Evaluation images.
 - **One bad picture refuses the whole write,** so the agent fixes it at once and the owner finds no gap.
 - **Hub reads headers with a parser of its own** and never decodes in main. That needs no new dependency.
 - **A process of its own does the deleting,** from inside the checked folder. Deleting by path could be led out of `_hub` by swapping a folder for a link, and a test did that.
-- **Keep takes the bytes the owner saw,** up to 4 MiB, because Hub backs up daily and never deletes a backup.
+- **Keep takes the picture the owner saw,** up to 4 MiB, because Hub backs up daily and never deletes a backup. What doesn't show in it goes (B212): kept pictures go into backups and to the server, and a photo can say where it was taken. Main puts the file together from the parts that it knows. Saving it anew on a canvas was turned down, since a JPEG gets worse each time and main couldn't tell whether the window had done it. The comment with the digest of the original needs no new data format, and an older Hub shows such a picture as changed after it was sent. Pictures kept before stay as they are, because the history names each by its digest.
 - **Pictures are drawn on a canvas,** so the page's content policy stays strict. A picture opens whole, and a pair at one size, so nothing jumps when the owner flips between them.
 - **Rows say "2 pictures"** and show none. Thumbnails would read many files at each visit and say little.
 - **Turned down:** sending pictures through the tool call, and copying from a path the agent names.

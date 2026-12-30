@@ -62,10 +62,10 @@ test("the same Undo stays after an approval is saved, and brings the check back 
   await expect(undo(page)).toBeFocused();
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
   await expect(answers(page)).toContainText("You approved OS-5. It's closed now.");
-  // Nothing takes it away: neither time nor something an agent does elsewhere.
+  // What an agent does elsewhere doesn't take it away.
   hub.pad.issue("Print the legend");
   hub.changed();
-  await page.waitForTimeout(9000);
+  await page.waitForTimeout(3000);
   await expect(undo(page)).toBeVisible();
   expect(speed(hub).item().stage).toBe("Done");
   await undo(page).click();
@@ -86,6 +86,53 @@ test("the same Undo stays after an approval is saved, and brings the check back 
   await press(page, "Send back");
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close", "undo", "return"]);
   await expect(undo(page)).toBeVisible();
+});
+
+test("the message goes by itself after a while, and Undo is on the issue then (B215)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const hub = await openInbox(page);
+  const line = answers(page).locator(".answer");
+  const after = (ms: number) => page.clock.runFor(ms);
+  const away = () => page.mouse.move(640, 200);
+  await openRow(page, "Speed control");
+  await press(page, "Approve and close");
+  await after(5_000);
+  await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
+  await expect(answers(page)).toContainText("You approved OS-5. It's closed now.");
+  // It stays while the mouse is on it, and goes soon after.
+  await line.hover();
+  await after(30_000);
+  await expect(undo(page)).toBeVisible();
+  // What an agent does is news, which has its own time.
+  const next = hub.orbit.issue("Show the speed", { dependencies: [speed(hub).id] });
+  hub.orbit.claim(next, 0);
+  hub.changed();
+  await after(1_000);
+  await expect(answers(page)).toContainText("Builder has already started on OS-6");
+  await away();
+  await after(8_000);
+  await expect(line).toBeVisible();
+  await after(3_000);
+  await expect(line).toHaveCount(0);
+  await expect(page.locator("body")).not.toBeFocused();
+  // The answer before is as undoable as it was.
+  await openRow(page, "Volume jumps");
+  await press(page, "Add to backlog");
+  await after(1_000);
+  await expect(answers(page)).toContainText("You added MP-2 to the backlog.");
+  await away();
+  await after(12_000);
+  await expect(line).toHaveCount(0);
+  await openIssue(page, "MP-2");
+  await last(page).getByRole("button", { name: "Undo" }).click();
+  await after(1_000);
+  await expect(answers(page)).toContainText("Undone.");
+  expect(types(hub.pad)).toEqual(["triage", "undo"]);
+  await away();
+  await after(12_000);
+  await expect(line).toHaveCount(0);
 });
 
 test("what the owner had typed is in the form again (B166)", async ({ page }) => {

@@ -4,7 +4,7 @@ import { type AgentKey, cloudServerName } from "../contracts/keys";
 import type { Level } from "../contracts/server";
 import { isWindows } from "./connect";
 import { atTime, dayOf } from "./dates";
-import { quoted } from "./joined";
+import { named, quoted } from "./joined";
 import { nameList } from "./runningWork";
 
 /*
@@ -72,9 +72,7 @@ const inProjects = (titles: readonly string[], others: number) => {
   return nameList([...titles.map(quoted), ...more], 12);
 };
 export const keyPrompt = (o: Asked) => ({
-  message: o.replaces
-    ? `Replace the key of ${quoted(o.name)}?`
-    : `Make a key for ${quoted(o.name)}?`,
+  message: o.replaces ? `Replace the key of ${named(o.name)}?` : `Make a key for ${named(o.name)}?`,
   detail: [
     ...(o.replaces
       ? [
@@ -87,7 +85,7 @@ export const keyPrompt = (o: Asked) => ({
   yes: o.replaces ? "Replace the key" : "Make the key",
 });
 export const revokePrompt = (name: string) => ({
-  message: `Revoke the key of ${quoted(name)}?`,
+  message: `Revoke the key of ${named(name)}?`,
   detail:
     "Its next call is refused. What it wrote stays. If it's working on an issue, someone else can take that once its claim has run out, or at once if you take the work back.",
   yes: "Revoke",
@@ -101,7 +99,7 @@ function computerOf(key: string | undefined, { mine, computers }: Made): string 
   if (key === mine) return "this computer";
   const one = computers.find((computer) => computer.key === key);
   if (!one) return "another computer";
-  return `${quoted(one.name)}${one.removed === undefined ? "" : ", which was removed since"}`;
+  return `${named(one.name)}${one.removed === undefined ? "" : ", which was removed since"}`;
 }
 const onlyFrom = ({ addresses }: AgentKey) => {
   if (!addresses) return "";
@@ -141,7 +139,7 @@ export function newKeys(state: ServerState | undefined): AgentKey[] {
 export function newKeysText(news: readonly AgentKey[], now: number): string {
   const say = (of: readonly AgentKey[], text: (one: boolean) => string) => {
     const names = nameList(
-      of.map(({ name }) => quoted(name)),
+      of.map(({ name }) => named(name)),
       2,
     );
     return of.length ? [`${names} ${text(of.length === 1)}`] : [];

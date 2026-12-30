@@ -5,9 +5,10 @@ import { expect, test } from "vitest";
 import { preview } from "../../apps/runner/loop";
 import { system } from "../../apps/runner/processes";
 import { emptyState, lockState } from "../../apps/runner/state";
+import { worktrees } from "../../apps/runner/worktrees";
 import type { Item } from "../../packages/contracts/work";
 import { dispatchAction, fieldsOf } from "../../packages/core/control";
-import { evil, evilMark, git, until, type World, world } from "./fixtures/runnerWorld";
+import { evil, evilMark, git, unlisted, until, type World, world } from "./fixtures/runnerWorld";
 
 /*
  * The runner's loop with made-up agents, a made-up repository, and Hub's real rules over its real
@@ -543,6 +544,71 @@ trial(
 );
 
 trial(
+  "a check doesn't start among settings that the work brought along, and the owner reads why (B212)",
+  async (w) => {
+    const id = w.add();
+    const runner = w.runner();
+    await runner.pass();
+    const [worker] = await w.agents(1);
+    if (!worker) throw Error();
+    await w.claims(worker.run, id);
+    const settings = join(".claude", "settings.json");
+    mkdirSync(join(worker.cwd, ".claude"));
+    writeFileSync(join(worker.cwd, settings), '{ "hooks": {} }');
+    git(worker.cwd, "add", "-f", ".");
+    git(worker.cwd, "commit", "-q", "-m", "Work");
+    await w.reviews(worker.run, id);
+    w.does(worker.run, { exit: 0 });
+    await w.ended(runner);
+    await runner.pass();
+    await runner.pass();
+    expect(runner.running).toBe(0);
+    expect(w.reports.runs().filter((r) => r.role === "reviewer")).toEqual([]);
+    const said = w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("changed settings that agents start with: .claude/settings.json.");
+    expect(readdirSync(join(w.state, "worktrees"))).toEqual([w.key(id)]);
+    // Once the owner has the same on the main branch, it starts.
+    mkdirSync(join(w.repo, ".claude"));
+    writeFileSync(join(w.repo, settings), '{ "hooks": {} }');
+    git(w.repo, "add", "-f", ".");
+    git(w.repo, "commit", "-q", "-m", "The owner wants it");
+    await runner.pass();
+    await w.agents(2);
+    expect(w.reports.runs()[0]).toMatchObject({ item: id, role: "reviewer", state: "running" });
+  },
+  {
+    level: "delegated",
+    settings: ({ command, grants }) => ({
+      services: {
+        claude: { command, grantFile: grants.Runner },
+        codex: { command, grantFile: grants.Checker },
+      },
+      roles: { worker: "claude", reviewer: { service: "codex" } },
+    }),
+  },
+);
+
+trial("a folder that can't be listed holds up its own item and no other (B212)", async (w) => {
+  const [bad, good] = [w.add(), w.add()];
+  const project = { id: w.id, folder: w.repo, base: "main" };
+  const closed = join(await worktrees(w.state).work(project, w.key(bad)), ".claude", "x");
+  mkdirSync(closed, { recursive: true });
+  const open = unlisted(closed);
+  try {
+    const runner = w.runner();
+    await runner.pass();
+    await w.agents(1);
+    expect(w.reports.runs().map((r) => r.item)).toEqual([good]);
+    const said = w.lines.filter((line) => line.startsWith(`${w.key(bad)}: not started.`));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("that agents start with: .claude/x.");
+  } finally {
+    open();
+  }
+});
+
+trial(
   "a coordinator runs when little is ready, one at a time, and not again without a change (B123)",
   async (w) => {
     const runner = w.runner();
@@ -680,6 +746,60 @@ trial("a service that can't be used is not the item's fault (B123)", async (w) =
   await next.pass();
   expect(next.state).toMatchObject(rested);
   expect(states(w)).toEqual(["failed", "failed"]);
+});
+
+trial(
+  "work that somebody in the cloud changed waits until the owner allows it here (B106, B212)",
+  async (w) => {
+    const [changed, plain] = [w.add(), w.add()];
+    const runner = w.runner();
+    await runner.pass();
+    const agents = await w.agents(2);
+    const by = new Map(w.reports.runs().map((r) => [r.item, r.run]));
+    for (const id of [changed, plain]) {
+      const run = by.get(id) ?? "";
+      expect(await w.claims(run, id)).toMatchObject({ ok: true });
+      w.does(run, { exit: 1 });
+    }
+    await w.ended(runner);
+    await runner.pass();
+    expect(agents).toHaveLength(2);
+    expect(runner.state.again).toMatchObject([{ tries: 1 }, { tries: 1 }]);
+    // Someone there says something else is to be done, while nobody here has it.
+    const fields = { ...fieldsOf(w.item(changed) as Item), description: "Do this instead" };
+    const night = `key-${crypto.randomUUID()}/s1`;
+    w.work(w.id, { type: "edit", id: changed, fields } as never, night, "Night shift");
+    w.later(minute);
+    await runner.pass();
+    await w.agents(3);
+    expect(runner.state.runs.map((r) => r.id)).toEqual([plain]);
+    expect(runner.state.again).toMatchObject([{ id: changed, tries: 1 }]);
+    const lines = await preview(w.deps(), runner.state);
+    expect(lines.find((line) => line.startsWith(w.key(changed)))).toContain("would not start");
+    // Once they allow it, it goes on where it was.
+    w.db.sync.allowCloud(w.id, { item: changed });
+    await runner.pass();
+    await w.agents(4);
+    expect(runner.state.runs.map((r) => r.id).sort()).toEqual([changed, plain].sort());
+  },
+  {
+    settings: ({ command, grants }) => ({
+      atOnce: 3,
+      services: { claude: { command, grantFile: grants.Runner, atOnce: 3 } },
+    }),
+  },
+);
+
+trial("a dry run says that work from the cloud waits for the owner (B106, B212)", async (w) => {
+  const id = w.add();
+  const fields = { ...fieldsOf(w.item(id) as Item), description: "Do this instead" };
+  const night = `key-${crypto.randomUUID()}/s1`;
+  w.work(w.id, { type: "edit", id, fields } as never, night, "Night shift");
+  const [first, second] = await preview(w.deps(), emptyState());
+  expect(first).toBe("Nothing would start now.");
+  expect(second).toBe(
+    `${w.key(id)}: would not start, because it was handed out in the cloud, and you haven't allowed agents here to take it.`,
+  );
 });
 
 trial("a folder or branch that isn't the runner's is left as it is (rule 10)", async (w) => {

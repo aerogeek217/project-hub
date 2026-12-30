@@ -511,13 +511,31 @@ export function trustingDesk(o: TrustingOptions) {
     return goes;
   }
   /**
-   * The others that the server lists and that weren't removed, once this computer shares a pause with
-   * them. It still does so after the last project stopped syncing here.
+   * The names of the others that are in, by their keys. What computers signed says who that is: one
+   * that counts here, and one that counted until whoever had let it in was out. The server can only add
+   * to those. One that it leaves out or calls removed is in as long as nobody signed that it's out.
    */
-  function sharedWith(): JoinedComputer[] {
+  function others(): ReadonlyMap<string, string> {
     const had = load();
-    if (!had || (!basis(had) && !shared().length)) return [];
-    return o.computers().filter(({ key, removed }) => key !== had.key && removed === undefined);
+    if (!had) return new Map();
+    const said = saidIn(had.lists);
+    const out = new Set(said.flatMap(({ kind, about }) => (kind === "removes" ? [about] : [])));
+    const isMine = (key: string) => key === had.key || had.former.some((one) => one.key === key);
+    const listed = o.computers().filter(({ removed }) => removed === undefined);
+    const all = new Map(listed.map(({ key, name }) => [key, name]));
+    for (const { kind, about, name } of said)
+      if (kind === "trusts" && !out.has(about) && !trusted().has(about)) all.set(about, name);
+    for (const [key, { name }] of trusted()) if (isIn(key) && name) all.set(key, name);
+    for (const key of all.keys()) if (isMine(key) || trusted().get(key)?.until) all.delete(key);
+    return all;
+  }
+  /**
+   * The same, once this computer shares a pause with them. It still does so after the last project
+   * stopped syncing here.
+   */
+  function sharedWith(): ReadonlyMap<string, string> {
+    const had = load();
+    return had && (basis(had) || shared().length) ? others() : new Map();
   }
 
   /** In which projects here each computer signed something. */
@@ -789,10 +807,8 @@ export function trustingDesk(o: TrustingOptions) {
     if (!had || basis(had)?.settings.key !== had.key) return false;
     // Nobody knows it before the server has said who confirmed whom.
     if (!confirms) return false;
-    const all = trusted();
-    const isGone = (key: string) => key === had.key || !!all.get(key)?.until;
-    const others = o.computers().filter(({ key, removed }) => !removed && !isGone(key));
-    return others.length > 0 && !others.some(({ key }) => confirms?.has(key));
+    const all = [...others().keys()];
+    return all.length > 0 && !all.some((key) => confirms?.has(key));
   }
   /**
    * The settings that this computer went by came from one that had been removed by then, or it put
@@ -1909,13 +1925,11 @@ export function trustingDesk(o: TrustingOptions) {
      */
     unreached: (): string[] =>
       o.own.paused()
-        ? sharedWith().flatMap(({ key, name }) =>
-            isIn(key) && !confirms?.has(key) && !goesByThis(key) ? [name] : [],
-          )
+        ? [...sharedWith()].flatMap(([key, name]) => (isIn(key) && !goesByThis(key) ? [name] : []))
         : [],
-    /** The names of those in the server that nobody who counts here has confirmed. */
+    /** The names of those that nobody who counts here has confirmed. */
     unconfirmed: (): string[] =>
-      sharedWith().flatMap(({ key, name }) => (trusted().has(key) ? [] : [name])),
+      [...sharedWith()].flatMap(([key, name]) => (trusted().has(key) ? [] : [name])),
     /** Whether this one may take a copy: it was let in, and knows how far everything is since then. */
     canBegin(joined: number): boolean {
       const had = load();

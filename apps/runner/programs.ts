@@ -3,9 +3,8 @@ import { keyPattern } from "./choose";
 import { type Program, projectIdPattern, type Role, type Service } from "./settings";
 
 /**
- * What the runner knows of Claude Code and Codex (B122, B123): how each is started, what it may
- * not inherit, and how it says that it met a usage limit. docs/runner.md says which of it the
- * makers document.
+ * What the runner knows of Claude Code and Codex (B122, B123): how each is started, and how it says
+ * that it met a usage limit. docs/runner.md says which of it the makers document.
  */
 
 /** The branch of an item's work. The key is checked before it gets here. */
@@ -110,36 +109,6 @@ export function programArguments(
         ...runArguments("claude-code", connect),
       ]
     : ["exec", "--json", told, ...own, ...runArguments("codex", connect)];
-}
-
-const keyNames = new Set(
-  "ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_AWS_API_KEY AWS_BEARER_TOKEN_BEDROCK OPENAI_API_KEY CODEX_API_KEY".split(
-    " ",
-  ),
-);
-/** These send Claude to a cloud provider that bills for each use. */
-const clouds = /^(?:CLAUDE_CODE_USE_(?:BEDROCK|VERTEX|FOUNDRY|MANTLE|GATEWAY|ANTHROPIC_[A-Z_]+))$/;
-/** A run must not speak for another session, use another grant or work in another repository. */
-const others = new Set(
-  "PROJECT_HUB_GRANT PROJECT_HUB_SESSION CLAUDE_CODE_SESSION_ID CLAUDECODE CLAUDE_CODE_ENTRYPOINT ELECTRON_RUN_AS_NODE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX".split(
-    " ",
-  ),
-);
-/**
- * The environment a run gets: the runner's own without API keys and paid providers, so that a
- * run can't become a bill unnoticed (rule 7). `left` names the keys and providers taken out.
- */
-export function programEnv(from: NodeJS.ProcessEnv, allowKeys: boolean) {
-  const env: NodeJS.ProcessEnv = {};
-  const left: string[] = [];
-  for (const [name, value] of Object.entries(from)) {
-    // Windows doesn't care how the name of a variable is written.
-    const upper = name.toUpperCase();
-    if (others.has(upper)) continue;
-    if ((keyNames.has(upper) && !allowKeys) || clouds.test(upper)) left.push(name);
-    else env[name] = value;
-  }
-  return { env, left: left.sort() };
 }
 
 export type Limit = {

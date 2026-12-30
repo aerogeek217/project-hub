@@ -1,9 +1,10 @@
 import type { Preferences } from "../contracts/preferences";
 import type { SyncOffer } from "../contracts/syncing";
-import { quoted } from "./joined";
+import { named, quoted } from "./joined";
+import { plainLine } from "./plainLine";
 import { listed } from "./requests";
 import { type Closed, closedWords, type Stopped } from "./syncing";
-import { goneForGood, placesWords, sentWords, staysWords } from "./syncShown";
+import { alongWords, goneForGood, placesWords, sentWords, staysWords } from "./syncShown";
 
 /*
  * What Hub asks the owner in the system's own window before a project syncs, moves or takes work
@@ -25,9 +26,10 @@ export const startPrompt = (
   message: `Send ${quoted(title)} to your server?`,
   detail: [
     `Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    alongWords(o.offer),
     ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
     o.others.length
-      ? `${listed(o.others.map(quoted))} ${o.others.length === 1 ? "gets" : "get"} a copy.`
+      ? `${listed(o.others.map(named))} ${o.others.length === 1 ? "gets" : "get"} a copy.`
       : "None of your other computers gets a copy.",
     "Whoever runs the server can read all of it.",
     workWords(o.cloudWork),
@@ -46,7 +48,7 @@ export const therePrompt = (
   detail: [
     "It got there from another of your computers, or from this one before you put back a backup. That version can be different from the one here.",
     "Use the server's version: Hub sends nothing. What was changed only here is replaced, after Hub has made a backup.",
-    `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here. ${alongWords(o.offer)}`,
     ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
     "Whoever runs the server can read all of it.",
     workWords(o.cloudWork),
@@ -94,7 +96,7 @@ export const withheldPrompt = (title: string): Prompt => ({
   answers: ["Keep it here only"],
 });
 export const takeBackPrompt = (title: string, computer: string): Prompt => ({
-  message: `Take ${quoted(title)} back from ${quoted(computer)}?`,
+  message: `Take ${quoted(title)} back from ${named(computer)}?`,
   detail: `Only do this if you no longer have that computer. What was changed on it and never sent is missing then, and it can't be sent later. The project goes on from what your server and this computer have.`,
   answers: ["Take it back"],
 });
@@ -104,11 +106,11 @@ export const takeBackPrompt = (title: string, computer: string): Prompt => ({
  */
 export const goOnPrompt = (title: string, computer: string, why: "left" | "withheld"): Prompt => ({
   message: `Go on with ${quoted(title)} on this computer only?`,
-  detail: `Only do this if you no longer have ${quoted(computer)}. ${
+  detail: `Only do this if you no longer have ${named(computer)}. ${
     why === "left"
       ? "This computer isn't connected any more to the server that the project syncs with"
       : "Your server keeps something back"
-  }, so Hub doesn't ask it whether it has more. What was changed on ${quoted(computer)} and hasn't come to this computer is missing then. The project goes on from what is here, and what you change stays on this computer.`,
+  }, so Hub doesn't ask it whether it has more. What was changed on ${named(computer)} and hasn't come to this computer is missing then. The project goes on from what is here, and what you change stays on this computer.`,
   answers: ["Go on here only"],
 });
 export const settleAnswers = ["again", "theirs", "anew", "alone"] as const;
@@ -204,8 +206,8 @@ Use both: what is only here is added for all your computers.`,
 export const withheldWords = (what: "says" | "settings", name: string): string =>
   `${
     what === "says"
-      ? `On ${quoted(name)} you changed which computers count as yours`
-      : `On ${quoted(name)} you changed what all your computers share, such as Pause all agents`
+      ? `On ${named(name)} you changed which computers count as yours`
+      : `On ${named(name)} you changed what all your computers share, such as Pause all agents`
   }, and your server doesn't pass that on. Until it does, nothing from it counts here, and you can read this project but not change it. If that takes longer than a few minutes, someone may have got into your server. Then make the same change here, or turn off Sync for this project.`;
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -220,19 +222,20 @@ const renames = ({ title, removed }: InTheWay, then: string) =>
  * and couldn't get it for that reason.
  */
 export function stoppedWords(
-  { doubt, prefix = "" }: Omit<Stopped, "at">,
+  { doubt, prefix: given = "" }: Omit<Stopped, "at">,
   name: string | undefined,
   other?: InTheWay,
   isHere = true,
 ): string {
-  const by = name ? quoted(name) : "a computer";
+  const prefix = plainLine(given, 10);
+  const by = name ? named(name) : "a computer";
   switch (doubt) {
     case "unsound":
       return "Your server sent something that Hub can't read or that doesn't fit together.";
     case "changed":
       return "What your server has isn't what was there before. Someone may have changed it, or the server was put back to an earlier state.";
     case "unknown":
-      return `Something in it was written on ${name ? quoted(name) : "a computer that Hub doesn't know"}, and you haven't confirmed here that it's yours. If it is, enter its code under Settings, Sync, and syncing goes on by itself.`;
+      return `Something in it was written on ${name ? by : "a computer that Hub doesn't know"}, and you haven't confirmed here that it's yours. If it is, enter its code under Settings, Sync, and syncing goes on by itself.`;
     case "removed":
       return `Something in it was written on ${by} after you removed that computer.`;
     case "behind":
@@ -283,7 +286,7 @@ export const syncFailed = {
     "This computer isn't connected any more to the server that this project was being sent to. Connect it to that server again under Settings, Sync. Or turn off Sync here, and the project stays on this computer only.",
   /** The same for one that another computer had to itself then. */
   leftAway: (computer: string) =>
-    `This project was only on ${quoted(computer)} when this computer left your server, so you can read it here, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.`,
+    `This project was only on ${named(computer)} when this computer left your server, so you can read it here, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.`,
   /** And where the server that this computer is in now has it. */
   comesFrom:
     "Your other computers sync this project with your new server. Get a copy on the page Projects, and it goes on here too.",
@@ -307,10 +310,10 @@ export const syncFailed = {
   kept: "This project is on this computer only now. Your server still has it, and Hub deletes it from there as soon as it can.",
   lists: "Choose first which lists your computers should use. Nothing was sent.",
   prefix: (prefix: string, other: string) =>
-    `${quoted(other)} on your server has the issue prefix ${prefix} too. Change the prefix of one of the two first, under Edit project.`,
+    `${named(other)} on your server has the issue prefix ${plainLine(prefix, 10)} too. Change the prefix of one of the two first, under Edit project.`,
   /** The same for one that would come here. */
   comes: (prefix: string, other: InTheWay) =>
-    `It has the issue prefix ${prefix}, and so does ${quoted(other.title)} here. ${renames(other, "try again")}`,
+    `It has the issue prefix ${plainLine(prefix, 10)}, and so does ${quoted(other.title)} here. ${renames(other, "try again")}`,
 } as const;
 /** Why something that is on its way there doesn't go on. Until all of it is there it can be changed. */
 export const waitsWords = (why: Closed): string | undefined => {

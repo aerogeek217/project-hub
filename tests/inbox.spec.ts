@@ -24,6 +24,7 @@ import {
   goTo,
   says as is,
   issue,
+  newTask,
   openPart,
   openProject,
   strip,
@@ -876,6 +877,800 @@ test("the last answer leaves it empty, and what comes then takes no focus (W22)"
     .click();
   await expect(entry(page, "Agents")).toHaveAttribute("aria-current", "page");
   await expect(view(page)).toHaveAccessibleName("Agents");
+});
+
+test("the last one goes from the page as an agent takes it back, unless something is typed (B211, W22)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const hands = (title: string, min: number) => {
+    const id = synth.issue(title);
+    synth.deliver(id, min, { verify: { changed: "It fits.", test: "Look at it." } });
+    hub.changed();
+    return id;
+  };
+  const takes = (id: string) => {
+    synth.claim(id, 0);
+    hub.changed();
+  };
+  await expect(empty(page)).toBeVisible();
+  // It came up by itself, and it goes as it came.
+  const first = hands("Cut the shelf", -3);
+  await expect(title(page)).toHaveText("Cut the shelf", soon);
+  takes(first);
+  await expect(empty(page).getByRole("heading")).toHaveText("You've answered everything", soon);
+  await expect(waits(page)).toHaveText("Empty");
+  await expect(did(page)).toContainText("Builder took");
+  await shot(page, "taken-back");
+  // So does one that the owner opened, but never with what they typed there.
+  const second = hands("Cut the legs", -2);
+  await openRow(page, "Cut the legs");
+  const box = pane(page).getByRole("textbox").last();
+  await box.fill("Which saw?");
+  takes(second);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(title(page)).toHaveText("Cut the legs");
+  await expect(box).toHaveValue("Which saw?");
+});
+
+test("what ended while the owner was elsewhere isn't there when they return, unless they wrote in it (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const box = pane(page).getByRole("textbox").last();
+  for (const [name, typed] of [
+    ["Cut the shelf", ""],
+    ["Cut the legs", "Which saw?"],
+  ] as const) {
+    const id = synth.issue(name);
+    synth.deliver(id, -3, { verify: { changed: "It fits.", test: "Look at it." } });
+    hub.changed();
+    await openRow(page, name);
+    if (typed) await box.fill(typed);
+    await goTo(page, "Issues");
+    await expect(page.locator("main").getByRole("row", { name })).toContainText("Review");
+    synth.claim(id, 0);
+    hub.changed();
+    await expect(page.locator("main").getByRole("row", { name })).toContainText(
+      "In progress",
+      soon,
+    );
+    await goTo(page, "Inbox");
+    await expect(waits(page)).toHaveText("Empty");
+    if (typed) await expect(title(page)).toHaveText(name);
+    else {
+      await expect(empty(page).getByRole("heading")).toHaveText("You've answered everything");
+      await expect(title(page)).toHaveCount(0);
+      await expect(did(page)).toContainText("Builder took PS-1 back.");
+    }
+  }
+  await expect(box).toHaveValue("Which saw?");
+});
+
+type Finished = Pick<NonNullable<Parameters<typeof open>[1]>, "instead"> & { name?: string };
+/** One project with something finished that waits for the owner, and what becomes of it (B211). */
+async function finished(page: Page, { name = "Cut the shelf", instead }: Finished = {}) {
+  const hub = await open(page, { every: false, ...(instead ? { instead } : {}) });
+  const { synth } = hub;
+  const send = (title: string, minutes = -3) => {
+    const id = synth.issue(title);
+    const verify = { changed: "It fits.", test: "1. Look at it.\n2. Lean on it." };
+    synth.deliver(id, minutes, { verify });
+    hub.changed();
+    return id;
+  };
+  const takes = (id: string, minutes = 0) => {
+    synth.claim(id, minutes);
+    hub.changed();
+  };
+  const id = send(name);
+  await openRow(page, name);
+  /** They look at another page, `meanwhile` something happens, and they come back. */
+  const away = async (meanwhile?: () => void) => {
+    await goTo(page, "Issues");
+    const row = page.locator("main").getByRole("row", { name });
+    await expect(row).toBeVisible();
+    meanwhile?.();
+    if (meanwhile) await expect(row).toContainText("In progress", soon);
+    await goTo(page, "Inbox");
+  };
+  const nothing = async () => {
+    await expect(empty(page).getByRole("heading")).toHaveText("You've answered everything", soon);
+    await expect(waits(page)).toHaveText("Empty");
+    await expect(title(page)).toHaveCount(0);
+  };
+  return { hub, synth, id, send, takes, away, nothing };
+}
+
+test("back in an empty Inbox, nothing that comes in takes the focus from where the owner types (B211)", async ({
+  page,
+}) => {
+  const { id, send, takes, away, nothing } = await finished(page);
+  await away(() => takes(id));
+  await nothing();
+  await newTask(page, "Pocket Synth");
+  await page.keyboard.type("Make a ");
+  const field = issue(page).getByLabel("Title", { exact: true });
+  await expect(field).toHaveValue("Make a ");
+  send("Cut the legs", 1);
+  await expect(waits(page)).toHaveText("1 waiting for you", soon);
+  await page.keyboard.type("dent");
+  await expect(field).toHaveValue("Make a dent");
+  await expect(field).toBeFocused();
+});
+
+test("what the owner typed or ticked before stays beside an empty Inbox, though its form is closed (B211)", async ({
+  page,
+}) => {
+  const { id, takes, away, send } = await finished(page);
+  // A tick is no text, and it was made on an earlier visit.
+  await pane(page).getByRole("checkbox", { name: "Look at it." }).check();
+  await away();
+  await away(() => takes(id));
+  await expect(waits(page)).toHaveText("Empty");
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await expect(pane(page).getByRole("checkbox", { name: "Look at it." })).toBeChecked();
+  await expect(pane(page)).toContainText("Builder took PS-1 back.");
+  // A note whose form they closed again.
+  const legs = send("Cut the legs", 1);
+  await openRow(page, "Cut the legs");
+  await press(page, "Send back to fix…");
+  await pane(page).getByLabel("What went wrong").fill("It wobbles");
+  await press(page, "Cancel");
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  await expect(title(page)).toHaveText("Cut the legs");
+  takes(legs, 2);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(title(page)).toHaveText("Cut the legs");
+  await expect(pane(page)).toContainText("It wobbles");
+});
+
+test("Open in the bar shows what an agent took back before the answer was saved (B211)", async ({
+  page,
+}) => {
+  const { id, takes, away } = await finished(page);
+  await press(page, "Send back to fix…");
+  await pane(page).getByLabel("What went wrong").fill("It wobbles");
+  await away();
+  await press(page, "Send back");
+  takes(id);
+  const refused = answers(page).getByRole("button", { name: "Open", exact: true });
+  await expect(refused).toBeVisible(soon);
+  await refused.click();
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await expect(pane(page)).toContainText("It wobbles");
+  // It was theirs to look at, so it's there again as they come back.
+  await away();
+  await expect(title(page)).toHaveText("Cut the shelf");
+});
+
+test("a message that was sent doesn't keep an issue beside an empty Inbox (B211)", async ({
+  page,
+}) => {
+  const { id, takes, nothing, away } = await finished(page);
+  const box = pane(page).getByRole("textbox").last();
+  await box.fill("Which saw?");
+  await pane(page).getByRole("button", { name: "Send", exact: true }).click();
+  await expect(box).toHaveValue("");
+  // The cursor is still in the box, and they may go on writing. Elsewhere on the page it goes.
+  await expect(box).toBeFocused();
+  takes(id, 1);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await title(page).click();
+  await nothing();
+  await away();
+  await nothing();
+});
+
+test("a line says what became of the last one, whatever it was (B211)", async ({ page }) => {
+  const hub = await open(page, { every: false });
+  const { synth, shelf } = hub;
+  const hum = synth.bug("Hum at 50 Hz", "It hums.", { minutes: -30 });
+  hub.changed();
+  await openRow(page, "Hum at 50 Hz");
+  synth.decide(hum, { outcome: "drop", note: "The lamp does it." }, 0, "Builder");
+  hub.changed();
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(did(page)).toContainText("Builder took PS-1 back.");
+  // Work that was theirs to go on with, and that an agent goes on with now.
+  const legs = shelf.issue("Cut the legs");
+  shelf.claim(legs, -21);
+  const worker = { kind: "Human" as const, name: "Sam" };
+  shelf.act({ type: "handoff", id: legs, worker, note: "Needs a saw" }, -20, "Builder");
+  hub.changed();
+  await openRow(page, "Cut the legs");
+  shelf.claim(legs, 1);
+  hub.changed();
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(did(page)).toContainText("Builder is working on MS-1.");
+});
+
+test("a new bug that a coordinator decides on now isn't beside an empty Inbox (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  synth.delegate();
+  synth.bug("Hum at 50 Hz", "It hums.", { minutes: -30 });
+  hub.changed();
+  await openRow(page, "Hum at 50 Hz");
+  synth.connect();
+  hub.changed();
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(empty(page)).toBeVisible();
+  await expect(did(page)).toContainText("A coordinator will look at PS-1 first.");
+  // It's in the list for whoever wants to see it, and then it stays.
+  await notSorted(page);
+  await openRow(page, "Hum at 50 Hz");
+  synth.issue("Something else");
+  hub.changed();
+  await page.waitForTimeout(6000);
+  await expect(title(page)).toHaveText(/Hum at 50 Hz/);
+});
+
+test("with a filter on, what is open stays while something waits behind the filter (B211)", async ({
+  page,
+}) => {
+  const { hub, synth, id, takes } = await finished(page);
+  synth.bug("Hum at 50 Hz", "It hums.", { minutes: -30 });
+  hub.changed();
+  await expect(waits(page)).toHaveText("2 waiting for you", soon);
+  await kinds(page).selectOption("Review");
+  await expect(title(page)).toHaveText("Cut the shelf");
+  takes(id);
+  await expect(waits(page)).toHaveText("0 of 1 waiting for you", soon);
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await expect(pane(page)).toContainText("Builder took PS-1 back.");
+});
+
+type Ready = Awaited<ReturnType<typeof finished>>;
+const message = (page: Page) => pane(page).getByRole("textbox", { name: "Your message" });
+const wrong = (page: Page) => pane(page).getByLabel("What went wrong");
+const undo = (page: Page) => answers(page).getByRole("button", { name: "Undo", exact: true });
+/** What they did, and what of it is left to send at the end: nothing. */
+const nothingLeft: [string, (page: Page, ready: Ready) => Promise<void>][] = [
+  [
+    "an approval taken back",
+    async (page) => {
+      await press(page, "Approve and close");
+      await undo(page).click();
+    },
+  ],
+  [
+    "a message sent on a later visit",
+    async (page, { away }) => {
+      await message(page).fill("Which saw?");
+      await pane(page).getByRole("checkbox", { name: "I need an answer" }).check();
+      await away();
+      await expect(message(page)).toHaveValue("Which saw?");
+      await press(page, "Send");
+      await expect(message(page)).toHaveValue("");
+    },
+  ],
+  [
+    "a message erased on a later visit",
+    async (page, { away }) => {
+      await message(page).fill("Which saw?");
+      await away();
+      await message(page).fill("");
+    },
+  ],
+  [
+    "a step that isn't ticked any more",
+    async (page, { away }) => {
+      const step = pane(page).getByRole("checkbox", { name: "Look at it." });
+      await step.check();
+      await away();
+      await step.uncheck();
+    },
+  ],
+  [
+    "a form that was cancelled empty",
+    async (page) => {
+      await press(page, "Send back to fix…");
+      await wrong(page).fill("I");
+      await wrong(page).fill("");
+      await press(page, "Cancel");
+    },
+  ],
+];
+for (const [what, does] of nothingLeft)
+  test(`${what} leaves nothing beside an empty Inbox (B211)`, async ({ page }) => {
+    const ready = await finished(page);
+    await does(page, ready);
+    await expect(title(page)).toHaveText("Cut the shelf");
+    await title(page).click();
+    ready.takes(ready.id, 1);
+    await ready.nothing();
+    await expect(did(page)).toContainText("Builder took PS-1 back.");
+    await ready.away();
+    await ready.nothing();
+  });
+
+test("a note that is discarded leaves nothing beside an empty Inbox (B211)", async ({ page }) => {
+  const { id, takes, nothing, away } = await finished(page);
+  await press(page, "Send back to fix…");
+  await wrong(page).fill("It wobbles");
+  await press(page, "Cancel");
+  takes(id);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(pane(page)).toContainText("Your note");
+  await away();
+  await expect(pane(page)).toContainText("It wobbles");
+  await press(page, "Discard");
+  await nothing();
+  await away();
+  await nothing();
+});
+
+test("bugs that were answered together and taken back leave nothing beside an empty Inbox (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const names = ["Hum at 50 Hz", "Hum at 60 Hz", "Pops as it starts", "Clicks as it stops"];
+  const bugs = names.map((name) => synth.bug(name, "Heard it twice.", { minutes: -30 }));
+  hub.changed();
+  await row(page, "4 bugs").click();
+  for (const name of names)
+    await view(page)
+      .getByRole("checkbox", { name: `Select ${name}` })
+      .check();
+  await view(page).getByRole("button", { name: "Won't do (4)" }).click();
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await answers(page).getByRole("button", { name: "Undo all 4" }).click();
+  await expect(waits(page)).toHaveText("4 waiting for you", soon);
+  for (const id of bugs)
+    synth.decide(id, { outcome: "drop", note: "The lamp does it." }, 1, "Builder");
+  hub.changed();
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(waits(page)).toHaveText("Empty");
+});
+
+test("what they chose for a new bug stays beside an empty Inbox, and shows again (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const hum = synth.bug("Hum at 50 Hz", "It hums.", { minutes: -30 });
+  hub.changed();
+  await openRow(page, "Hum at 50 Hz");
+  const priority = pane(page).getByRole("combobox", { name: /^Priority/ });
+  await priority.selectOption("High");
+  synth.decide(hum, { outcome: "drop", note: "The lamp does it." }, 1, "Builder");
+  hub.changed();
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(pane(page)).toContainText("Builder took this back.");
+  await expect(priority).toHaveValue("High");
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  await expect(title(page)).toHaveText("Hum at 50 Hz");
+  await expect(priority).toHaveValue("High");
+});
+
+test("a tick stays through a refused answer, and through Undo on another page (B211)", async ({
+  page,
+}) => {
+  let refuses = true;
+  const { id, takes, away, send } = await finished(page, {
+    instead: (name, cmd) =>
+      name === "work" && refuses && cmd ? { ok: false, reason: "limited" } : undefined,
+  });
+  const step = pane(page).getByRole("checkbox", { name: "Look at it." });
+  await step.check();
+  await press(page, "Approve and close");
+  await expect(answers(page)).toContainText("wasn't saved", soon);
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await expect(step).toBeChecked();
+  refuses = false;
+  takes(id, 1);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await expect(step).toBeChecked();
+  // The same with a note in a form that they closed, taken back from another page.
+  const legs = send("Cut the legs", 2);
+  await openRow(page, "Cut the legs");
+  await press(page, "Send back to fix…");
+  await wrong(page).fill("It wobbles");
+  await press(page, "Cancel");
+  await step.check();
+  await press(page, "Approve and close");
+  await goTo(page, "Issues");
+  await undo(page).click();
+  await goTo(page, "Inbox");
+  await expect(title(page)).toHaveText("Cut the legs");
+  takes(legs, 3);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(pane(page)).toContainText("It wobbles");
+  await away();
+  await expect(pane(page)).toContainText("It wobbles");
+  await expect(step).toBeChecked();
+});
+
+test("the line about a plan reads well without its page (B211)", async ({ page }) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  synth.handsOn();
+  const legs = synth.issue("Cut the legs");
+  synth.plan(legs, "Cut four legs", "1. Saw them.");
+  hub.changed();
+  await openRow(page, "Plan:");
+  synth.reword(legs, "Cut the long legs");
+  hub.changed();
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(did(page)).toContainText(
+    "Coordinator changed PS-1 after its plan was sent, so the plan is out of date.",
+  );
+});
+
+test("a line says who reviews what waited for the owner until now (B211)", async ({ page }) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  synth.act({ type: "level", level: "delegated", coordinator: "Planner" } as never, -290);
+  const verify = { changed: "It fits.", test: "Look at it." };
+  hub.heard({ Planner: true, Flight: true });
+  // They have it to review, go quiet, and Hub hears from them again: first the coordinator, then
+  // the agent that some work names.
+  const shelf = synth.issue("Cut the shelf");
+  synth.deliver(shelf, -9, { verify });
+  hub.heard({ Planner: false, Flight: false });
+  await openRow(page, "Cut the shelf");
+  hub.heard({ Planner: true, Flight: false });
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(did(page)).toContainText("A coordinator will review PS-1.");
+  const legs = synth.issue("Cut the legs", { reviewer: { kind: "Agent", name: "Flight" } });
+  synth.deliver(legs, -5, { verify });
+  hub.heard({ Planner: false, Flight: false });
+  await openRow(page, "Cut the legs");
+  hub.heard({ Planner: true, Flight: true });
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(did(page)).toContainText("Flight will review PS-2.");
+  // It's only worth a look now, and there it stays for as long as they want.
+  await worthALook(page);
+  await openRow(page, "Cut the legs");
+  await page.waitForTimeout(3000);
+  await expect(title(page)).toHaveText("Cut the legs");
+  // Planner is away as it's finished, and there again when Builder sends it once more.
+  hub.heard({ Planner: false, Flight: true });
+  const door = synth.issue("Cut the door");
+  synth.deliver(door, -3, { verify });
+  await openRow(page, "Cut the door");
+  hub.heard({ Planner: true, Flight: true });
+  synth.deliver(door, 1, { verify });
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(did(page)).toContainText(
+    "Builder finished PS-3 again, and this time a coordinator will review it.",
+  );
+});
+
+test("the focus never ends on the page as the last one goes (B211)", async ({ page }) => {
+  const permission = {
+    ...{ id: crypto.randomUUID(), agent: "Fixer", action: "Run a command" },
+    ...{ message: "Fixer wants to install the test tools", detail: "Command: npm ci" },
+    ...{ projectId: null, project: null, created: Date.now(), expires: Date.now() + 540_000 },
+    confirming: false,
+  };
+  let pending = [permission];
+  const hub = await open(page, {
+    every: false,
+    instead: async (name, cmd) => {
+      if (name !== "inbox") return undefined;
+      if (cmd.type !== "list") {
+        pending = [];
+        await new Promise((done) => setTimeout(done, 2500));
+        return { state: { pending }, outcome: "approved" };
+      }
+      return { state: { pending } };
+    },
+  });
+  const lost = () => page.evaluate(() => document.activeElement === document.body);
+  await openRow(page, "Fixer wants to install");
+  // The list hears of it before the answer is back.
+  await press(page, "Allow…");
+  await expect(did(page)).toContainText("You allowed it.", soon);
+  await expect(empty(page)).toBeVisible();
+  await expect.poll(lost).toBe(false);
+  // A new bug that goes to a coordinator while the focus is on its row.
+  const { synth } = hub;
+  synth.delegate();
+  synth.bug("Hum at 50 Hz", "It hums.", { minutes: -30 });
+  hub.changed();
+  await openRow(page, "Hum at 50 Hz");
+  await row(page, "Hum at 50 Hz").focus();
+  synth.connect();
+  hub.changed();
+  await expect(empty(page)).toBeVisible(soon);
+  await expect.poll(lost).toBe(false);
+});
+
+const step = (at: Locator) => at.getByRole("checkbox", { name: "Look at it." });
+/** Where the owner answers it, or puts an end to it, while the Inbox has it open. */
+const elsewhere: [string, (page: Page, ready: Ready) => Promise<void>][] = [
+  [
+    "approved on another page",
+    async (page) => {
+      await find(page, "PS-1");
+      await issue(page).getByRole("button", { name: "Approve and close" }).click();
+    },
+  ],
+  [
+    "sent back on another page",
+    async (page) => {
+      await find(page, "PS-1");
+      await issue(page).getByRole("button", { name: "Send back to fix…" }).click();
+      await issue(page).getByLabel("What went wrong").fill("It wobbles");
+      await issue(page).getByRole("button", { name: "Send back", exact: true }).click();
+    },
+  ],
+  [
+    "marked as done in another window",
+    async (_, { hub, synth, id }) => {
+      synth.act({ type: "close", id }, 1);
+      hub.changed();
+    },
+  ],
+];
+for (const [what, ends] of elsewhere)
+  for (const at of ["in the Inbox", "on the other page"])
+    test(`a step ticked ${at} is over with what was ${what} (B211)`, async ({ page }) => {
+      const ready = await finished(page);
+      if (at === "in the Inbox") await step(pane(page)).check();
+      await goTo(page, "Issues");
+      if (at !== "in the Inbox") {
+        await find(page, "PS-1");
+        await step(issue(page)).check();
+      }
+      await ends(page, ready);
+      await expect(page.getByRole("link", { name: "Inbox", exact: true })).toBeVisible(soon);
+      await goTo(page, "Inbox");
+      await ready.nothing();
+    });
+
+test("a note for a coordinator's review that waits for them no more is there to read (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  synth.act({ type: "level", level: "delegated", coordinator: "Planner" } as never, -290);
+  hub.heard({ Planner: true });
+  synth.deliver(synth.issue("Cut the shelf"), -9);
+  hub.heard({ Planner: false });
+  await openRow(page, "Cut the shelf");
+  await press(page, "Send back to fix…");
+  await pane(page).getByLabel("What has to change").fill("It wobbles");
+  await press(page, "Cancel");
+  hub.heard({ Planner: true });
+  await theirs(page, "It wobbles");
+});
+
+async function leaves(page: Page) {
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+}
+async function nothingThere(page: Page) {
+  await expect(empty(page)).toBeVisible(soon);
+  await expect(title(page)).toHaveCount(0);
+}
+/** Something of the owner's that stays beside an empty Inbox is there to read, until they discard it. */
+async function theirs(page: Page, text: string) {
+  await expect(waits(page)).toHaveText("Empty", soon);
+  const discard = pane(page).getByRole("button", { name: "Discard", exact: true });
+  for (const back of [false, true]) {
+    if (back) await leaves(page);
+    await expect(pane(page).getByText(text, { exact: true })).toBeVisible();
+    await expect(discard).toHaveCount(1);
+  }
+  await discard.click();
+  await nothingThere(page);
+  await leaves(page);
+  await nothingThere(page);
+}
+
+test("an option they chose for a question that is over goes, and what they wrote stays to read (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const asked = (name: string, minutes: number) => {
+    const id = synth.issue(name);
+    synth.claim(id, minutes - 1);
+    const request = synth.ask(id, `Metal for ${name}?`, minutes, true);
+    hub.changed();
+    return () => {
+      const rest = { outcome: "dismissed", note: "Not now" } as const;
+      synth.act({ type: "answer", id, request, ...rest } as never, minutes + 1);
+      hub.changed();
+    };
+  };
+  const option = pane(page).getByRole("radio", { name: "Yes" });
+  for (const goes of [false, true]) {
+    const ends = asked(goes ? "the shelf" : "the legs", goes ? 4 : 1);
+    await openRow(page, goes ? "Metal for the shelf" : "Metal for the legs");
+    await option.check();
+    if (goes) await goTo(page, "Issues");
+    ends();
+    if (goes) {
+      await expect(page.getByRole("link", { name: "Inbox", exact: true })).toBeVisible(soon);
+      await goTo(page, "Inbox");
+    }
+    await nothingThere(page);
+  }
+  const ends = asked("the door", 7);
+  await openRow(page, "Metal for the door");
+  await option.check();
+  await pane(page).getByLabel("Why (optional)").fill("It has to last");
+  await title(page).click();
+  ends();
+  await theirs(page, "It has to last");
+});
+
+test("a comment for an agent whose request ran out stays to read (B211)", async ({ page }) => {
+  let pending: object[] = [];
+  const asks = (message: string) => {
+    pending = [
+      {
+        ...{ id: crypto.randomUUID(), agent: "Fixer", action: "Run a command", message },
+        ...{ detail: "Command: npm ci", projectId: null, project: null, confirming: false },
+        ...{ created: Date.now(), expires: Date.now() + 540_000 },
+      },
+    ];
+  };
+  await open(page, {
+    every: false,
+    instead: (name) => (name === "inbox" ? { state: { pending } } : undefined),
+  });
+  for (const elsewhere of [false, true]) {
+    const message = elsewhere ? "Fixer wants to install more" : "Fixer wants to install the tools";
+    asks(message);
+    await expect(waits(page)).toHaveText("1 waiting for you", soon);
+    await openRow(page, message);
+    await press(page, "Deny…");
+    await pane(page).getByLabel("Comment for the agent").fill("Use the lockfile");
+    await press(page, "Cancel");
+    if (elsewhere) await goTo(page, "Issues");
+    pending = [];
+    if (elsewhere) {
+      await expect(page.getByRole("link", { name: "Inbox", exact: true })).toBeVisible(soon);
+      await goTo(page, "Inbox");
+    }
+    await theirs(page, "Use the lockfile");
+  }
+});
+
+test("what they wrote in Details stays to read beside an empty Inbox (B211)", async ({ page }) => {
+  const ready = await finished(page);
+  const details = pane(page).getByRole("button", { name: /^Details/ });
+  await details.click();
+  const why = pane(page).getByRole("textbox", { name: "Why this has to wait" });
+  await why.fill("Until the oak is here");
+  await pane(page).getByRole("button", { name: "Back to issue" }).click();
+  ready.takes(ready.id, 1);
+  await theirs(page, "Until the oak is here");
+});
+
+test("an issue can be edited while it is open in the Inbox (B211)", async ({ page }) => {
+  const ready = await finished(page);
+  await pane(page)
+    .getByRole("button", { name: /^Details/ })
+    .click();
+  await pane(page).getByRole("button", { name: "Edit", exact: true }).click();
+  const named = page.getByRole("textbox", { name: "Title" });
+  await named.fill("Cut the long shelf");
+  // The page is drawn again with what an agent wrote meanwhile.
+  ready.send("Cut the legs");
+  await expect(rows(page).filter({ hasText: "Cut the legs" })).toBeVisible(soon);
+  await expect(named).toHaveValue("Cut the long shelf");
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  await expect(title(page)).toHaveText("Cut the shelf");
+});
+
+test("work that goes on hold leaves nothing beside an empty Inbox (B211)", async ({ page }) => {
+  const ready = await finished(page);
+  const hold = () => {
+    ready.synth.act({ type: "hold", id: ready.id, reason: "The oak isn't here" }, 0, "Builder");
+    ready.hub.changed();
+  };
+  hold();
+  await ready.nothing();
+  await expect(did(page)).toContainText(
+    "Builder finished PS-1, but it's on hold, so nobody will review it until you take it off hold.",
+  );
+});
+
+test("how a wait came out stays to read once its field is gone (B211)", async ({ page }) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const id = synth.issue("Run the pump");
+  synth.claim(id, -5);
+  const wait = { for: "The endurance run", wake: "owner" };
+  synth.act({ type: "release", id, note: "It runs", wait }, -4, "Builder");
+  hub.changed();
+  await openRow(page, "Run the pump");
+  const result = pane(page).getByRole("textbox", { name: "Result" });
+  await result.fill("It ran for six hours");
+  await title(page).click();
+  synth.act({ type: "hold", id, reason: "The oak isn't here" }, 0, "Builder");
+  hub.changed();
+  await expect(result).toHaveCount(0, soon);
+  await theirs(page, "It ran for six hours");
+});
+
+test("why they were closing a topic stays to read once an agent closed it (B211)", async ({
+  page,
+}) => {
+  const { hub, synth, id, takes } = await finished(page);
+  hub.say(synth, id, "Which saw did you use?", "Scout", { kind: "question" });
+  const topic = pane(page).getByRole("region", { name: "Conversation" });
+  await topic.getByRole("button", { name: /Which saw did you use/ }).click(soon);
+  await topic.getByRole("button", { name: /^Close topic…/ }).click();
+  await pane(page).getByLabel("Why (optional)").fill("It's in the plan");
+  await title(page).click();
+  hub.shut(synth, id, "Scout");
+  takes(id, 1);
+  await theirs(page, "It's in the plan");
+});
+
+test("a note that goes along to a coordinator's review is there to read (B211)", async ({
+  page,
+}) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  synth.act({ type: "level", level: "delegated", coordinator: "Planner" } as never, -290);
+  hub.heard({ Planner: false });
+  const id = synth.issue("Cut the shelf");
+  const verify = { changed: "It fits.", test: "Look at it." };
+  synth.deliver(id, -9, { verify });
+  hub.changed();
+  await openRow(page, "Cut the shelf");
+  await press(page, "Send back to fix…");
+  await wrong(page).fill("It wobbles");
+  await press(page, "Cancel");
+  hub.heard({ Planner: true });
+  synth.deliver(id, 1, { verify });
+  hub.changed();
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await theirs(page, "It wobbles");
+});
+
+test("what they opened from the bar to see how it ended is gone as they come back (B211)", async ({
+  page,
+}) => {
+  const { id, takes, away, nothing } = await finished(page);
+  await press(page, "Send back to fix…");
+  await wrong(page).fill("It wobbles");
+  await away();
+  await press(page, "Send back");
+  takes(id);
+  const refused = answers(page).getByRole("button", { name: "Open", exact: true });
+  await expect(refused).toBeVisible(soon);
+  await refused.click();
+  await expect(pane(page)).toContainText("It wobbles");
+  await press(page, "Discard");
+  // They may still be reading it.
+  await page.waitForTimeout(3000);
+  await expect(title(page)).toHaveText("Cut the shelf");
+  await away();
+  await nothing();
+});
+
+test("what is open stays while the cursor is in a field of it, also an empty one (B211)", async ({
+  page,
+}) => {
+  const { id, takes, nothing } = await finished(page);
+  await press(page, "Send back to fix…");
+  await expect(wrong(page)).toBeFocused();
+  takes(id);
+  await expect(waits(page)).toHaveText("Empty", soon);
+  await expect(pane(page)).toContainText("Builder took PS-1 back.");
+  await page.waitForTimeout(3000);
+  await expect(wrong(page)).toBeFocused();
+  await title(page).click();
+  await nothing();
 });
 
 test("a reply that doesn't answer a question leaves it in the list (W22)", async ({ page }) => {

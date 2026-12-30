@@ -29,12 +29,13 @@ import {
 } from "../../packages/core/publishing";
 import {
   PublishError,
-  readPlace,
+  type ReadFiles,
   type SiteOptions,
   site,
 } from "../../packages/platform/publishing";
 import type { Handler } from "./agents";
 import { type KeyVault, writePrivate } from "./githubKeys";
+import type { PlaceToRead } from "./readApart";
 
 /**
  * Puts projects on the owner's own site (PH-113, ADR 0201). What is published is what the owner
@@ -47,6 +48,8 @@ import { type KeyVault, writePrivate } from "./githubKeys";
 export const keyFileName = "publishing-key.sealed.json";
 export const placesFileName = "publishing.sealed.json";
 const fileMost = 1024 * 1024;
+/** The longest a reading takes. A disk on the network that is away would never answer. */
+const readMs = 10 * 60_000;
 
 export type PublishingOptions = {
   profile: string;
@@ -56,11 +59,15 @@ export type PublishingOptions = {
   project(id: string): Project | undefined;
   review(): ReviewSetting | undefined;
   request: typeof fetch;
+  /** Reads what the owner picked, without holding up Hub's window. */
+  read(place: PlaceToRead, signal?: AbortSignal): Promise<ReadFiles>;
   /** Smoke runs find no key and nothing chosen, and save nothing. */
   readOnly?: boolean;
   now?: () => number;
   /** How long an agent's call waits for an upload before it hears that it still goes on. */
   agentWaitMs?: number;
+  /** How long a reading may take. */
+  readMs?: number;
   site?: Pick<SiteOptions, "waitMs" | "withinMs">;
 };
 export type PublishingAsks = {
@@ -190,25 +197,73 @@ export function publishingDesk(o: PublishingOptions) {
       ? { stopped: error.reason, ...(error.about ? { about: error.about } : {}) }
       : { stopped: "unsaved" };
 
+  /** The last reading of each project. It can take long, so the next one waits until it's over. */
+  const reading = new Map<string, Promise<unknown>>();
+  /** Ends with the signal, whether it reads by then or still waits, and also when it takes too long. */
+  function reads(projectId: string, place: PlaceToRead, signal: AbortSignal): Promise<ReadFiles> {
+    const before = reading.get(projectId);
+    const end = new AbortController();
+    const ended = new Promise<never>((_, reject) => {
+      end.signal.addEventListener("abort", () => reject(end.signal.reason), { once: true });
+    });
+    const stop = () => end.abort(new PublishError("stopped"));
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    let timer: NodeJS.Timeout | undefined;
+    const run = async () => {
+      await before;
+      end.signal.throwIfAborted();
+      const late = () => end.abort(new PublishError("slow"));
+      timer = setTimeout(late, o.readMs ?? readMs);
+      return o.read(place, end.signal);
+    };
+    const mine = Promise.race([ended, run()]).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+    });
+    reading.set(projectId, Promise.allSettled([before, mine]));
+    return mine;
+  }
   /** Reads what the owner picked. Pages that became installers, or the other way around, are theirs to pick again. */
-  async function picked(place: PublishedPlace, signal?: AbortSignal) {
-    const read = await readPlace(place, signal);
+  async function picked(projectId: string, place: PublishedPlace, signal: AbortSignal) {
+    const read = await reads(projectId, place, signal);
     if (read.installers !== !!place.installers) throw new PublishError("switched");
     return read;
   }
 
-  /** Asks the site how a project stands, and compares it with the files here. */
+  /** What the owner picked last for each project, while it's read. */
+  const choices = new Map<string, AbortController>();
+  const looks = new Map<string, { done: Promise<void>; end: AbortController }>();
+  /** All who ask how a project stands get one look. An upload that is under way says it already. */
   async function look(projectId: string) {
+    if (running?.projectId === projectId) return;
+    const had = looks.get(projectId);
+    if (had) return had.done;
+    const end = new AbortController();
+    const mine = { end, done: looksAt(projectId, end.signal) };
+    looks.set(projectId, mine);
+    await mine.done.finally(() => {
+      if (looks.get(projectId) === mine) looks.delete(projectId);
+    });
+  }
+  /** What the owner or an agent starts comes first. */
+  function endLook(projectId: string) {
+    looks.get(projectId)?.end.abort();
+    looks.delete(projectId);
+  }
+  /** Asks the site how a project stands, and compares it with the files here. */
+  async function looksAt(projectId: string, signal: AbortSignal) {
     const place = placeOf(projectId);
     if (!place) return;
     let online: SiteProject | null | undefined;
     try {
       const all = await (await connect()).list();
       online = all.find(({ name }) => name === place.name) ?? null;
-      const { digest } = await picked(place);
+      const { digest } = await picked(projectId, place, signal);
       const changed = online?.digest ? online.digest !== digest : undefined;
       seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
     } catch (error) {
+      if (signal.aborted) return;
       seen.set(projectId, { ...(online === undefined ? {} : { online }), ...why(error) });
     }
   }
@@ -271,7 +326,11 @@ export function publishingDesk(o: PublishingOptions) {
     const path = await asks.choose(kind);
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
-    const { digest, files, installers } = await readPlace({ kind, path });
+    endLook(projectId);
+    choices.get(projectId)?.abort();
+    const end = new AbortController();
+    choices.set(projectId, end);
+    const { digest, files, installers } = await reads(projectId, { kind, path }, end.signal);
     const place = { domain, name, kind, path, ...(installers ? { installers } : {}) };
     const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
     asks.authorize();
@@ -300,13 +359,14 @@ export function publishingDesk(o: PublishingOptions) {
     if (!held()) return "nokey";
     const place = placeOf(projectId);
     if (!place) return "unset";
+    endLook(projectId);
     const { online } = seen.get(projectId) ?? {};
     seen.set(projectId, online === undefined ? {} : { online });
     const end = new AbortController();
     const still = () => may() && !!o.project(projectId) && samePlace(placeOf(projectId), place);
     const run = async () => {
       try {
-        const files = await picked(place, end.signal);
+        const files = await picked(projectId, place, end.signal);
         const to = await connect({ to: place.domain, signal: end.signal, still });
         const about = { title: project.title, by };
         const said = await to.publish(place.name, files, about, (sent, total) =>
@@ -377,7 +437,7 @@ export function publishingDesk(o: PublishingOptions) {
       };
       if (!allowed()) return undefined;
       if (check) {
-        if (running?.projectId !== projectId) await look(projectId);
+        await look(projectId);
         return state(projectId, placeOf(projectId) ? {} : { stopped: "unset" });
       }
       // The site shows who published, and nobody but the owner is called that.

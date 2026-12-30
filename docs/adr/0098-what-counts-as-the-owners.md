@@ -1,6 +1,6 @@
 # 0098 · What counts as the owner's when it comes through the server
 
-Accepted for B106 (PH-23), with S05, S06, S08 and S09. It replaces the seven rules on signatures that [ADR 0090](0090-sync-through-a-light-server.md) had, and says how each is met now. **Built:** what is signed and checked, on both sides, the rule that every agent on a computer goes by, the catalog that keeps it ([ADR 0099](0099-a-change-goes-to-the-server-first.md)), and the part of the app that sends, receives and shows it ([ADR 0100](0100-how-a-computer-keeps-up-with-the-server.md)). The server runs nowhere before B107, so no real signature has been made.
+Accepted for B106 (PH-23), with S05, S06, S08 and S09. It replaces the seven rules on signatures that [ADR 0090](0090-sync-through-a-light-server.md) had, and says how each is met now. **Built:** what is signed and checked, on both sides, the rule that every agent on a computer goes by, the catalog that keeps it ([ADR 0099](0099-a-change-goes-to-the-server-first.md)), and the part of the app that sends, receives and shows it ([ADR 0100](0100-how-a-computer-keeps-up-with-the-server.md)). The server is online with a made-up project since 29 December 2026 (B107).
 
 **Problem.** The server passes on what was written on the owner's computers and what agents in the cloud wrote. Only its word says which is which. One that was taken over could write that the owner handed out some work, and an agent on a computer would do it. So a computer has to find out by itself what the owner said, from bytes that it doesn't trust.
 
@@ -154,4 +154,4 @@ Of the smaller ones: the least of each number counts when two removed the same c
 
 **How it's tested.** The 34 tests of the check. With the changes 25 of them failed, and each of those is rewritten to the rule above. The other nine describe what held from the start. A server that was taken over tells every lie from S08, and each is found with the right reason (`tests/arriving.test.ts`). What a key can have written is tried with every kind of entry, true and made up (`tests/by-key.test.ts`). So are 400 random changes to what it gives. Every tool of an agent on a computer is asked for the words of the cloud, and gives none (`tests/from-cloud-tools.test.ts`). On the server, over both storage parts: first copies, copies in place of another, moves, changes at the same point and changes sent twice, also after it was killed.
 
-**Migration.** None by itself. The tables that keep it came with schema 49 (ADR 0099). The server runs nowhere. **Roll back** by reverting the commit.
+**Migration.** None by itself. The tables that keep it came with schema 49 (ADR 0099). The server is online with a made-up project since 29 December 2026. **Roll back** by reverting the commit.

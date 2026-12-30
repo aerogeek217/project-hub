@@ -417,13 +417,14 @@ test("a waiting answer follows the owner to another page, and a second answer se
   await expect.poll(() => verdicts(page, "answered")).toBe(1);
   expect(await verdicts(page, "passed")).toBe(0);
   await bar(page).getByRole("button", { name: "Undo" }).click();
+  // The first has its Undo on its issue, for as long as no agent has acted on it.
+  await expect(bar(page)).toContainText("Undone. MP-2 is waiting for your review again.");
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  // By then the line has gone by itself, unless the mouse rests on it (B215).
   await page.clock.runFor(20_000);
   expect(await verdicts(page, "passed")).toBe(0);
   expect(await verdicts(page, "answered")).toBe(1);
   await expectNeedYou(page, 1);
-  // The first has its Undo on its issue, for as long as no agent has acted on it.
-  await expect(bar(page)).toContainText("Undone. MP-2 is waiting for your review again.");
-  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   await openProject(page, "Macro Pad");
   await allWork(page);
   await issueRow(page, "MP-1").click();
@@ -922,7 +923,7 @@ test("an agent's own task has no mark, and a branch name copies without the clip
       value: { writeText: () => Promise.reject(new Error("denied")) },
     });
     document.addEventListener("copy", (e) => {
-      (window as unknown as { copied: string }).copied = (e.target as HTMLTextAreaElement).value;
+      (window as unknown as { copied?: string }).copied = e.clipboardData?.getData("text/plain");
     });
   });
   await openDesktop(page, [d.p]);

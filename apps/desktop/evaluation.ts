@@ -33,6 +33,7 @@ import {
 import { folderKey } from "../../packages/core/keys";
 import { bugAction } from "../../packages/core/report";
 import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
+import { barePicture, madeOf } from "../../packages/platform/barePicture";
 import {
   linkedFolders,
   openHubFolder,
@@ -262,25 +263,46 @@ export function pictureDesk({
 
   async function read(cmd: Extract<PictureRequest, { type: "read" }>): Promise<PictureResult> {
     const { named, kept } = find(cmd);
-    const show = (picture: Omit<ShownPicture, "changed">): PictureResult => ({
+    /** `from`: the digest of the file that it is or was made from. */
+    const show = (picture: Omit<ShownPicture, "changed">, from: string): PictureResult => ({
       type: "read",
-      picture: { ...picture, changed: picture.digest !== named.digest },
+      picture: { ...picture, changed: from !== named.digest },
     });
     const copy = kept && catalog.kept(kept.artifact);
-    if (copy) return show({ ...copy, digest: kept.artifact, kept: "yes" });
+    if (copy)
+      return show({ ...copy, digest: kept.artifact, kept: "yes" }, madeOf(copy.bytes, copy.type));
     const file = await readEvaluationImage(root, named.folder, named.name);
     if ("problem" in file)
       return { type: "read", problem: kept && file.problem === "gone" ? "lost" : file.problem };
     const digest = sha256(file.bytes);
-    return show({
-      // In memory of its own, so nothing else goes to the window with it.
-      bytes: new Uint8Array(file.bytes),
-      type: file.type,
-      width: file.width,
-      height: file.height,
+    const mends = !!kept && !!keptFrom(file.bytes, digest, kept.artifact);
+    return show(
+      {
+        // In memory of its own, so nothing else goes to the window with it.
+        bytes: new Uint8Array(file.bytes),
+        type: file.type,
+        width: file.width,
+        height: file.height,
+        digest,
+        kept: !kept ? "no" : mends ? "damaged" : "lost",
+      },
       digest,
-      kept: !kept ? "no" : kept.artifact === digest ? "damaged" : "lost",
-    });
+    );
+  }
+  /**
+   * What Hub keeps of a file: the picture without its hidden data (B212), or the file as it is where an
+   * earlier version of Hub kept that. Nothing where the one that was kept wasn't made from this file,
+   * or where Hub doesn't take the file apart.
+   */
+  function keptFrom(bytes: Uint8Array, digest: string, artifact?: string) {
+    if (artifact === digest) return { bytes, digest };
+    if (bytes.length > evaluationLimits.keepBytes) return undefined;
+    try {
+      const plain = barePicture(bytes);
+      return artifact === undefined || artifact === plain.digest ? plain : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async function keep(
@@ -292,14 +314,18 @@ export function pictureDesk({
     const { p, item, named, kept } = find(cmd);
     const { projectId, request, digest } = cmd;
     const problem = (why: KeepProblem): PictureResult => ({ type: "keep", problem: why });
-    if (kept && catalog.kept(kept.artifact))
-      return kept.artifact === digest ? { type: "keep", project: p } : problem("changed");
+    const copy = kept && catalog.kept(kept.artifact);
+    if (copy) {
+      const isShown = [kept.artifact, madeOf(copy.bytes, copy.type)].includes(digest);
+      return isShown ? { type: "keep", project: p } : problem("changed");
+    }
     const file = await readEvaluationImage(root, named.folder, named.name);
     if ("problem" in file) return problem(kept && file.problem === "gone" ? "lost" : file.problem);
     const found = sha256(file.bytes);
-    if (kept && kept.artifact !== found) return problem("lost");
     if (found !== digest) return problem("changed");
-    if (file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
+    if (!kept && file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
+    const plain = keptFrom(file.bytes, found, kept?.artifact);
+    if (!plain) return problem(kept ? "lost" : "not-image");
     signal.throwIfAborted();
     authorize();
     read();
@@ -321,12 +347,12 @@ export function pictureDesk({
                 request,
                 folder: named.folder,
                 name: named.name,
-                artifact: digest,
+                artifact: plain.digest,
                 type: file.type,
               },
             },
           },
-          file.bytes,
+          plain.bytes,
         );
       });
       return { type: "keep", project };

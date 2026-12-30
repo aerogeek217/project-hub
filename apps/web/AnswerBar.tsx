@@ -119,14 +119,22 @@ type Latest = {
   /** How many it takes back. */
   many?: number;
   more: { label: string; go: () => void }[];
+  /**
+   * What it says, once it has nothing more to wait for: it goes by itself then. Undefined while
+   * something is on its way, and for what wasn't done and can be tried again.
+   */
+  goes?: string | undefined;
 };
+/** How long the line stays then, and how long it waits again while the owner is on it. */
+const [staysMs, againMs] = [10_000, 3_000];
 const latestId = "last-answer-says";
 
 /**
  * The bar at the bottom of every page: the owner's last answer, with Undo, then what became of it.
- * It stays while the owner moves around, so an answer can be undone from anywhere. There is one
- * line, and each part of it has a place that it keeps (B166). What wasn't saved stands above it,
- * so that is never missed.
+ * It stays while the owner moves around, so an answer can be undone from anywhere, and goes by
+ * itself after a while (B215). Undo is on the issue then. There is one line, and each part of it has
+ * a place that it keeps (B166). What wasn't saved stands above it until the owner closes it, so that
+ * is never missed.
  */
 export function AnswerBar({ projects }: { projects: Project[] }) {
   const answers = useAnswerDesk();
@@ -142,6 +150,21 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
   useLastPressed();
   const place = useRef<{ turn: number; where: Where }>({ turn: -1, where: "page" });
   if (place.current.turn !== turn) place.current = { turn, where: lastPressed() };
+  const { pass } = answers;
+  const goes = latest?.goes;
+  useEffect(() => {
+    if (goes === undefined) return;
+    const look = () => {
+      const line = box.current?.querySelector(".answer-one");
+      // Under a dialog nobody has seen it, and that can have an Undo of its own.
+      const isUsed = line?.matches(":hover, :has(button:focus-visible)");
+      if (isUsed || document.querySelector("dialog[open]")) timer = setTimeout(look, againMs);
+      else pass();
+    };
+    let timer = setTimeout(look, staysMs);
+    return () => clearTimeout(timer);
+  }, [goes, pass]);
+
   const taken = !!told?.undone;
   const there = !!latest;
   useLayoutEffect(() => {
@@ -235,6 +258,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       undo: answers.undoes(e) && (() => answers.undo(e.request)),
       more: offers,
       waits: e.state === "waiting",
+      goes: e.state === "saved" ? JSON.stringify([e.id, words.text, since]) : undefined,
     };
   }
   function ofTold(): Latest | undefined {
@@ -262,6 +286,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       link: told.undone || since?.back ? undefined : (link ?? linkTo(projectId, open)),
       undo: back ?? (places ? false : undefined),
       many: given?.length ?? 1,
+      goes: busy || retry || anyway ? undefined : JSON.stringify([turn, said, since]),
       more: [
         ...offers,
         ...(retry ? [{ label: "Try again", go: anew(retry) }] : []),
@@ -392,7 +417,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
           <div
             className="answer answer-one"
             data-state={latest.waits ? "waiting" : undefined}
-            data-more={latest.more.length ? "" : undefined}
+            data-more={latest.more.length || undefined}
           >
             <span className="answer-text" id={latestId} tabIndex={-1}>
               {latest.text}

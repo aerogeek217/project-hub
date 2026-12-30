@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { SyncReply, SyncRequest, SyncStatus } from "../packages/contracts/syncing";
+import type { SyncReply, SyncRequest, SyncState, SyncStatus } from "../packages/contracts/syncing";
 import type { hub as newHub } from "./fixtures/discussions";
 import { openHub } from "./fixtures/hub-page";
 import { goTo, openProject, projectIssues, projectLink, view } from "./fixtures/nav";
@@ -206,6 +206,46 @@ test("Hub says on every page when the owner has to choose the lists, or was take
   await expect(note).toContainText("isn't connected to your server any more");
   await note.getByRole("button", { name: "Open Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});
+
+test("Hub says on every page that the server can't be reached, once that has lasted", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { hub, desk } = await open(page);
+  const note = page.locator(".may-be-old");
+  const stands = async (state: SyncState) => {
+    desk.status = { ...desk.status, ...sync(hub, { state }) };
+    await news(page);
+    await page.clock.runFor(1_000);
+  };
+  const gone = "Hub can't reach your server. You can read synced projects, but not change them.";
+  await stands({ is: "offline" });
+  await page.clock.runFor(30_000);
+  await expect(note).toBeHidden();
+  // A moment without a network was all.
+  await stands({ is: "current" });
+  await stands({ is: "offline" });
+  await page.clock.runFor(30_000);
+  await expect(note).toBeHidden();
+  const at = page.getByRole("button", { name: "Settings", exact: true }).first();
+  await at.focus();
+  await page.clock.runFor(20_000);
+  await expect(note.locator("p")).toHaveText([gone]);
+  await expect(note.getByRole("button")).toHaveCount(0);
+  await expect(note).toHaveRole("status");
+  await expect(at).toBeFocused();
+  await goTo(page, "Issues");
+  await expect(note.locator("p")).toHaveText([gone]);
+  await shot(page, "unanswered");
+  await page.setViewportSize({ width: 600, height: 800 });
+  await shot(page, "unanswered-narrow");
+  // The limit of the day is over at a time that Hub knows, so it says that at once.
+  await stands({ is: "limit", until: new Date(Date.now() + 3_600_000).toISOString() });
+  await expect(note).toContainText("Today's free limit on Cloudflare is used up.");
+  await expect(note).toContainText("Syncing goes on");
+  await stands({ is: "current" });
+  await expect(note).toBeHidden();
 });
 
 test("Hub says on every page while the server doesn't have Pause all agents", async ({ page }) => {

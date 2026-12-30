@@ -23,6 +23,8 @@ Accepted for B166, with W29, W26, W22 and W02. Extends ADR 0044, 0063 and 0076.
 
 **What is left as it was.** Moving a card, a new priority, another epic, on hold and who has an issue are changes and no answers. Their Undo in the bar writes the old value back, as before, and there is no line for them on the issue. Set in the issue panel they have none, since they are right there to set back. **Put back** is as it was too. It works for as long as an entry has nothing under it, also weeks later.
 
+**How long the bar stays** (B215). It first stood there until the next decision. The owner found that in the way, and the line on the issue does the same for as long as it works, so the bar goes by itself after ten seconds. For a rule that an agent suggested, and for what is no answer, that ends the Undo. The rules have their versions, and the rest is set back where it was changed.
+
 **Rejected.**
 
 - *A second write that sets everything back* (a status, a plan, a check). A closed check would stay closed, and each kind of answer would need its own way back. That is how reports went back, and why nothing else did.

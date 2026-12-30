@@ -6,7 +6,7 @@ import { stepsOf, testsToTell } from "../../packages/core/inboxPane";
 import type { Request } from "../../packages/core/requests";
 import { type AlsoRow, alsoReported } from "../../packages/core/triagePage";
 import { More, useInSheet, useSlots } from "./AnswerForm";
-import { useKept } from "./DiscussionForm";
+import { keptAs, useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
@@ -70,9 +70,12 @@ export function AlsoShown({
 
 /** How many steps stand before Show all. */
 const stepsShown = 12;
+const tried = (request: string) => `try:${request}`;
+/** The steps of a review that the owner has ticked, by their place. */
+export const ticksOf = (request: string) => keptAs<readonly number[]>(tried(request), []);
 /** What to do, to tick as the owner goes. The window keeps the ticks, and they answer nothing. */
 function ToTry({ id, text }: { id: string; text: string }) {
-  const [ticked, tick] = useKept<readonly number[]>(`try:${id}`, []);
+  const [ticked, tick] = useKept<readonly number[]>(tried(id), []);
   const [all, setAll] = useState(false);
   const { intro, steps } = stepsOf(text);
   const more = steps.length - stepsShown;

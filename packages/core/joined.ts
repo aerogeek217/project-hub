@@ -1,5 +1,7 @@
 import { computerName, type JoinedComputer } from "../contracts/computers";
 import type { ServerStanding, ServerState, ServerStop } from "../contracts/joined";
+import { withoutCode } from "./codeInName";
+import { quotable } from "./plainLine";
 import { nameList } from "./runningWork";
 
 /** What a computer calls itself, as the name to begin with. */
@@ -27,27 +29,30 @@ export function serverAddress(text: string): string | undefined {
 const fromRight =
   /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
 /**
- * A computer's name within a sentence. It can be anything, so its own quotation marks never look like
- * the end of it, and one from right to left is set apart, so that it doesn't turn the words around it.
+ * A name or a title from somewhere else within a sentence. It can be anything, so it's always one line,
+ * its own quotation marks never look like the end of it, and one from right to left is set apart, so
+ * that it doesn't turn the words around it.
  */
 export function quoted(name: string): string {
-  const plain = name.replace(/[\u201c-\u201f]/g, '"');
+  const plain = quotable(name, 160);
   return `“${fromRight.test(plain) ? `\u2068${plain}\u2069` : plain}”`;
 }
+/** A name or a title that came from the server, where nobody should take a part of it for a code. */
+export const named = (name: string): string => quoted(withoutCode(name));
 
 export const joinPrompt = (address: string, name: string) => ({
   message: `Join the server at ${address}?`,
-  detail: `Hub sends it this computer's name, ${quoted(name)}, and nothing of your projects. Only join a server that you or someone you trust runs, because whoever runs it can read each project that you sync later.`,
+  detail: `Hub sends it this computer's name, ${named(name)}, and nothing of your projects. Only join a server that you or someone you trust runs, because whoever runs it can read each project that you sync later.`,
   yes: "Join",
 });
 export const approvePrompt = (name: string, code: string) => ({
-  message: `Let ${quoted(name)} join?`,
-  detail: `From then on it can read and change every project that you sync, as you can here. Only let it in if it's in front of you and shows the code ${code}.`,
+  message: `Let ${named(name)} join?`,
+  detail: `From then on it can read and change every project that you sync, as you can here. Only let it in if it's in front of you and shows the code ${code} on its own screen.`,
   yes: "Let it join",
 });
 export const confirmPrompt = (name: string, code: string) => ({
-  message: `Is ${quoted(name)} your computer?`,
-  detail: `From then on, what is done on it counts here as done by you, and so does every computer that you confirm on it. Only go on if it's yours and shows the code ${code}.`,
+  message: `Is ${named(name)} your computer?`,
+  detail: `From then on, what is done on it counts here as done by you, and so does every computer that you confirm on it. Only go on if it's yours and shows the code ${code} on its own screen.`,
   yes: "It's mine",
 });
 /**
@@ -60,7 +65,7 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
   const [away, alone] = [moved.length + unnamed, lone.length];
   const more =
     unnamed === 1 ? "one project that isn't here" : `${unnamed} projects that aren't here`;
-  const names = nameList([...moved.map(quoted), ...(unnamed ? [more] : [])], 8);
+  const names = nameList([...moved.map(named), ...(unnamed ? [more] : [])], 8);
   const [it, was, there] = away === 1 ? ["it", "was", "this project"] : ["them", "were", "these"];
   return [
     ...(away
@@ -70,7 +75,7 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
       : []),
     ...(alone
       ? [
-          `As far as Hub knows, none of your other computers has a copy of ${nameList(lone.map(quoted), 8)}. ${alone === 1 ? "It stays" : "They stay"} on the server, and you can still get a copy of ${alone === 1 ? "it" : "them"} here.`,
+          `As far as Hub knows, none of your other computers has a copy of ${nameList(lone.map(named), 8)}. ${alone === 1 ? "It stays" : "They stay"} on the server, and you can still get a copy of ${alone === 1 ? "it" : "them"} here.`,
         ]
       : []),
   ];
@@ -79,7 +84,7 @@ const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const nothingThere: OnlyThere = { moved: [], unnamed: 0, lone: [] };
 /** `keys`: so many keys that were made on it are in use. */
 export const removePrompt = (name: string, keys = 0, only = nothingThere) => ({
-  message: `Remove ${quoted(name)} from the server?`,
+  message: `Remove ${named(name)} from the server?`,
   detail: `${onlyThereWords(only)
     .map((one) => `${one}\n\n`)
     .join(
@@ -118,6 +123,10 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     ownCode: "That's the code of this computer. Enter the one that the other computer shows.",
     noneHas:
       "None of the computers that joined has that code. Look at the code on the other computer again. If it's the same there, don't go on, because something between the two isn't as it should be.",
+    inName:
+      "That code, or most of it, is in a name or title that came from your server, so Hub doesn't take it. That can be chance, or somebody got into your server. Read the code on that computer's own screen. If it's the same there, choose Stop waiting or Leave the server on it, then join again. It gets a new code.",
+    tooMuch:
+      "Your server has sent so many names and titles that Hub can't check codes any more. Quit Hub and open it again, then try once more. If you see this again soon, somebody may have got into your server. Then choose Leave the server and set up a new one.",
     before:
       "That computer was removed before. Choose Start again on it, and enter the new code that it shows.",
     many: "Twenty computers have joined, which is the most. Remove one first.",
@@ -142,14 +151,14 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
 /** When a computer went, for the list, and which one removed it. */
 export function removedOn(one: JoinedComputer, all: readonly JoinedComputer[], day: string) {
   const by = all.find(({ key }) => key === one.removedBy);
-  const who = !by ? "" : by.key === one.key ? ", by itself" : `, by ${quoted(by.name)}`;
+  const who = !by ? "" : by.key === one.key ? ", by itself" : `, by ${named(by.name)}`;
   return `Removed on ${day}${who}.`;
 }
 /** How a computer came in, for the list: by another one, or with the code in the settings. */
 export function letInBy({ by }: JoinedComputer, all: readonly JoinedComputer[]) {
   if (!by) return "with the setup code";
   const name = all.find(({ key }) => key === by)?.name;
-  return name ? `let in by ${quoted(name)}` : "let in by another computer";
+  return name ? `let in by ${named(name)}` : "let in by another computer";
 }
 /**
  * The computers that came since the owner last looked, for the line above every page. One that is
@@ -164,7 +173,7 @@ export function newComputers(state: ServerState | undefined): JoinedComputer[] {
 export function newComputersText(news: readonly JoinedComputer[]): string {
   const say = (of: readonly JoinedComputer[], text: (one: boolean) => string) => {
     const names = nameList(
-      of.map(({ name }) => quoted(name)),
+      of.map(({ name }) => named(name)),
       2,
     );
     return of.length ? [`${names} ${text(of.length === 1)}`] : [];
@@ -196,11 +205,9 @@ export function serverNews(was: ServerStanding, is: ServerStanding): string {
   const said = is.computers.flatMap(({ key, name, removed }) => {
     const had = before.get(key);
     if (!had)
-      return [
-        `${quoted(name)} ${removed === undefined ? "has joined" : "joined and was removed"}.`,
-      ];
+      return [`${named(name)} ${removed === undefined ? "has joined" : "joined and was removed"}.`];
     return had.removed === undefined && removed !== undefined
-      ? [`${quoted(name)} was removed.`]
+      ? [`${named(name)} was removed.`]
       : [];
   });
   return said.join(" ");

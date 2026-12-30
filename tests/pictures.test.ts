@@ -13,6 +13,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { deflateSync, inflateSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { keepProblem, pictureProblem } from "../packages/contracts/pictures";
@@ -48,13 +49,14 @@ import { itemKeys } from "../packages/core/keys";
 import { needsYou } from "../packages/core/now";
 import { requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
+import { barePicture, madeOf } from "../packages/platform/barePicture";
 import { openHubFolder, sweepEvaluationImages } from "../packages/platform/evaluation";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { artifactLimit, NotKept, writeKept } from "../packages/sqlite/pictures";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
-import { png } from "./fixtures/pictures";
+import { chunk, exif, photo, png, riff, riffPart, secrets, segment } from "./fixtures/pictures";
 import { said } from "./fixtures/said";
 import { removesAt } from "./fixtures/sweep";
 
@@ -1158,6 +1160,108 @@ test("a crash while a picture is being stored can't break a backup (B61)", async
   } finally {
     c.store.close();
   }
+});
+
+test("a picture with nothing hidden is kept as it is, and no comment in one is taken for Hub's (B212)", () => {
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const plain = png(3);
+  const pixels = photo().pixels;
+  const jpeg = Buffer.concat([
+    Buffer.from([0xff, 0xd8]),
+    ...pixels.jpeg,
+    Buffer.from([0xff, 0xd9]),
+  ]);
+  const webp = riff(...pixels.webp);
+  for (const [bytes, type] of [
+    [plain, "png"],
+    [jpeg, "jpeg"],
+    [webp, "webp"],
+  ] as const) {
+    const kept = barePicture(bytes);
+    expect(kept.digest).toBe(sha(bytes));
+    expect(Buffer.from(kept.bytes).equals(bytes)).toBe(true);
+    expect(madeOf(bytes, type)).toBe(sha(bytes));
+  }
+  for (const [type, file] of Object.entries(photo().files)) {
+    const kind = type as keyof ReturnType<typeof photo>["files"];
+    const kept = barePicture(file);
+    expect(kept.digest).toBe(sha(kept.bytes));
+    expect(madeOf(kept.bytes, kind)).toBe(sha(file));
+    // Kept again, it says that it was made from this one. Nothing it said before counts.
+    expect(madeOf(barePicture(kept.bytes).bytes, kind)).toBe(kept.digest);
+  }
+  // The colours of a PNG are packed, and their names and texts are gone from there too.
+  const colours = (bytes: Uint8Array) => {
+    const from = Buffer.from(bytes).indexOf("iCCP");
+    const at = Buffer.from(bytes).indexOf(0, from + 4) + 2;
+    return inflateSync(Buffer.from(bytes).subarray(at)).toString("latin1");
+  };
+  const { png: sent } = photo().files;
+  const isIn = (word: string) => colours(sent).includes(word);
+  expect(secrets.filter(isIn)).toEqual(["Made by Pat", "Pat's screen"]);
+  const [before, after] = [colours(sent), colours(barePicture(sent).bytes)];
+  for (const word of [...secrets, "PatC", "desc", "vcgt"]) expect(after).not.toContain(word);
+  for (const word of ["mntrRGB XYZ ", "rXYZ", "gXYZ", "bXYZ", "wtpt", "rTRC"])
+    expect([before, after].every((one) => one.includes(word))).toBe(true);
+  // A photo that is as it should be says nothing about its way up, and one that lies doesn't either.
+  for (const way of [1, 0, 9, 4000])
+    for (const file of Object.values(photo(way).files))
+      expect(Buffer.from(barePicture(file).bytes).includes("MM")).toBe(false);
+  // Damaged inside, or not a picture: nothing gets through as it was.
+  const cut = Buffer.concat([
+    ...[plain.subarray(0, 33), chunk("eXIf", exif(6).subarray(0, 20)), chunk("iCCP")],
+    plain.subarray(33),
+  ]);
+  expect(barePicture(cut).bytes).toHaveLength(plain.length + 109);
+  expect(() => barePicture(Buffer.from("<svg/>"))).toThrow();
+});
+
+test("a file that is made to cost time isn't taken apart, and only the first colours in one count (B212)", () => {
+  const { files, pixels } = photo();
+  const [head, rest] = [files.png.subarray(0, 33), files.png.subarray(33)];
+  const many = (one: Buffer, count: number) => Buffer.alloc(one.length * count, one);
+  const canvas = riffPart("VP8X", Buffer.from([0, 0, 0, 0, 2, 0, 0, 1, 0, 0]));
+  const withParts = {
+    png: (count: number) => Buffer.concat([head, many(chunk("IDAT"), count), rest]),
+    jpeg: (count: number) =>
+      Buffer.concat([
+        ...[Buffer.from([0xff, 0xd8]), many(segment(0xfe, Buffer.alloc(0)), count)],
+        ...[...pixels.jpeg, Buffer.from([0xff, 0xd9])],
+      ]),
+    webp: (count: number) =>
+      riff(canvas, many(riffPart("ALPH", Buffer.alloc(0)), count), ...pixels.webp),
+  };
+  for (const make of Object.values(withParts)) {
+    // As many as a picture of 16 MB has where a program writes 4 KB at a time.
+    expect(barePicture(make(4_096)).bytes.length).toBeGreaterThan(0);
+    expect(() => barePicture(make(10_000))).toThrow("Too many parts");
+  }
+  const count = (bytes: Uint8Array, word: string) =>
+    Buffer.from(bytes).toString("latin1").split(word).length - 1;
+  const at = files.png.indexOf("iCCP") - 4;
+  const colours = files.png.subarray(at, at + 12 + files.png.readUInt32BE(at));
+  const twice = barePicture(Buffer.concat([head, many(colours, 50), rest])).bytes;
+  expect(count(twice, "iCCP")).toBe(1);
+  const icc = inflateSync(colours.subarray(colours.indexOf(0, 8) + 2));
+  const three = barePicture(
+    riff(canvas, ...Array.from({ length: 3 }, () => riffPart("ICCP", icc)), ...pixels.webp),
+  ).bytes;
+  expect(count(three, "ICCP")).toBe(1);
+  // A profile whose parts lie over each other would be a hundred times as large without its names.
+  const wide = Buffer.alloc(100_000);
+  wide.write("acsp", 36, "latin1");
+  wide.writeUInt32BE(200, 128);
+  for (let i = 0; i < 200; i++) {
+    wide.write("A2B0", 132 + 12 * i, "latin1");
+    wide.writeUInt32BE(4_000 + 8 * i, 136 + 12 * i);
+    wide.writeUInt32BE(90_000, 140 + 12 * i);
+    wide.write("mft2", 4_000 + 8 * i, "latin1");
+  }
+  const packed = chunk("iCCP", Buffer.concat([Buffer.from("x\0\0"), deflateSync(wide)]));
+  expect(count(barePicture(Buffer.concat([head, packed, rest])).bytes, "iCCP")).toBe(0);
+  expect(
+    barePicture(riff(canvas, riffPart("ICCP", wide), ...pixels.webp)).bytes.length,
+  ).toBeLessThan(wide.length);
 });
 
 test("the work method never takes a keep, from an agent or the owner (B61)", async () => {

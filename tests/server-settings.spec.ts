@@ -61,6 +61,27 @@ async function toSection(page: Page) {
   await settings(page).getByRole("button", { name: "Sync", exact: true }).click();
 }
 
+test("Copy in Settings copies the code, and says so only when it did", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, waits);
+  await page.evaluate(() => navigator.clipboard.writeText("what was there before"));
+  await toSection(page);
+  const copy = section(page).getByRole("button", { name: "Copy the code" });
+  await copy.click();
+  await expect(section(page).getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("7KQ2-MX4D-91TB");
+  await expect(copy).toBeFocused();
+  // The browser says that it copied, and nothing of it got there.
+  await page.evaluate(() => {
+    document.execCommand = () => true;
+  });
+  await copy.click();
+  await expect(section(page).getByText("Couldn't copy. Select the text instead.")).toBeVisible();
+});
+
 test("a computer asks to join, shows its code, and is in by itself once it was let in", async ({
   page,
 }) => {

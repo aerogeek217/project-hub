@@ -27,7 +27,7 @@ import {
 } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { fieldsOf } from "../packages/core/control";
-import { stoppedWork } from "../packages/core/newer";
+import { aloneWords, stoppedWork } from "../packages/core/newer";
 import { needsYou } from "../packages/core/now";
 import { planAsk } from "../packages/core/plans";
 import { openOn, type Request, requests } from "../packages/core/requests";
@@ -1524,4 +1524,25 @@ test("the demo shows a question that stops work and a check, both sample data (B
     expected: expect.any(String),
     build: expect.any(String),
   });
+});
+
+test("a line about what ended names it once, also a plan or a question (B211)", () => {
+  for (const [text, says] of [
+    ["Builder took PS-1 back.", "Builder took PS-1 back."],
+    [
+      "You started PS-1, so you don't need to answer this plan.",
+      "You started PS-1, so you don't need to answer its plan.",
+    ],
+    ["Builder withdrew this plan.", "Builder withdrew the plan for PS-1."],
+    ["This question was answered.", "The question about PS-1 was answered."],
+    ["Builder finished this again.", "Builder finished PS-1 again."],
+    // Another issue's number only begins with the same.
+    ["You closed PS-12 with this.", "You closed PS-12 with PS-1."],
+    ["Builder sent a newer version.", "PS-1: Builder sent a newer version."],
+    [
+      "This is on hold until a question about it is answered.",
+      "PS-1 is on hold until a question about it is answered.",
+    ],
+  ] as const)
+    expect(aloneWords(text, "PS-1")).toBe(says);
 });

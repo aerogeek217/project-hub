@@ -28,6 +28,21 @@ export function stoppedBy(p: Project, r: Request, check?: Check, now?: number): 
   return { text: (next && sentWords(p, r, next)) || text, ...(next ? { next } : {}) };
 }
 
+/**
+ * The same for a line that stands alone, where "this" would say nothing: `name` is the key or the
+ * title of what it was about (B211).
+ */
+export function aloneWords(text: string, name: string) {
+  const at = text.indexOf(name);
+  if (at >= 0 && !/\d/.test(text.charAt(at + name.length)))
+    return text.replace("this plan", "its plan");
+  const said = text
+    .replace(/^This question\b/, `The question about ${name}`)
+    .replace(/\bthis plan\b/, `the plan for ${name}`)
+    .replace(/^This(?= is\b)|\bthis\b/, name);
+  return said === text ? `${name}: ${text}` : said;
+}
+
 /** The last thing written on some work, or the last that `is` true of. */
 export function lastOn(p: Project, item: string | undefined, is: (e: ItemEntry) => boolean) {
   for (let i = p.history.length - 1; item && i >= 0; i--) {

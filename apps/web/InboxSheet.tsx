@@ -39,6 +39,8 @@ export function InboxSheet({
   row: InboxRow | undefined;
   /** It is no longer waiting, or not as they read it. */
   ended: boolean;
+  /** Nothing waits in the Inbox (B211). */
+  idle: boolean;
   /** All rows of the Inbox, for what else of the issue waits. */
   every: readonly InboxRow[];
   /** The ID of the row that is open. */

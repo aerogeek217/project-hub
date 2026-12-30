@@ -83,6 +83,8 @@ export function keep(key: string, value: unknown) {
 }
 /** Where the owner's words to an approval or an old review are kept, by the row it has in the Inbox. */
 export const noteOf = (row: string) => `refuse:${row}`;
+/** Where they write how something came out that an issue waited for since then. */
+export const resultIn = (item: string, at: string) => `${item}:over:${at}`;
 /** Those words, or nothing where there are only spaces. */
 export const noteIn = (row: string) => keptAs(noteOf(row), "").trim();
 /** Forgets them, with their open form. */
@@ -122,6 +124,22 @@ export const typedText = (form: string) =>
   ((kept.get(form) as Partial<Draft> | undefined)?.fields ?? [])
     .flatMap(([name, value]) => (name === "body" ? value.trim() || [] : []))
     .join("");
+/** The fields that take text in the forms whose name is known here. A list or a box has none. */
+const written = new Set(["body", "why", "note", "Their", "Recipient"]);
+/** All the text kept under this name, of a field or a form, that was never sent. */
+export function textIn(name: string) {
+  const has = kept.get(name);
+  if (typeof has === "string") return has.trim();
+  const fields = Array.isArray(has) ? has : (has as { fields?: unknown } | undefined)?.fields;
+  // The form that edits an issue keeps its fields by name, and has them there when it opens again.
+  if (!Array.isArray(fields)) return "";
+  return (fields as Fields)
+    .flatMap(([field, value]) => (written.has(field) ? value.trim() || [] : []))
+    .join("\n\n");
+}
+/** The names with such text that begin like this. */
+export const textUnder = (start: string) =>
+  [...kept.keys()].filter((name) => name.startsWith(start) && textIn(name));
 /** Which of these forms have text in them that was never sent. */
 export function useTyped(forms: readonly string[]): ReadonlySet<string> {
   const all = useSyncExternalStore(hear, () => forms.filter((one) => typedText(one)).join("\n"));

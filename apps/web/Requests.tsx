@@ -174,6 +174,27 @@ export function CopyText({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** What the owner wrote for something that has ended, to read and copy until they discard it. */
+export function OwnNote({
+  title = "Your note",
+  text,
+  drop,
+}: {
+  title?: string;
+  text: string;
+  drop: () => void;
+}) {
+  if (!text.trim()) return null;
+  return (
+    <Section title={title}>
+      <CopyText text={text} label={title === "Your note" ? "your note" : "what you wrote"} />
+      <button type="button" className="text-link" onClick={drop}>
+        Discard
+      </button>
+    </Section>
+  );
+}
+
 /** One request asked by itself: a question, or a piece of work on its own. */
 export const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
 /**
@@ -1107,6 +1128,7 @@ export function keptOf(
   const ups = !!cleaned(draft?.followUps ?? "");
   return {
     kept: keptWords(draft ?? {}),
+    drop: () => answers.keep(whole ? aboutOf(whole).request : r.id, {}),
     along: !!next && (!!whole || showsIn(p, r, next, ups)),
   };
 }
@@ -1115,29 +1137,32 @@ function formShows({ raise: { decide }, kind }: Request, draft: Draft | undefine
   if (kind !== "decide" || !draft || draft.form) return !!draft?.form;
   return !decide?.options.length || !!draft.other || draft.choice !== undefined;
 }
-/** The same below a request that ended while the owner read it, and that stays as they read it. */
+/**
+ * The same below a request that ended while the owner read it, and that stays as they read it. Beside
+ * an empty Inbox also below one that an agent has now.
+ */
 export function KeptNote({
   project,
   request,
   check,
+  idle = false,
 }: {
   project: Project;
   request: Request;
   check: Check | undefined;
+  /** It stands beside an empty Inbox because of what they typed, so that is always there to discard (B211). */
+  idle?: boolean;
 }) {
   const whole = check?.requirements.length ? check : undefined;
-  const { next } = stoppedBy(project, request, whole);
+  const over = !!request.resolution;
+  const next = over ? stoppedBy(project, request, whole).next : undefined;
   const answers = useAnswerDesk();
-  const { kept, along } = keptOf(answers, project, request, whole, next);
+  const { kept, along, drop } = keptOf(answers, project, request, whole, next);
   // The page of an issue still has the form that it stands in.
   const inForm = useInSheet() && formShows(request, answers.peek(request.id));
   // Along with the new one it is there to go on with.
-  if (!kept || along || inForm) return null;
-  return (
-    <Section title="Your note">
-      <CopyText text={kept} label="your note" />
-    </Section>
-  );
+  if (!kept || (along && !idle) || (inForm && !(idle && over))) return null;
+  return <OwnNote text={kept} drop={drop} />;
 }
 /**
  * The request the owner had open, when it ended or left the list while they
@@ -1148,11 +1173,14 @@ export function EndedPane({
   request: r,
   check,
   now,
+  idle = false,
 }: {
   project: Project;
   request: Request;
   /** The check of whole requirements it was in, as the owner had it open (B62). */
   check?: Check | undefined;
+  /** It stands beside an empty Inbox, so it shows also what goes along (B211). */
+  idle?: boolean;
   now: number;
 }) {
   const answers = useAnswerDesk();
@@ -1160,7 +1188,8 @@ export function EndedPane({
   const whole = check?.requirements.length ? check : undefined;
   const [view] = whole?.requirements ?? [];
   const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
-  const { kept, along } = keptOf(answers, project, r, whole, next);
+  const { kept, drop, ...note } = keptOf(answers, project, r, whole, next);
+  const along = note.along && !idle;
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -1206,12 +1235,8 @@ export function EndedPane({
           </button>
         </div>
       )}
-      {/* The page of an issue has it below, with the way to discard it. */}
-      {!under && kept && !along && (!inSheet || whole) && (
-        <Section title="Your note">
-          <CopyText text={kept} label="your note" />
-        </Section>
-      )}
+      {/* The page of an issue has it below. */}
+      {!under && !along && (!inSheet || whole) && <OwnNote text={kept} drop={drop} />}
     </div>
   );
 }

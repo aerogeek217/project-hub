@@ -1105,9 +1105,12 @@ function App() {
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
             removed={removed.length ? () => showRemoved(true) : undefined}
-            keep={(id) => nav.keep({ ...page, id, again: undefined, start: undefined })}
+            keep={(id, listed) =>
+              nav.keep({ ...page, id, listed, again: undefined, start: undefined })
+            }
             start={!!page.start}
             id={page.id}
+            wasListed={page.listed}
             again={page.again}
           />
         ) : page.kind === "messages" ? (

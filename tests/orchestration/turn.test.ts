@@ -1,10 +1,19 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { buildSync } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { ofWindows } from "../../apps/runner/find";
 import {
   addHeld,
   type Entry,
@@ -484,3 +493,36 @@ test("a job started with Hub's own runtime doesn't run its Electron apps as Node
   // With a Node of its own the variable is someone else's, and stays.
   expect(jobEnv(env, false)).toEqual(env);
 });
+
+test.skipIf(!windows)(
+  "on Windows a name is looked up in PATH, and never in the folder it runs in (B212)",
+  () => {
+    // Two programs of Windows that do no harm: `whoami` lies in the folder, `hostname` in PATH.
+    const [work, bin] = [join(folder, "work"), join(folder, "bin")];
+    for (const dir of [work, bin]) mkdirSync(dir);
+    copyFileSync(ofWindows("whoami.exe"), join(work, "tool.exe"));
+    copyFileSync(ofWindows("hostname.exe"), join(bin, "tool.exe"));
+    const other = Object.entries(process.env).filter(
+      // With the last one Windows leaves the folder out by itself, and Claude Code's shell has it.
+      ([name]) => !/^(?:path|project_hub_turn|nodefaultcurrentdirectoryinexepath)$/i.test(name),
+    );
+    const run = (path: string, ...job: string[]) => {
+      const env = { ...Object.fromEntries(other), PROJECT_HUB_TURNS: folder, Path: path };
+      const at = { cwd: work, env, encoding: "utf8" } as const;
+      const { status, stdout, stderr } = spawnSync(process.execPath, [program, "--", ...job], at);
+      return { status, out: stdout.trim().toLowerCase(), err: stderr };
+    };
+    const [mine, theirs] = [hostname().toLowerCase(), userInfo().username.toLowerCase()];
+    const system = ofWindows("");
+    const none = run(system, "tool");
+    expect(none).toMatchObject({ status: 127, out: "" });
+    expect(none.err).toContain("tool isn't in any folder on your PATH.");
+    expect(run(`.;${system};${bin}`, "tool")).toMatchObject({ status: 0, out: mine });
+    // The same for what the job starts, here with the shell that scripts need.
+    expect(run(system, "cmd", "/c", "tool")).toMatchObject({ status: 1, out: "" });
+    // Its path says which one is meant.
+    for (const path of [".\\tool.exe", "./tool.exe", join(work, "tool.exe")])
+      expect(run(system, path).out).toContain(theirs);
+  },
+  slow,
+);

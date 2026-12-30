@@ -137,6 +137,9 @@ test("turning it on sends nothing before Start syncing (PH-23, S04)", async ({ p
     "2 issues, 14 messages, 3 pictures and the whole history",
     "your files, your code and where your folders are",
   ]);
+  await expect(box).toContainText(
+    "What your texts said before goes too, and so do all your lists in Settings and anything hidden in older pictures, such as where a photo was taken.",
+  );
   const copies = box.getByRole("group", { name: "Computers that get a copy" });
   await expect(copies.getByRole("checkbox", { name: "This computer" })).toBeDisabled();
   for (const name of ["This computer", "Office PC", "Laptop"])

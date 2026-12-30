@@ -55,7 +55,7 @@ import { lastPressed } from "./answerFocus";
 import { type Stop, StopLine } from "./asRead";
 import { FromCloud } from "./CloudWork";
 import { CommitLine } from "./Commits";
-import { forget, useKept } from "./DiscussionForm";
+import { forget, resultIn, useKept } from "./DiscussionForm";
 import { FoldsOf, talkFold, useOpens } from "./Fold";
 import { type CameBy, IdeaView } from "./IdeaView";
 import { useMoves } from "./IssueMoves";
@@ -171,6 +171,8 @@ type Props = IssueProps & {
   stop?: Stop | undefined;
   /** It has ended, so that where the issue stands no longer goes by it. */
   ended?: boolean;
+  /** It stands beside an empty Inbox, so all that the owner typed in it shows (B211). */
+  idle?: boolean;
   /** What else of it waits, and the way to that. */
   also?: readonly InboxRow[];
   openRow?: (row: InboxRow) => void;
@@ -244,6 +246,7 @@ function Sheet({
   row,
   stop,
   ended = false,
+  idle = false,
   also = [],
   openRow,
   children,
@@ -621,7 +624,9 @@ function Sheet({
                 <Slots.Provider value={slots}>
                   <AnswersHere.Provider value={here}>{children}</AnswersHere.Provider>
                   {checks && <OwnCheck {...{ project, item, send, busy }} />}
-                  <LeftNote project={project} item={item} row={row} checks={checks} />
+                  <LeftNote
+                    {...{ project, item, row, checks, idle, result: stands.act === "ready" }}
+                  />
                 </Slots.Provider>
               )}
               {!own && item.description && (
@@ -709,7 +714,7 @@ function Sheet({
 /** Says that what an issue waits for is over, with how it came out if they want to (B182). */
 function WakeOver({ item, at, send }: { item: string; at: string } & Pick<IssueProps, "send">) {
   // What they typed is about this wait, and says nothing of the next one.
-  const typed = `${item}:over:${at}`;
+  const typed = resultIn(item, at);
   const [note, setNote] = useKept(typed, "");
   return (
     <form

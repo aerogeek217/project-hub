@@ -33,6 +33,7 @@ import {
   keyPrompt,
   revokePrompt,
 } from "../../packages/core/cloudKeys";
+import { holdCode, withoutCode } from "../../packages/core/codeInName";
 import { readCode } from "../../packages/core/computers";
 import {
   approvePrompt,
@@ -252,6 +253,7 @@ export function joinedDesk(o: JoinedOptions) {
       send(file, "GET", "/v1/keys", keysAnswer),
       send(file, "GET", "/v1/projects", projectsAnswer),
     ]);
+    heard([...computers, ...agents].map(({ name }) => name));
     const all = computers.map(({ key }) => key);
     const keys = agents.map(({ id }) => id);
     const firstEver = first && !file.seen.length;
@@ -270,6 +272,25 @@ export function joinedDesk(o: JoinedOptions) {
   /** Those that the owner hasn't seen here. Who let one in is what the server says, so it counts for nothing. */
   const fresh = ({ key: mine, computers, seen }: JoinedFile) =>
     computers.filter(({ key }) => key !== mine && !seen.includes(key));
+  /** The names and titles that the server gave since Hub started, also those it doesn't list any more. */
+  const given = new Set<string>();
+  /** So many letters no honest server gives. Hub takes no code after that, so that none is forgotten. */
+  const givenMost = 500_000;
+  let letters = 0;
+  function heard(names: Iterable<string>) {
+    for (const name of names) {
+      if (letters >= givenMost || given.has(name)) continue;
+      given.add(name);
+      letters += name.length;
+    }
+  }
+  /** Stops where the server could have put a code in front of the owner, who should read it over there. */
+  function notGiven(code: string, { computers, agents, name, key }: JoinedFile) {
+    if (letters >= givenMost) throw new Stopped("tooMuch");
+    const known = o.trust?.()?.view(name, key)?.computers ?? [];
+    const names = [...given, ...[...computers, ...agents, ...known].map((one) => one.name)];
+    if (holdCode(names, code)) throw new Stopped("inName");
+  }
   const freshAgents = ({ agents, seenAgents }: JoinedFile) =>
     agents.filter(({ id }) => !seenAgents.includes(id));
   /** Whether a key was made here and nobody ever saw it, since the answer with it was lost. */
@@ -287,15 +308,17 @@ export function joinedDesk(o: JoinedOptions) {
     const at = (): ServerState["at"] => {
       if (!file) return { state: "none", name: o.name };
       const { state, address, name, key, computers, agents, projects, asked } = file;
+      const { by } = file.removal ?? {};
+      const removal = file.removal && { ...file.removal, ...(by ? { by: withoutCode(by) } : {}) };
       if (state === "waiting") return { state, address, name, code: codeFor(key) };
-      if (state === "removed")
-        return { state, address, name, ...(file.removal ? { removal: file.removal } : {}) };
+      if (state === "removed") return { state, address, name, ...(removal ? { removal } : {}) };
       const trust = o.trust?.()?.view(name, key);
       return {
-        ...{ state, address, name, key, computers, fresh: fresh(file).map((one) => one.key) },
+        ...{ state, address, name, key, computers: computers.map(shown) },
+        fresh: fresh(file).map((one) => one.key),
         ...{ agents, projects, freshAgents: freshAgents(file).map(({ id }) => id) },
         ...(asked === undefined ? {} : { asked }),
-        ...(trust ? { trust } : {}),
+        ...(trust ? { trust: { ...trust, computers: trust.computers.map(shown) } } : {}),
       };
     };
     return serverState.parse({
@@ -368,6 +391,7 @@ export function joinedDesk(o: JoinedOptions) {
       const file = joinedNow();
       const code = readCode(typed);
       if (!code) throw new Stopped("code");
+      notGiven(code, file);
       const to = `/v1/computers/waiting?code=${code}`;
       const { computer } = await send(file, "GET", to, waitingAnswer);
       // The code is made from the key, so a server can't pass off another one.
@@ -411,6 +435,7 @@ export function joinedDesk(o: JoinedOptions) {
       const has = ({ computers }: JoinedFile) =>
         computers.find(({ key, removed }) => removed === undefined && codeFor(key) === code);
       if (!has(file)) file = await who(file);
+      notGiven(code, file);
       const one = has(file);
       if (!one) throw new Stopped("noneHas");
       if (await confirm(confirmPrompt(one.name, code))) await trust.lets(one.key, one.name);
@@ -611,7 +636,9 @@ export function joinedDesk(o: JoinedOptions) {
       }
     },
     /** What the server last said of who has joined. */
-    computers: (): readonly JoinedComputer[] => load()?.computers ?? [],
+    computers: (): readonly JoinedComputer[] => (load()?.computers ?? []).map(shown),
+    /** What else the server gave that the owner can read, such as the titles of projects. */
+    heard,
     /** Something else than a step of the owner's heard that this computer was removed. */
     removed() {
       const key = load()?.key;
@@ -634,5 +661,7 @@ export function joinedDesk(o: JoinedOptions) {
   };
 }
 const never: Confirm = async () => false;
+/** A computer as Hub shows it, whatever the server calls it. */
+const shown = <T extends { name: string }>(one: T): T => ({ ...one, name: withoutCode(one.name) });
 /** The server says that this computer was removed. */
 class Removed extends Error {}

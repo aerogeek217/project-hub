@@ -63,6 +63,7 @@ async function hub(name: string) {
     rules: () => ({ digest: "A".repeat(43), texts: [] }),
     backup: async () => {},
     removed: joined.removed,
+    heard: joined.heard,
     changed: () => {},
     failed: (error) => void failures.push(error),
     isActive: () => true,
