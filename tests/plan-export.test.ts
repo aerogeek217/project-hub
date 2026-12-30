@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { marked } from "marked";
 import { afterEach, expect, test } from "vitest";
 import { planDesk } from "../apps/desktop/planExport";
 import type { DiscussionInput, Voice } from "../packages/contracts/discussions";
@@ -157,7 +158,7 @@ test("what an agent wrote stays text in the file", () => {
   expect(picture).toBe(
     "\\!\\[x\\](https://evil.invalid/a.png) and \\[here\\](https://evil.invalid)",
   );
-  expect(asText("<img src=x onerror=alert(1)>")).toBe("\\<img src=x onerror=alert(1)\\>");
+  expect(asText("<img src=x onerror=alert(1)>")).toBe("&lt;img src=x onerror=alert(1)\\>");
   expect(asText("# Done\n\n---\n> quote\n```\ncode")).toBe(
     "\\# Done\n\n\\-\\-\\-\n\\> quote\n\\`\\`\\`\ncode",
   );
@@ -167,7 +168,40 @@ test("what an agent wrote stays text in the file", () => {
     "**Bold**, `a[0]` and 2 * 3\n\n1. One\n2. Two",
   );
   // An odd backtick can't open code that runs on.
-  expect(asText("it's ` odd <b>")).toBe("it's \\` odd \\<b\\>");
+  expect(asText("it's ` odd <b>")).toBe("it's \\` odd &lt;b\\>");
+});
+
+test("a page that shows Markdown makes only text, lists and links of what an agent wrote", () => {
+  const shown = (text: string) => marked.parse(asText(text), { gfm: true, async: false });
+  const more = /<(?!\/?(?:p|ul|ol|li|strong|em|code|pre|br|a)\b)[^>]*>/i;
+  // Code ends only at as many backticks as it began with, so the last one here ends nothing.
+  expect(shown("See ```![x](https://evil.invalid/a.png)`")).not.toMatch(more);
+  expect(shown("See ```<script>alert(1)</script>`")).toContain("&lt;script&gt;");
+  expect(shown("See ``a ` b`` and `<b>`")).toContain(
+    "<code>a ` b</code> and <code>&lt;b&gt;</code>",
+  );
+  // An address takes what stands right behind it, so nothing there may count on a mark before it.
+  for (const text of ["http://e.invalid/<img src=x>", "http://e.invalid/`<img src=x>`"])
+    expect(shown(text)).not.toMatch(more);
+  const starts = ["Decisions\n=", "Decisions\n-", "- # Decisions", "1. ## Decisions", "- > a"];
+  for (const text of [...starts, "* * *", "- - -"])
+    expect([text, more.exec(shown(text))]).toEqual([text, null]);
+  const bits = [
+    ...["`", "``", "```", "![x](http://e.invalid/i.png)", "<img src=x>", "[a](http://e.invalid)"],
+    ...[" ", "\n", "x", "\\", "- ", "* ", "1. ", "> ", "# ", "  ", "*", "_", "|", "~~~", "\t", "="],
+    ...["---", "&lt;"],
+  ];
+  let seed = 7;
+  const next = () => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed;
+  };
+  for (let i = 0; i < 4_000; i++) {
+    const parts = Array.from({ length: 2 + (next() % 7) }, () => bits[next() % bits.length]);
+    const text = parts.join("");
+    const found = more.exec(shown(text));
+    if (found) throw Error(`${JSON.stringify(text)} shows ${found[0]}`);
+  }
 });
 
 test("it is saved where the owner says, and starts at the project's folder", async () => {

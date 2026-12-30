@@ -22,6 +22,9 @@ test("a title in a question is text, and so is a command, with its spaces (PH-18
   // Only Cancel has the focus, and it comes first.
   expect(html.match(/ autofocus>/g)).toHaveLength(1);
   expect(html).toContain("<button autofocus>Cancel</button>");
+  // Only Cancel stays in sight of a long text. What says yes comes after all of it.
+  expect(html.match(/[^{}]+(?=\{position:sticky)/g)).toEqual(["\n.no"]);
+  expect(html).toMatch(/<\/main><div class="no">.+<\/div><div class="yes"><form [^>]+\/1">/);
   expect(html).toContain("default-src 'none'");
 });
 

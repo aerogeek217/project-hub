@@ -77,7 +77,7 @@ export function describeTool(tool: string, input: unknown) {
   };
 }
 
-/** What fits in the system's own window on a small screen. */
+/** What the owner can read in a question. A longer one scrolls, and Allow comes after its last line. */
 const promptMost = { characters: 4_000, rows: 50, row: 100 };
 /** What the owner reads before a request is allowed. Without `yes` they can't allow it there. */
 export type PermissionPrompt = { message: string; detail: string; yes?: string };

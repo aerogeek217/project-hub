@@ -11,7 +11,8 @@ Before something that only the owner may allow, Hub asks outside its page, so th
 - Titles and commands are text in it, with their lines and spaces.
 - Cancel comes first and has the focus. Escape, closing the window, a crash and closing Hub all say no.
 - Hub's main window does nothing while the question is there. No channel opens, reads or answers one.
-- What doesn't fit scrolls above the buttons, so a long title can't push them out of sight.
+- Cancel always shows. The button that says yes comes after the last line, so in a text that doesn't fit the owner has to scroll to its end first. A long text gets a wider window, as high as the screen allows.
+- For the first half second a yes doesn't count, so a click that was meant for the page isn't one.
 
 **The list**
 

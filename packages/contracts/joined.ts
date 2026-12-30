@@ -120,6 +120,8 @@ export const serverStop = z.enum([
   "keyNone",
   "keyFull",
   "keyChanges",
+  /** Another computer changed its projects, which this one didn't know when the owner chose. */
+  "keyMoved",
 ]);
 export type ServerStop = z.infer<typeof serverStop>;
 

@@ -906,7 +906,7 @@ test("a failure keeps the last result with its age, and never reads as none (B67
   await set(page, { check: on(rows, { ...old, ...problem("limited", { until: noon + minute }) }) });
   await press(here, "Refresh");
   await expect(here.locator(".pulls-notice")).toHaveText(
-    /^GitHub's hourly limit has been reached\. Try again after \d\d:\d\d\.$/,
+    /^GitHub's hourly limit has been reached\. Try again after \d{1,2}:\d\d [AP]M\.$/,
   );
   await expect(here.getByRole("status").last()).toHaveText(/^Not updated\. GitHub's hourly limit/);
   // With nothing read before, it doesn't claim there is none.
@@ -926,7 +926,7 @@ test("a failure keeps the last result with its age, and never reads as none (B67
 test("a key's line shows once, and leads to a new one (B67)", async ({ page }) => {
   const { projects } = await check();
   const states = [
-    ["soon", "Your GitHub key for demo expires on 27 December 2026. Make a new one and save it."],
+    ["soon", "Your GitHub key for demo expires on December 27, 2026. Make a new one and save it."],
     ["ended", "Your GitHub key for demo has expired. Make a new one and save it."],
     ["refused", "GitHub refused your key for demo. It may have expired or been deleted."],
   ] as const;

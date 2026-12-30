@@ -553,8 +553,12 @@ export function joinedDesk(o: JoinedOptions) {
       // The same again is the same key, so that no answer that got lost leaves one that nobody has.
       const of = JSON.stringify(cmd);
       const again = unsure?.of === of;
+      // The new key gets what the owner saw at the old one, so that has to be what it still has.
+      if (replaces && !again) file = await who(file);
       const had = file.agents.find(({ id }) => id === replaces);
       if (!again && replaces && !(had && isGood(had, now()))) throw new Stopped("keyGone");
+      if (!again && had && String([...had.projects].sort()) !== String([...projects].sort()))
+        throw new Stopped("keyMoved");
       const same = (one: string) => plainName(one) === plainName(name);
       const taken = file.agents.filter(
         (one) => one !== had && isGood(one, now()) && same(one.name),
@@ -634,8 +638,21 @@ export function joinedDesk(o: JoinedOptions) {
     },
     async changeKeys({ keys, add, remove }, confirm) {
       // The question says what each key gets and loses, so Hub looks first at what it has now.
+      const before = history();
       let file = await who(joinedNow());
+      const mine = (one: KeyChange) =>
+        [one.added, one.removed].some((at) => at?.at === lastChange(one) && at.by === file.key);
       if (!history().can) throw new Stopped("keyOlder");
+      // A change by another computer that the owner couldn't have seen comes first. Theirs would
+      // hide it, since one place keeps only the last of each kind.
+      const named = new Set([...add, ...remove]);
+      const known = new Map(before.changes.map((one) => [`${one.id} ${one.project}`, one]));
+      const moved = history().changes.some((one) => {
+        if (!keys.includes(one.id) || !named.has(one.project) || !isUnseen(one)) return false;
+        const old = known.get(`${one.id} ${one.project}`);
+        return !mine(one) && lastChange(one) > (old ? lastChange(old) : 0);
+      });
+      if (before.can && moved) throw new Stopped("keyMoved");
       const changes = keys.flatMap((id) => {
         const one = file.agents.find((agent) => agent.id === id);
         if (!one || !isGood(one, now())) throw new Stopped("keyGone");
@@ -656,8 +673,6 @@ export function joinedDesk(o: JoinedOptions) {
         ...[of(first.add), of(first.remove)],
       );
       if (!(await confirm(asked))) return file;
-      const mine = (one: KeyChange) =>
-        [one.added, one.removed].some((at) => at?.at === lastChange(one) && at.by === file.key);
       for (const { one, add, remove } of changes) {
         const to = "/v1/keys/projects";
         const done = await send(file, "POST", to, changedAnswer, { id: one.id, add, remove });

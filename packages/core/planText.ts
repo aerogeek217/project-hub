@@ -29,14 +29,26 @@ export type Plan = {
 };
 
 /** What Markdown would take for more than text. Bold and inline code stay, as Hub shows them too. */
-const special = /[\\[\]<>&|~]|!(?=\[)|_/g;
-const plain = (line: string) => line.replace(special, (c) => (c === "!" ? "\\!" : `\\${c}`));
-/** One line of somebody's text. Text in backticks stays as it is, where they come in pairs. */
+const special = /[\\[\]>&|~`]|!(?=\[)|_/g;
+/** A web address takes what stands right behind it with it, a backslash too, but never a `<`. */
+const plain = (text: string) => text.replace(special, "\\$&").replaceAll("<", "&lt;");
+/** Code ends only at as many backticks as it began with, and what is in it stays as it is. */
+const code = /(?<!`)(`+)(?!`).*?[^`]\1(?!`)/g;
+/** One line of somebody's text. */
 function lineOf(line: string) {
-  const parts = line.split("`");
-  if (parts.length % 2 === 0) return plain(line).replaceAll("`", "\\`");
-  return parts.map((part, i) => (i % 2 ? `\`${part}\`` : plain(part))).join("");
+  let done = 0;
+  let said = "";
+  for (const { 0: whole, index } of line.matchAll(code)) {
+    if (/(?::\/\/|www\.)\S*$/i.test(line.slice(done, index))) continue;
+    said += plain(line.slice(done, index)) + whole;
+    done = index + whole.length;
+  }
+  return said + plain(line.slice(done));
 }
+/** What begins a line of a list. More than one of them can come first, each in the one before. */
+const marks = /^\s*(?:(?:[-*]|\d{1,9}[.)])\s+(?=\S))*/;
+/** A heading, a rule, a quote or a code fence would change how all that follows reads. */
+const opens = /^(#{1,6}(?=\s|$)|>|=+|-{2,}|\*{3,}|[-*](?=[-*\s]*$)|\+(?=\s|$)|~{3,}|`{3,})/;
 /** Somebody's text, with its lists and paragraphs, that can't end the part it stands in. */
 export function asText(text: string, indent = "") {
   return text
@@ -46,14 +58,12 @@ export function asText(text: string, indent = "") {
     .split("\n")
     .map((line) => {
       if (!line.trim()) return "";
-      // A heading, a rule, a quote or a code fence would change how all that follows reads.
-      const start = /^(\s*)(#{1,6}(?=\s|$)|>|={2,}|-{2,}|\*{3,}|\+(?=\s)|~{3,}|`{3,})/.exec(line);
-      const [, space = "", mark = ""] = start ?? [];
-      const rest = line.slice(space.length + mark.length);
-      const said = start
-        ? `${space.slice(0, 3)}${mark.replace(/./g, "\\$&")}${lineOf(rest)}`
-        : // Four spaces would make code of it, and a list in Hub has at most a few levels.
-          line.replace(/^( {4,}|\t+)/, "  ").replace(/\S.*/, lineOf);
+      const [list = ""] = marks.exec(line) ?? [];
+      const rest = line.slice(list.length);
+      const [mark = ""] = opens.exec(rest) ?? [];
+      // Four spaces would make code of it, and a list in Hub has at most a few levels.
+      const start = list.replace(/^( {4,}|\s*\t\s*)/, "  ");
+      const said = `${start}${mark.replace(/./g, "\\$&")}${lineOf(rest.slice(mark.length))}`;
       return `${indent}${said}`.trimEnd();
     })
     .join("\n");

@@ -184,7 +184,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 
 **Grants**
 
-- **A native prompt** is a question in a window that Hub's main process opens, outside the page (B225, [ADR 0205](docs/adr/0205-hubs-own-questions.md)). It has no preload, runs no script and loads nothing. No channel opens, reads or answers one. Cancel has the focus, and closing it says no.
+- **A native prompt** is a question in a window that Hub's main process opens, outside the page (B225, [ADR 0205](docs/adr/0205-hubs-own-questions.md)). It has no preload, runs no script and loads nothing. No channel opens, reads or answers one. Cancel has the focus, and closing it says no. The button that says yes comes after the last line, so nobody allows a text whose end they weren't shown.
 - Only a native confirmation by the owner creates a grant. No agent can grant access or answer a native prompt. Use one grant per client ([ADR 0026](docs/adr/0026-agent-sessions.md)).
 - **Full access** covers every project, path, note, plan and setting, future ones included. It allows direct edits and owner actions through the same checked commands, but for what this file refuses to agents. Treat its holder as trusted with your catalog. Folder moves, launches and paid requests still ask in a native prompt, and a suggested title, for which Hub doesn't ask, is refused.
 - **A grant for one project** covers its issues. A grant that can write also learns the path of its project's folder in `_hub`, which holds the owner's user name, and the prompt says so. It ends when the owner removes the project from Hub, and restoring the project doesn't restore the grant.

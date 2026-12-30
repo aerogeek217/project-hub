@@ -1469,6 +1469,35 @@ test("a file with changes that doesn't read shows them once more and hides none"
   expect(changeLine(await desk.ask({ type: "check" }))).toContain("got access to “Cabin”");
 });
 
+test("what another computer just did to a key comes first, before the owner changes the same or replaces it", async () => {
+  const { desk, laptop, id } = await twoWithKey();
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  joined(await laptop.ask(changing(id, [], ["p-cabin"])));
+  desk.asked.length = 0;
+  // The desk hasn't looked since. Its own change would hide that the key had the project for a while.
+  const stopped = await desk.ask(changing(id, ["p-cabin"]));
+  expect([stopped.stop, desk.asked]).toEqual(["keyMoved", []]);
+  expect(changeLine(stopped)).toContain("“Night shift” had access to “Cabin” for a while.");
+  // Once they were told, the same goes through.
+  expect((await desk.ask(changing(id, ["p-cabin"]))).stop).toBeUndefined();
+  // A project that was taken from it elsewhere doesn't come back with a new key.
+  joined(await laptop.ask({ type: "check" }));
+  expect((await laptop.ask(changing(id, [], ["p-cabin"]))).stop).toBeUndefined();
+  const at = joined(await desk.ask({ type: "status" }));
+  const one = at.agents.find((agent) => agent.id === id);
+  expect(one?.projects).toEqual(["p-shed", "p-cabin"]);
+  desk.asked.length = 0;
+  const again = (projects: string[] = []) =>
+    desk.ask({ ...making({ name: one?.name, projects }), replaces: id } as ServerRequest);
+  const kept = await again(one?.projects);
+  expect([kept.stop, kept.made, desk.asked]).toEqual(["keyMoved", undefined, []]);
+  const now = joined(kept).agents.find((agent) => agent.id === id)?.projects;
+  expect(now).toEqual(["p-shed"]);
+  const { made } = await again(now);
+  expect(enters(made?.key ?? "", "p-shed").ok).toBe(true);
+  expect(enters(made?.key ?? "", "p-cabin").ok).toBe(false);
+});
+
 test("a server from before this says so, and nobody is asked for nothing", async () => {
   let old = true;
   /** What such a server says to each of the two addresses. */
@@ -1517,6 +1546,8 @@ test("a change whose answer got lost is done once, and Hub says that it is", asy
   const { id, key } = await withKey(desk);
   expect((await desk.ask(changing(id, ["p-cabin"]))).stop).toBe("offline");
   expect(enters(key, "p-cabin")).toMatchObject({ ok: true });
+  // The same again at once: it was this computer, so nothing stops the owner.
+  expect((await desk.ask(changing(id, ["p-cabin"]))).stop).toBeUndefined();
   // Nobody here knows that it worked, so it shows like any other.
   const state = await desk.ask({ type: "check" });
   expect(changedKeys(state)).toMatchObject([{ got: ["p-cabin"] }]);
@@ -1532,7 +1563,7 @@ test("a key keeps a project, gets none that isn't there, and isn't changed once 
   expect((await desk.ask(changing(id, [], ["p-shed"]))).stop).toBe("keyNone");
   expect(desk.asked).toEqual([]);
   expect((await desk.ask(changing(id, ["nowhere"]))).stop).toBe("keyProjects");
-  for (const stop of ["keyNone", "keyFull", "keyChanges", "keyOlder"] as const)
+  for (const stop of ["keyNone", "keyFull", "keyChanges", "keyOlder", "keyMoved"] as const)
     expect(serverWords(stop)).toMatch(/^[A-Z].+\.$/);
   await desk.ask({ type: "revokeKey", id });
   desk.asked.length = 0;
@@ -1595,7 +1626,7 @@ test("removing a computer names the keys that got a project there too", async ()
   desk.asked.length = 0;
   desk.says(false);
   await desk.ask({ type: "remove", key: other });
-  expect(desk.asked[0]?.detail).not.toContain("goes on working");
+  expect(desk.asked[0]?.detail).not.toContain("keep working");
 });
 
 test("several changed keys are named together where the same happened to them", () => {

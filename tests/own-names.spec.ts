@@ -129,7 +129,7 @@ test("every page has the owner's own names for the columns and the statuses (B15
       // Help opens on focus too, and Escape closes only that.
       const [about, tip] = [button(box, "About this list"), box.getByRole("tooltip")];
       await about.focus();
-      await expect(tip).toContainText("everything that blocks it is in Shipped.");
+      await expect(tip).toContainText("everything that blocks it is in Shipped, ");
       await page.keyboard.press("Escape");
       await expect(tip).toHaveCount(0);
       await expect(box).toBeVisible();

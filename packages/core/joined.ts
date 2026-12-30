@@ -165,6 +165,8 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     keyFull: "A key can have at most 50 projects.",
     keyChanges:
       "Projects were added to keys or removed two hundred times within a day, which is the most. Check the list for changes you don't recognize, and try again tomorrow.",
+    keyMoved:
+      "The projects of that key were just changed on another computer. Look at what it can open now, then try again.",
   }[stop];
 }
 
