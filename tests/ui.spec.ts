@@ -2023,11 +2023,15 @@ test("Agents shows live session requests and supports individual and total revoc
   await agentsPage(page, "Agent access");
   const d = page.getByRole("region", { name: "Agent access", exact: true });
   async function add(name: string) {
+    await d.getByLabel("What to connect").selectOption("Another program");
     await d.getByLabel("Agent name").fill(name);
     await d.getByRole("button", { name: "Add agent…" }).click();
     await expect(d.getByRole("button", { name: `Revoke access for ${name}` })).toBeVisible();
   }
   await add("Planner");
+  // A key isn't a setup, and an access without a setup says so (PH-78).
+  await expect(d).toContainText("It isn't a setup, so don't paste it into an app's settings.");
+  await expect(d).toContainText("Uses an access key, so there's no setup. To connect an app");
   await expect(d.locator("[data-result=Completed]")).toHaveText("Done");
   await add("Reviewer");
   await expect(d).toContainText("Running");
@@ -2957,6 +2961,7 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
     const calls: unknown[] = [];
     Object.assign(window, {
       accessCalls: calls,
+      accessSays: (more: object) => Object.assign(state.grants[0] ?? {}, more),
       portfolio: {
         list: async () => ({ version: 2, projects: [] }),
         planning: async () => [],
@@ -2982,26 +2987,49 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
   await page.goto("/");
   await agentsPage(page, "Agent access");
   const d = page.getByRole("region", { name: "Agent access", exact: true });
-  await d.getByLabel("Agent name").fill("Claude");
-  await d.getByRole("combobox", { name: "Access" }).selectOption("remember");
-  await expect(d).toContainText("You don't need to install Node or paste a key.");
+  await expect(d.getByRole("button", { name: "Add agent…" })).toBeDisabled();
+  await d.getByLabel("What to connect").selectOption("Codex app and CLI");
+  await expect(d.getByLabel("Agent name")).toHaveValue("Codex");
+  await d.getByLabel("What to connect").selectOption("Claude desktop app");
+  await expect(d.getByLabel("Agent name")).toHaveValue("Claude");
+  // An app has one kind of access, so there is nothing to choose wrongly (PH-78).
+  await expect(d.getByRole("combobox", { name: "Access" })).toHaveCount(0);
+  await expect(d).toContainText(
+    "You don't need a key: next, Hub shows you what to add to the app.",
+  );
   await d.getByRole("button", { name: "Add agent…" }).click();
   await expect(d).toContainText("Claude has permanent full access now.");
-  await expect(d).toContainText("Permanent full access");
-  await d.getByText("Set up Claude").click();
+  await expect(d).toContainText("Hasn't connected yet.");
+  // Its steps are open and in view.
+  await expect(d.locator("summary", { hasText: "Set up Claude" })).toBeFocused();
+  await expect(d.getByRole("listitem").first()).toBeInViewport();
   const claude = d.getByRole("figure", { name: "Setup for Claude desktop app" });
   await expect(claude).toContainText(
     '"command": "/Applications/Project Hub.app/Contents/MacOS/Project Hub"',
   );
   await expect(claude).toContainText('"ELECTRON_RUN_AS_NODE": "1"');
   await expect(claude).toContainText("claude-11111111.grant");
-  await d.getByLabel("Codex app and CLI").check();
+  await d.getByRole("radio", { name: "Codex app and CLI" }).check();
   const codex = d.getByRole("figure", { name: "Setup for Codex app and CLI" });
   await expect(codex).toContainText("[mcp_servers.project-hub]");
-  await expect(d).toContainText("Add this to ~/.codex/config.toml, then restart the app.");
+  await expect(d).toContainText("Open ~/.codex/config.toml in a text editor.");
   await d.getByRole("button", { name: "Copy setup" }).click();
   await expect(d).toContainText("The setup is copied. There's nothing secret in it.");
   await page.screenshot({ path: "test-results/remembered-app.png" });
+  // Once it has been connected, the steps say how to replace what is there (PH-124).
+  await page.evaluate(() => Reflect.get(window, "accessSays")({ last: Date.now(), tools: "old" }));
+  const line = page.locator(".may-be-old");
+  await expect(line).toContainText(
+    "Restart Claude. It still has the tools from before Hub was updated.",
+  );
+  await expect(d).toContainText("Needs a restart: it still has the tools from before Hub");
+  await expect(d.locator("summary", { hasText: "Update the connection" })).toBeVisible();
+  await expect(d).toContainText("Delete the part that starts with [mcp_servers.project-hub]");
+  await page.screenshot({ path: "test-results/old-connection.png" });
+  await line.getByRole("button", { name: "Dismiss" }).click();
+  await expect(line).toBeEmpty();
+  await page.evaluate(() => Reflect.get(window, "accessSays")({ tools: "current" }));
+  await expect(d).toContainText("Up to date.");
   await d.getByRole("button", { name: "Revoke access for Claude" }).click();
   await expect(d.getByRole("button", { name: "Revoke access for Claude" })).toHaveCount(0);
   const calls = await page.evaluate(

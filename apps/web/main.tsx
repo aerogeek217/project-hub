@@ -29,6 +29,7 @@ import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
 import { Messages } from "./Messages";
 import { NewComputers } from "./NewComputers";
+import { OldConnections } from "./OldConnections";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
@@ -908,6 +909,7 @@ function App() {
           openAccess={() => openAgentView("access")}
         />
         <SyncNote openSync={() => showSettings("sync")} />
+        <OldConnections grants={activity.state.grants} openAccess={() => openAgentView("access")} />
       </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {!projects && keep.failed && (

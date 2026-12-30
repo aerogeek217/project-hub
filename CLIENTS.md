@@ -12,14 +12,14 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 
 ## Access
 
-In the desktop app open **Settings → Agents** and choose **Manage access**. Enter a unique agent name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
+In the desktop app open **Settings → Agents** and choose **Manage access**. For an app, choose it under **What to connect** and follow [its steps](#desktop-apps-remembered-access). For anything else choose **Another program**, enter a unique name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
 
 | Access | What it allows |
 |---|---|
 | **Read one project for 1 hour** | Reading titles, stages and discussions of one project for one hour |
 | **Edit one project for 1 hour** | The issue tools in one project for one hour (a work grant) |
 | **Full access until you quit Hub** | All current and future projects, and what the desktop can do. Only for a trusted agent |
-| **Permanent full access (desktop apps)** | The same, until you revoke it (see below) |
+| **Permanent full access** | The same, until you revoke it. An app from the list always gets this (see below) |
 
 **Revoke** ends one agent's access, and **Revoke all** ends everyone's. All but permanent access ends when Hub closes. Access to one project ends as well when you remove that project from Hub, and every agent then gets the reply it gets for an ID or a key that doesn't exist.
 
@@ -76,15 +76,18 @@ None of these setups was tested in its host, only the protocol. For hosts that u
 
 The desktop apps of Claude, Codex and Antigravity start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Settings → Agents → Manage access**, name the app, for example `Claude`, choose **Permanent full access (desktop apps)** and **Add agent…**, then confirm.
-2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
+1. In Hub open **Settings → Agents → Manage access**, choose the app under **What to connect** and **Add agent…**, then confirm. It gets permanent full access.
+2. Its steps open under its name. **Copy setup** copies paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
    - **Claude Code:** run the copied command once in a terminal.
    - **Antigravity,** its app, its editor and `agy`: add the entry to `mcp_config.json` in `~/.gemini/config`, on Windows `%USERPROFILE%\.gemini\config`. In the app, **Plugins → Installed → MCP Servers → Copy Config File Path** shows where that file is. The **Knowledge Work** layout hides MCP Servers, so choose **Software Engineering** under **Settings → General → Interface Layout** first. If the file lists other servers, add only the `project-hub` part under `mcpServers`.
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
-The app then connects whenever Hub is open, until you revoke the access. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. If the app doesn't pass `ELECTRON_RUN_AS_NODE` on, the client starts all the same and Hub's window stays where it is (PH-146). A `client.cjs` that isn't in this copy of Hub then doesn't run, and the app gets a message that says so. Make a separate one for each app. **Revoke** deletes the grant file. This has worked in Claude Code in Claude's desktop app on a Mac, and in Antigravity. The setup for Codex hasn't been tried.
+**To put a connection right later,** open **Update the connection** under its name (PH-124). The steps there replace the entry that the app has, since two of them give it Hub twice, or keep Codex from starting. After an update of Hub a restart is enough: Hub compares the tools level that each connector sends with its own, and says **Needs a restart** for as long as an older one calls. An app whose entry points to an older copy of Hub looks the same, and Hub can't tell the two apart. For one that hasn't called since Hub opened, it says that it doesn't know.
+
+
+The app then connects whenever Hub is open, until you revoke the access. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. If the app doesn't pass `ELECTRON_RUN_AS_NODE` on, the client starts all the same and Hub's window stays where it is (PH-146). A `client.cjs` that isn't in this copy of Hub then doesn't run, and the app gets a message that says so. Make a separate one for each app. **Revoke** deletes the grant file. This has worked in Claude Code, also inside Claude's desktop app, and in Codex on Windows, and in Antigravity, all in December 2026. Nobody has tried it for the chats of Claude's desktop app.
 
 **Antigravity** (ADR 0073). Its sessions were seen working in Hub with an installed Antigravity in December 2026. The rest comes from Google's documentation of 24 December 2026.
 

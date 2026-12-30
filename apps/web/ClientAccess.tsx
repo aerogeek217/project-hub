@@ -8,11 +8,15 @@ import {
   type ConnectHost,
   type ConnectReach,
   connectHosts,
+  connectionOf,
+  connectionWords,
   connectSetup,
-  connectWhere,
+  connectSteps,
+  hostNamed,
   hostsFor,
   isWindows,
   reachesOn,
+  serverName,
 } from "../../packages/core/connect";
 import { lately } from "../../packages/core/dates";
 import type { SessionLink } from "../../packages/core/harness";
@@ -162,7 +166,12 @@ export function ClientAccess({
 }) {
   const { grants, events, script, runtime } = activity.state;
   const [name, rename] = useState("");
-  const [mode, choose] = useState("session");
+  /** What the owner connects: an app with a setup to paste, or anything else, which takes a key. */
+  const [app, connect] = useState<ConnectHost | "other" | "">("");
+  /** The access that was just made for an app, whose setup is open. */
+  const [made, show] = useState<{ id: string; host?: ConnectHost }>();
+  const [kind, choose] = useState("session");
+  const mode = app === "other" ? kind : "remember";
   const [id, pick] = useState(project?.id ?? projects[0]?.id ?? "");
   const [message, tell] = useState("");
   const [busy, wait] = useState(false);
@@ -175,7 +184,13 @@ export function ClientAccess({
       activity.update(next);
       if (input.type === "revoke") {
         const gone = grants.find((g) => g.id === input.id);
-        tell(gone ? `${gone.name} no longer has access.` : "No agent has access now.");
+        tell(
+          !gone
+            ? "No agent has access now."
+            : gone.grantFile
+              ? `${gone.name} no longer has access. You can remove ${serverName} from the app's settings too.`
+              : `${gone.name} no longer has access.`,
+        );
       } else if (input.type === "setup")
         tell(
           input.reach && input.reach !== "app"
@@ -187,10 +202,13 @@ export function ClientAccess({
         if (created) {
           tell(
             input.type === "remember"
-              ? `${input.name} has permanent full access now. Copy its setup below into the app, then restart the app.`
-              : "The access key is copied. Keep it to yourself, and clear the clipboard once the agent is set up.",
+              ? `${input.name} has permanent full access now. Follow the steps under its name to connect it.`
+              : "The access key is copied. Give it to the program as PROJECT_HUB_GRANT, then clear the clipboard. It isn't a setup, so don't paste it into an app's settings.",
           );
+          if (input.type === "remember")
+            show({ id: created.id, ...(app && app !== "other" ? { host: app } : {}) });
           rename("");
+          connect("");
         } else tell("Nothing was changed.");
       }
     } catch {
@@ -203,7 +221,9 @@ export function ClientAccess({
     server.state?.at.state === "joined"
       ? server.state.at.agents.filter((one) => isGood(one, Date.now()))
       : [];
-  const duplicate = [...grants, ...inCloud].some((g) => plainName(g.name) === plainName(name));
+  const taken = (one: string) =>
+    [...grants, ...inCloud].some((g) => plainName(g.name) === plainName(one));
+  const duplicate = !!name.trim() && taken(name);
   const titles = new Map(projects.map((p) => [p.id, p.title]));
   return (
     <section className={`page agent-panel ${view}`} aria-label={agentViews[view]}>
@@ -250,9 +270,18 @@ export function ClientAccess({
                       ? "Permanent full access"
                       : "Full access until you quit Hub"}
                 </small>
+                <small data-connection={connectionOf(g)}>
+                  {g.grantFile
+                    ? connectionWords[connectionOf(g)]
+                    : `${g.tools === "old" ? "Needs a restart: it still has the tools from before Hub was updated. " : ""}Uses an access key, so there's no setup. To connect an app, choose it below.`}
+                </small>
                 {g.grantFile && runtime && script && (
                   <AppSetup
+                    key={made?.id === g.id ? "made" : ""}
                     name={g.name}
+                    host={(made?.id === g.id ? made.host : undefined) ?? hostNamed(g.name)}
+                    fresh={made?.id === g.id}
+                    update={connectionOf(g) !== "waiting"}
                     reaches={reachesOn(runtime)}
                     windows={isWindows(runtime)}
                     setup={(host, reach) =>
@@ -285,7 +314,7 @@ export function ClientAccess({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!name.trim() || duplicate || busy) return;
+              if (!name.trim() || !app || duplicate || busy) return;
               void send(
                 mode === "session" || mode === "remember"
                   ? { type: mode, name: name.trim() }
@@ -293,6 +322,32 @@ export function ClientAccess({
               );
             }}
           >
+            <label>
+              What to connect
+              <select
+                required
+                value={app}
+                onChange={(e) => {
+                  const next = e.target.value as ConnectHost | "other";
+                  const called = (one: string) =>
+                    connectHosts.find((h) => h.id === one)?.name ?? "";
+                  // The app's own name, unless the owner has written another or it is taken.
+                  if (!name.trim() || name === called(app))
+                    rename(taken(called(next)) ? "" : called(next));
+                  connect(next);
+                }}
+              >
+                <option value="" disabled>
+                  Choose an app
+                </option>
+                {connectHosts.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.label}
+                  </option>
+                ))}
+                <option value="other">Another program</option>
+              </select>
+            </label>
             <label>
               Agent name
               <input
@@ -303,19 +358,21 @@ export function ClientAccess({
                 onChange={(e) => rename(e.target.value)}
               />
             </label>
-            <label>
-              Access
-              <select value={mode} onChange={(e) => choose(e.target.value)}>
-                <option value="session">Full access until you quit Hub</option>
-                <option value="remember">Permanent full access (desktop apps)</option>
-                {projects.length > 0 && (
-                  <>
-                    <option value="read">Read one project for 1 hour</option>
-                    <option value="write">Edit one project for 1 hour</option>
-                  </>
-                )}
-              </select>
-            </label>
+            {app === "other" && (
+              <label>
+                Access
+                <select value={kind} onChange={(e) => choose(e.target.value)}>
+                  <option value="session">Full access until you quit Hub</option>
+                  <option value="remember">Permanent full access</option>
+                  {projects.length > 0 && (
+                    <>
+                      <option value="read">Read one project for 1 hour</option>
+                      <option value="write">Edit one project for 1 hour</option>
+                    </>
+                  )}
+                </select>
+              </label>
+            )}
             {mode !== "session" && mode !== "remember" && (
               <label>
                 Project
@@ -328,20 +385,25 @@ export function ClientAccess({
                 </select>
               </label>
             )}
-            <button className="primary" type="submit" disabled={busy || duplicate || !name.trim()}>
+            <button
+              className="primary"
+              type="submit"
+              disabled={busy || duplicate || !name.trim() || !app}
+            >
               Add agent…
             </button>
           </form>
-          {mode === "session" && (
+          {app && mode === "session" && (
             <small>
-              The agent can read and change all your projects, notes and settings. {asksFirst}
+              You get an access key to give to the program. The agent can read and change all your
+              projects, notes and settings until you quit Hub. {asksFirst}
             </small>
           )}
-          {mode === "remember" && (
+          {app && mode === "remember" && (
             <small>
-              For agents in a desktop app. Hub keeps the access key in a private file and lets the
-              app back in each time Hub starts, until you revoke the access. You don't need to
-              install Node or paste a key. {asksFirst}
+              The agent can read and change all your projects, notes and settings. It connects each
+              time Hub is open, until you revoke the access. You don't need a key: next, Hub shows
+              you what to add to the app. {asksFirst}
             </small>
           )}
           {script && (
@@ -352,7 +414,7 @@ export function ClientAccess({
                 Give a program you trust the access key as PROJECT_HUB_GRANT. Then run this script
                 with Node 24, or with Hub's own program and ELECTRON_RUN_AS_NODE=1. Add{" "}
                 <code>mcp</code> to connect an agent, or a command such as <code>projects</code>,
-                which needs full access. For a desktop app, choose permanent full access instead.
+                which needs full access. For an app in the list above, choose the app instead.
               </p>
             </details>
           )}
@@ -392,9 +454,15 @@ export function ClientAccess({
   );
 }
 
-/** Where and how to add a remembered app's server (ADR 0038). The setup holds no secret. */
+/**
+ * Where and how to connect an app that keeps its access, or to put its connection right after an
+ * update (ADR 0038, PH-124). The setup holds no secret.
+ */
 function AppSetup({
   name,
+  host: first,
+  fresh,
+  update,
   reaches,
   windows,
   setup,
@@ -402,20 +470,47 @@ function AppSetup({
   busy,
 }: {
   name: string;
+  /** The app it is most likely for. */
+  host: ConnectHost | undefined;
+  /** It was made a moment ago, so its steps are open and in view. */
+  fresh: boolean;
+  /** It has been connected before, so the app has an entry that has to be replaced. */
+  update: boolean;
   reaches: ReturnType<typeof reachesOn>;
   windows: boolean;
   setup: (host: ConnectHost, reach: ConnectReach) => string;
   copy: (host: ConnectHost, reach: ConnectReach) => void;
   busy: boolean;
 }) {
-  const [picked, choose] = useState<ConnectHost>("claude");
+  const [picked, choose] = useState<ConnectHost>(first ?? "claude");
   const [reach, reachFor] = useState<ConnectReach>("app");
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!fresh || !box.current) return;
+    box.current.open = true;
+    box.current.scrollIntoView({ block: "nearest" });
+    box.current.querySelector("summary")?.focus({ preventScroll: true });
+  }, [fresh]);
   const hosts = hostsFor(reach);
   const current = hosts.find((h) => h.id === picked) ?? hosts[0] ?? connectHosts[0];
   const host = current?.id ?? "claude";
   return (
-    <details className="app-setup">
-      <summary>Set up {name}</summary>
+    <details className="app-setup" ref={box}>
+      <summary>{update ? "Update the connection" : `Set up ${name}`}</summary>
+      <fieldset>
+        <legend>App</legend>
+        {hosts.map((h) => (
+          <label key={h.id} className="check">
+            <input
+              type="radio"
+              name={`host-${name}`}
+              checked={host === h.id}
+              onChange={() => choose(h.id)}
+            />
+            {h.label}
+          </label>
+        ))}
+      </fieldset>
       <fieldset>
         <legend>Applies to</legend>
         {reaches.map((r) => (
@@ -431,28 +526,24 @@ function AppSetup({
         ))}
       </fieldset>
       <p className="note">{reaches.find((r) => r.id === reach)?.what}</p>
-      <fieldset>
-        <legend>App</legend>
-        {hosts.map((h) => (
-          <label key={h.id} className="check">
-            <input
-              type="radio"
-              name={`host-${name}`}
-              checked={host === h.id}
-              onChange={() => choose(h.id)}
-            />
-            {h.label}
-          </label>
+      {update && (
+        <p className="note">
+          After an update of Hub, restarting the app is enough. Replace the setup only if that
+          doesn't help.
+        </p>
+      )}
+      <ol>
+        {connectSteps(host, reach, { windows, update }).map((step) => (
+          <li key={step}>{step}</li>
         ))}
-      </fieldset>
-      <p className="note">{connectWhere(host, reach, windows)}</p>
-      {current?.note && <p className="note">{current.note}</p>}
+      </ol>
       <figure aria-label={`Setup for ${current?.label}`}>
         <pre>{setup(host, reach)}</pre>
       </figure>
       <button type="button" className="soft" disabled={busy} onClick={() => copy(host, reach)}>
         Copy setup
       </button>
+      {reach === "app" && <p className="note">{current?.tried}</p>}
     </details>
   );
 }

@@ -11,7 +11,7 @@ import {
   connectHosts,
   connectReaches,
   connectSetup,
-  connectWhere,
+  connectSteps,
   hostsFor,
   reachesOn,
   runArguments,
@@ -193,13 +193,18 @@ const paths = {
 test("a setup for a whole app is as it was, and others keep that name to one place (B119)", () => {
   for (const { id } of connectHosts) {
     expect(connectSetup(id, paths)).toBe(connectSetup(id, paths, "app"));
-    expect(connectWhere(id, "app")).toMatch(/, then restart (the app|Claude Code|Antigravity)/);
+    // Every one ends with the restart, and says what to do with an entry that is there (PH-124).
+    for (const update of [false, true]) {
+      const steps = connectSteps(id, "app", { update });
+      expect(steps.at(-1)).toMatch(/^(Save the file\. )?(Quit the Claude app|Quit Codex|Restart )/);
+      expect(/Replace the whole|Delete the part|Remove the old/.test(steps.join(" "))).toBe(update);
+    }
   }
   expect(connectSetup("claude-code", paths)).toContain("--scope user project-hub");
   const folder = connectSetup("claude-code", paths, "folder");
   expect(folder).toBe(connectSetup("claude-code", paths).replace("--scope user", "--scope local"));
   expect(connectSetup("codex", paths, "folder")).toBe(connectSetup("codex", paths));
-  expect(connectWhere("codex", "folder")).toContain(".codex/config.toml in the folder");
+  expect(connectSteps("codex", "folder").join(" ")).toContain(".codex/config.toml in the folder");
   // The desktop app's chats have no folder and no single run, and Antigravity names no way to one run.
   expect(connectReaches.map(({ id }) => hostsFor(id).map((h) => h.id))).toEqual([
     ["claude", "codex", "claude-code", "antigravity"],

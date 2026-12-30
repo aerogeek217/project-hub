@@ -267,6 +267,9 @@ const heardMost = 20;
 /** Hub looks at the clock each minute, so after a gap this long the computer slept (B163). */
 const sleptMs = 10 * 60_000;
 
+/** Whether a connector has fewer tools than this Hub. One from before B71 doesn't say which it has. */
+const isOld = (client: { tools: number } | undefined) => !client || client.tools < toolsLevel;
+
 export { thereMs };
 export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
@@ -479,6 +482,32 @@ export class Sessions {
       // The agent is answered all the same. After the next start it counts as silent for longer.
     }
   }
+  /** When the connector of each session called first and last, and whether it is older than this Hub. */
+  private connectors = new WeakMap<
+    SessionInfo,
+    Map<string, { old: boolean; first: number; last: number }>
+  >();
+  /** Notes which tools a connector has. One that starts says so before its agent calls (PH-124). */
+  private connected(info: SessionInfo, client: { tools: number } | undefined, session = "") {
+    const at = this.clock();
+    const old = isOld(client);
+    const all = this.connectors.get(info) ?? new Map();
+    const had = all.get(session);
+    all.delete(session);
+    all.set(session, { old, first: had?.old === old ? had.first : at, last: at });
+    for (const one of [...all.keys()].slice(0, -heardMost)) all.delete(one);
+    this.connectors.set(info, all);
+  }
+  /**
+   * An old one counts until a newer one starts after it. Every chat of an app can have a connector of
+   * its own, so one that goes on calling after that counts again.
+   */
+  private toolsOf(info: SessionInfo) {
+    const all = [...(this.connectors.get(info)?.values() ?? [])];
+    if (!all.length) return undefined;
+    const started = Math.max(0, ...all.filter((one) => !one.old).map((one) => one.first));
+    return all.some((one) => one.old && one.last >= started) ? "old" : "current";
+  }
   private lastOf(info: SessionInfo) {
     const times = this.lastHeard.get(info);
     return times?.size ? Math.max(...times.values()) : undefined;
@@ -494,6 +523,8 @@ export class Sessions {
       else delete info.heard;
       const last = this.lastOf(info);
       if (last !== undefined) info.last = last;
+      const tools = this.toolsOf(info);
+      if (tools) info.tools = tools;
       return info;
     });
   }
@@ -593,6 +624,9 @@ export class Sessions {
   private async route(info: SessionInfo, input: unknown, authorize: () => void) {
     if (field(input, "operation") === "wait") return this.waits(info, input, authorize);
     const parsed = agentEnvelope.safeParse(input);
+    // A program that is started anew for each call says nothing about the agent's connector.
+    if (parsed.success && !isCommand(parsed.data.client) && !isRunner(parsed.data.client))
+      this.connected(info, parsed.data.client, parsed.data.session);
     // Not a call of the agent's but of its connector, so nobody was heard from (B156).
     if (parsed.success && parsed.data.operation === "rules" && !this.left(info)) {
       const start = this.rules?.connect(info, parsed.data.payload);
@@ -608,7 +642,7 @@ export class Sessions {
       ...reply,
       ...this.rules?.with(info, parsed.data, reply),
       ...(operation === "claim" && reply.ok && !session ? { noSession: true } : {}),
-      ...(!client || (client.tools < toolsLevel && !isCommand(client))
+      ...(isOld(client) && !isCommand(client)
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
     };

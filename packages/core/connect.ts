@@ -6,32 +6,41 @@ import { shellWord } from "./approvals";
  * from a file. It holds paths only, never the grant.
  */
 export type ConnectHost = "claude" | "codex" | "claude-code" | "antigravity";
-export const connectHosts: { id: ConnectHost; label: string; where: string; note?: string }[] = [
+/**
+ * `name` is what the owner would call its access, unless they want another. `tried` says when somebody
+ * last did this, so that nobody takes what a maker's documentation says for more than that (PH-124).
+ */
+export const connectHosts: { id: ConnectHost; label: string; name: string; tried: string }[] = [
   {
     id: "claude",
     label: "Claude desktop app",
-    where:
-      "In the Claude app, open Settings, Developer, Edit Config. Add this under mcpServers in claude_desktop_config.json, then restart the app.",
+    name: "Claude",
+    tried: "Nobody has tried these steps yet. They follow Claude's documentation.",
   },
   {
     id: "codex",
     label: "Codex app and CLI",
-    where: "Add this to ~/.codex/config.toml, then restart the app.",
+    name: "Codex",
+    tried: "Last tried in December 2026, on Windows.",
   },
   {
     id: "claude-code",
     label: "Claude Code",
-    where:
-      "Run this once in a terminal, then restart Claude Code, or the Claude app if you use it there.",
+    name: "Claude Code",
+    tried: "Last tried in December 2026, on Windows.",
   },
   {
     id: "antigravity",
     label: "Antigravity",
-    where:
-      "Add this to ~/.gemini/config/mcp_config.json, then restart Antigravity. If the file lists other servers, add only the project-hub part, under mcpServers.",
-    note: "When Antigravity asks whether it can use Hub's tools, allow it. These steps follow Google's documentation.",
+    name: "Antigravity",
+    tried: "Last tried in December 2026. These steps follow Google's documentation.",
   },
 ];
+/** The app that an access of this name is most likely for. The owner can pick another. */
+export const hostNamed = (name: string) =>
+  connectHosts
+    .filter((h) => name.toLowerCase().includes(h.name.toLowerCase()))
+    .sort((a, b) => b.name.length - a.name.length)[0]?.id;
 export const serverName = "project-hub";
 
 /** Where a setup counts: the whole app, one folder, or one run of the program (B119). */
@@ -65,25 +74,92 @@ export const hostsFor = (reach: ConnectReach) =>
   connectHosts.filter(
     (h) => reach === "app" || (reach === "run" ? takesRun(h.id) : h.id !== "claude"),
   );
-/** Where the setup goes, on this computer. */
-export function connectWhere(host: ConnectHost, reach: ConnectReach, windows = false) {
-  if (reach === "app") {
-    const where = connectHosts.find((h) => h.id === host)?.where ?? "";
-    return windows && host === "antigravity"
-      ? where.replace("~/.gemini/config/", "%USERPROFILE%\\.gemini\\config\\")
-      : where;
+/** The file in the owner's own folder that an app reads its servers from. */
+const ownFile = (path: string, windows: boolean) =>
+  windows ? `%USERPROFILE%\\${path.replaceAll("/", "\\")}` : `~/${path}`;
+const outOfGit = "Keep that file out of Git, because its paths only work on this computer.";
+/**
+ * What to do with the setup, one step after the other. With `update` the app has an entry for Hub
+ * already, and it has to be replaced, or the app gets Hub twice or doesn't start (PH-124).
+ */
+export function connectSteps(
+  host: ConnectHost,
+  reach: ConnectReach,
+  { windows = false, update = false } = {},
+): string[] {
+  const inServers = (file: string) =>
+    update
+      ? `Replace the whole ${serverName} part under mcpServers with the text below, so that it's in there only once.`
+      : `Paste the text below into ${file}. If the file already lists other servers, add only the ${serverName} part, under mcpServers.`;
+  const inToml = update
+    ? `Delete the part that starts with [mcp_servers.${serverName}], and the one that starts with [mcp_servers.${serverName}.env] if there is one. Paste the text below in their place.`
+    : "Paste the text below at the end, and save.";
+  if (reach === "run")
+    return [
+      host === "codex"
+        ? "Put these after codex exec."
+        : "Put these after claude -p. That run uses only this connection to Hub and starts no other servers.",
+    ];
+  if (host === "claude-code") {
+    const [where, scope] =
+      reach === "folder" ? ["in a terminal, in the folder", "local"] : ["in a terminal", "user"];
+    return [
+      ...(update
+        ? [
+            `Remove the old connection: run claude mcp remove ${serverName} --scope ${scope} ${where}.`,
+          ]
+        : []),
+      reach === "folder"
+        ? `Run the command below ${where}. Claude Code remembers it for that folder without adding any files there.`
+        : `Run the command below once ${where}.`,
+      "Restart Claude Code, or the Claude app if you use it there.",
+    ];
   }
-  if (host === "antigravity")
-    return "Add this to .agents/mcp_config.json in the folder, trust the folder in Antigravity, then restart it. Keep that file out of Git, because its paths only work on this computer.";
-  if (reach === "folder")
-    return host === "codex"
-      ? "Add this to .codex/config.toml in the folder, and trust the folder in Codex. Keep that file out of Git, because its paths only work on this computer."
-      : "Run this once in a terminal, in the folder. Claude Code remembers it for that folder without adding any files there.";
-  return host === "codex"
-    ? "Put these after codex exec."
-    : "Put these after claude -p. That run uses only this connection to Hub and starts no other servers.";
+  if (host === "claude")
+    return [
+      "In the Claude app, open Settings, then Developer, and choose Edit Config. Open claude_desktop_config.json in a text editor.",
+      inServers("it"),
+      "Save the file. Quit the Claude app and start it again.",
+    ];
+  if (host === "codex")
+    return reach === "folder"
+      ? [
+          `Open .codex/config.toml in the folder in a text editor. If it isn't there, make it. ${outOfGit}`,
+          inToml,
+          "Trust the folder in Codex, then restart Codex.",
+        ]
+      : [
+          `Open ${ownFile(".codex/config.toml", windows)} in a text editor.`,
+          inToml,
+          "Quit Codex and start it again.",
+        ];
+  return reach === "folder"
+    ? [
+        `Open .agents/mcp_config.json in the folder in a text editor. If it isn't there, make it. ${outOfGit}`,
+        inServers("it"),
+        "Trust the folder in Antigravity, then restart it.",
+      ]
+    : [
+        `Open ${ownFile(".gemini/config/mcp_config.json", windows)} in a text editor. If it isn't there, make it.`,
+        inServers("it"),
+        "Restart Antigravity. When it asks whether it can use Hub's tools, allow it.",
+      ];
 }
 
+/**
+ * What Hub knows of a connection (PH-124). `old` is one whose connector has fewer tools than this
+ * Hub, because its app runs since before an update or starts another copy of Hub. Hub can't tell
+ * those two apart, so what it says covers both.
+ */
+export type Connection = "waiting" | "unknown" | "old" | "current";
+export const connectionOf = (g: { tools?: "old" | "current"; last?: number }): Connection =>
+  g.tools ?? (g.last === undefined ? "waiting" : "unknown");
+export const connectionWords: Record<Connection, string> = {
+  waiting: "Hasn't connected yet.",
+  unknown: "Hasn't used Hub since you opened it, so Hub can't tell whether it's up to date.",
+  old: "Needs a restart: it still has the tools from before Hub was updated. If this is still here after you restart the app, copy its setup again.",
+  current: "Up to date.",
+};
 type Paths = { runtime: string; script: string; grantFile: string };
 type Entry = Paths & {
   /** The session the run speaks for, so that a run started again keeps its claims (ADR 0043). */

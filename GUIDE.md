@@ -398,25 +398,27 @@ Choose **Docs** in a project's **Details**.
 
 ## Connecting an agent
 
-1. Open **Settings → Agents → Manage access** and enter a name. Use one for each agent.
-2. Choose what it may do. **Full access until you quit Hub** covers every project, so give it only to an agent you trust. **Read one project for 1 hour** and **Edit one project for 1 hour** cover one project, with its issues and messages.
-3. Choose **Add agent…** and confirm in the window that opens. Hub copies a private access key. Give it to the agent as described in [Client setup](CLIENTS.md).
+**To connect Claude, Codex or Antigravity:**
 
-**For the desktop apps of Claude and Codex, and for Antigravity,** choose **Permanent full access (desktop apps)** instead. After you confirm, open **Set up** under the app, choose **Copy setup**, paste that into the app's config and restart the app. It then connects whenever Hub is open, until you choose **Revoke**. See [the steps](CLIENTS.md#desktop-apps-remembered-access).
+1. Open **Settings → Agents → Manage access** and choose the app under **What to connect**. Hub fills in a name, which you can change. Use one for each app.
+2. Choose **Add agent…** and confirm. The steps for that app open under its name.
+3. Choose **Copy setup**, follow the steps and restart the app. Under the name it says **Up to date.** once the app has used Hub.
 
-**To connect Google's Antigravity,** follow these steps. They come from Google's documentation.
+It then connects whenever Hub is open, until you choose **Revoke**. There is no key to paste, and nothing secret in the setup.
 
-1. In Hub, open **Settings → Agents → Manage access**, enter a name such as `Antigravity`, choose **Permanent full access (desktop apps)**, then **Add agent…**, and confirm.
-2. Under the new name open **Set up**, choose **Antigravity** and then **Copy setup**.
-3. In Antigravity, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. If you don't see MCP Servers there, Antigravity is in its **Knowledge Work** layout, which hides them. Choose **Software Engineering** under **Settings → General → Interface Layout** in Antigravity. You can change it back afterwards. The path you copied is the file to open, in any text editor. It's `.gemini/config/mcp_config.json` in your home folder, on a Mac and on Windows. If it isn't there, make it.
-4. If the file is empty, paste and save. If it already lists other servers, add only the `project-hub` part, inside `mcpServers`.
-5. Restart Antigravity. When an agent uses Hub for the first time, Antigravity asks you. Allow Hub's tools, or you will be asked each time.
+**To connect another program,** choose **Another program** and what it may do. **Full access until you quit Hub** covers every project, so give it only to an agent you trust. **Read one project for 1 hour** and **Edit one project for 1 hour** cover one project, with its issues and messages. After you confirm, Hub copies a private access key. Give it to the program as described in [Client setup](CLIENTS.md). It isn't a setup and doesn't belong in an app's settings.
 
-To remove it, choose **Revoke** in Hub and delete the `project-hub` part from that file.
+**In Antigravity** there are two more things to know. They come from Google's documentation.
+
+- To find the file, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. If you don't see MCP Servers there, Antigravity is in its **Knowledge Work** layout, which hides them. Choose **Software Engineering** under **Settings → General → Interface Layout**. You can change it back afterwards.
+- When an agent uses Hub for the first time, Antigravity asks you. Allow Hub's tools, or you will be asked each time.
+
+**After you update Hub,** restart the agents that were connected, since they keep the tools they started with. Hub names them until you have. If one still needs a restart afterwards, its settings may point to an older copy of Hub: open **Update the connection** under its name and follow the steps there, which replace what is in the app instead of adding it twice.
+
+**To disconnect an app,** choose **Revoke** in Hub and delete the `project-hub` part from its settings.
 
 - An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it moves a folder, starts a program or sends a paid request. The one thing Hub doesn't ask about first is **Suggest a title**, so agents can't use that. Its maker may see what it reads.
 - **Agent access** shows what is running, and **Recent activity** the last 100 requests. **Revoke** ends the access of one, and **Revoke all** of every one, also if it's permanent. Closing Hub ends all but the permanent ones. What an agent changed stays.
-- After you update Hub, restart the agents that were connected, since they keep the tools they started with.
 
 ### What agents are told
 

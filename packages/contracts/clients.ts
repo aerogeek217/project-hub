@@ -580,6 +580,11 @@ export type SessionInfo = {
    * (B89). Left out when it hasn't since `started` and Hub doesn't know of any time before.
    */
   last?: number;
+  /**
+   * Whether the connector it uses has the tools of this Hub, or fewer (PH-124). Left out until one
+   * calls: only then does Hub know.
+   */
+  tools?: "old" | "current";
 };
 export type Activity = {
   id: string;

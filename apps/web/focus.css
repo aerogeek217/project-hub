@@ -198,3 +198,11 @@ button.item-row:hover{background:#f1f5f3}
 .app-setup figure {
   margin: 0;
 }
+.app-setup ol {
+  margin: 8px 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+.agent-item small[data-connection="old"] {
+  color: #804014;
+}
