@@ -95,6 +95,7 @@ import { chooseProfile, profileTitle } from "./profile";
 import { projectsDesk, saveReply } from "./projects";
 import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
+import { askOwner } from "./question";
 import { readPlaceApart } from "./readApart";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
@@ -322,13 +323,11 @@ app
       },
       confirm: async ({ message, detail, yes }) => {
         if (smoke || win.isDestroyed()) return false;
-        const result = await dialog.showMessageBox(win, {
-          ...{ type: "warning", message, detail },
+        const result = await askOwner(win, {
+          ...{ message, detail },
           buttons: yes ? ["Cancel", yes] : ["Close"],
-          defaultId: 0,
-          cancelId: 0,
         });
-        return result.response === 1;
+        return result === 1;
       },
     });
     await answering.open();
@@ -516,15 +515,12 @@ app
         authorize: () => authorize(event),
         confirm: async ({ message, detail, yes }) => {
           if (smoke) return false;
-          const answer = await dialog.showMessageBox(win, {
-            type: "question",
+          const answer = await askOwner(win, {
             message,
             detail,
             buttons: ["Cancel", yes],
-            defaultId: 0,
-            cancelId: 0,
           });
-          return answer.response === 1;
+          return answer === 1;
         },
         choose: async (kind) => {
           if (smoke) return undefined;
@@ -569,16 +565,13 @@ app
         if (args.length !== 1) throw Error("Invalid request");
         const result = await run(args[0], async ({ message, detail, yes }) => {
           if (smoke) return false;
-          const answer = await dialog.showMessageBox(win, {
-            type: "question",
+          const answer = await askOwner(win, {
             message,
             detail,
             buttons: ["Cancel", yes],
-            defaultId: 0,
-            cancelId: 0,
           });
           authorize(event);
-          return answer.response === 1;
+          return answer === 1;
         });
         authorize(event);
         return result;
@@ -589,12 +582,9 @@ app
       if (args.length !== 1) throw Error("Invalid request");
       const result = await switches.request(args[0], async ({ message, detail, answers }) => {
         if (smoke) return undefined;
-        const answer = await dialog.showMessageBox(win, {
-          ...{ type: "question", message, detail },
-          ...{ buttons: ["Cancel", ...answers], defaultId: 0, cancelId: 0, noLink: true },
-        });
+        const answer = await askOwner(win, { message, detail, buttons: ["Cancel", ...answers] });
         authorize(event);
-        return answer.response > 0 ? answer.response - 1 : undefined;
+        return answer > 0 ? answer - 1 : undefined;
       });
       authorize(event);
       return result;
@@ -640,16 +630,13 @@ app
           const [question = "", ...rest] = text.split("\n");
           const detail = rest.join("\n");
           return ask(agents.gate, event, question, detail, async () => {
-            const choice = await dialog.showMessageBox(win, {
-              type: "question",
+            const choice = await askOwner(win, {
               message: prompt(event, question),
               detail,
               buttons: ["Cancel", "Allow"],
-              defaultId: 0,
-              cancelId: 0,
             });
             event.authorize();
-            return choice.response === 1;
+            return choice === 1;
           });
         },
       });
@@ -710,16 +697,13 @@ app
           async confirm(message, detail, yes = "Allow") {
             return ask(agents.gate, event, message, detail, async () => {
               if (smoke) return false;
-              const result = await dialog.showMessageBox(win, {
-                type: "question",
+              const result = await askOwner(win, {
                 message: prompt(event, message),
                 detail,
                 buttons: ["Cancel", yes],
-                defaultId: 0,
-                cancelId: 0,
               });
               event.authorize();
-              return result.response === 1;
+              return result === 1;
             });
           },
         });
@@ -806,16 +790,13 @@ app
         },
         async confirm(message, detail, yes = "Allow") {
           return ask(agents.gate, event, message, detail, async () => {
-            const result = await dialog.showMessageBox(win, {
-              type: "question",
+            const result = await askOwner(win, {
               message: prompt(event, message),
               detail,
               buttons: ["Cancel", yes],
-              defaultId: 0,
-              cancelId: 0,
             });
             event.authorize();
-            return result.response === 1;
+            return result === 1;
           });
         },
       };
@@ -985,8 +966,7 @@ app
       if (action.type === "grant" && !p) throw Error("Unknown project");
       granting = true;
       try {
-        const choice = await dialog.showMessageBox(win, {
-          type: "warning",
+        const choice = await askOwner(win, {
           message:
             action.type === "session"
               ? `Give ${action.name} full access until you quit Hub?`
@@ -1014,11 +994,9 @@ app
               : "Anyone who has the access key can use it, and the clipboard's history or sync may keep a copy. Only give it to an agent you trust on this computer. What it reads may go to its AI model.",
           ].join("\n\n"),
           buttons: ["Cancel", action.type === "remember" ? "Add agent" : "Copy access key"],
-          defaultId: 0,
-          cancelId: 0,
         });
         authorize(event);
-        if (choice.response !== 1) return status();
+        if (choice !== 1) return status();
         // The question named the project, and agents write in it all the time (B141).
         if (p && store.get(p.id)?.title !== p.title) throw Error("Changed");
         if (action.type === "remember") {
@@ -1051,7 +1029,7 @@ app
     await win.loadFile(page);
     if (!smoke)
       await leftMove(profile, store.wasMade, (message, detail) =>
-        dialog.showMessageBox(win, { type: "warning", message, detail }),
+        askOwner(win, { message, detail, buttons: ["Close"] }),
       );
     if (smoke) {
       const ok = await win.webContents.executeJavaScript(
