@@ -783,7 +783,7 @@ Hub shows the pull requests of a review or an issue with their state and checks 
 
 **Where Hub connects**
 
-- Only Electron main connects, only to `https://api.github.com`, and only for the repository the owner linked. Every request is a GET with no body, cookies or redirects. Hub has no function that writes to GitHub.
+- Only Electron main connects, only to `https://api.github.com`, and only for a repository that a project is linked to or is being linked to. Every request is a GET with no body, cookies or redirects. Hub has no function that writes to GitHub.
 - The window names a project and items, never an address or a number. It names a repository or an account only to link a private one or to save or remove a key, each behind a native prompt. Neither channel is a client method.
 - **An agent makes Hub connect in one case** (B234, [ADR 0207](docs/adr/0207-agents-link-their-own-project.md)): to link the repository that its project's Git folder belongs to. Hub reads the name from the folder, the agent can't send one, and nothing happens if the project is linked to another. It asks without a key first, at most 30 times an hour for all agents together. Only when GitHub doesn't show the repository, and the owner has saved a key for its account, does Hub ask once more with that. The history then has the name, the main branch and the numbers of issues and stars, and pull requests still need the owner's yes. An agent that can write in the folder can change the name that Git has there, and learn that much about another repository of the account.
 - From an agent's `review` Hub takes only a pull request's number, and only when the address starts with `https://github.com/` and names the linked repository in full.

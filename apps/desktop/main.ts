@@ -1084,7 +1084,8 @@ app
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
-                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is linked, a program is started or a paid request is sent.",
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  `${action.name} doesn't need your yes to link a project to its Git repository on this computer, and to that repository on GitHub. For a private one Hub uses the key you saved, if there is one.`,
                   action.type === "session"
                     ? "The access ends when you revoke it or quit Hub."
                     : "The access lasts until you revoke it. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Revoking the access deletes the file.",

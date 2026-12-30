@@ -53,7 +53,16 @@ export function propose(
     action.action === "attach" && kind === "git" ? (current.locations.find(plain) ?? null) : had;
   if (selected.kind !== kind) throw new LocationError("invalid-git");
   if (!before && current.locations.length >= 64) throw new LocationError("limit");
-  const after = { ...selected, id: before?.id ?? selected.id };
+  // The same path in other letters is no other place, so a folder that becomes one keeps its own.
+  const stays =
+    action.action === "attach" &&
+    !!before &&
+    foldPath(before.path, before.platform) === foldPath(selected.path, selected.platform);
+  const after = {
+    ...selected,
+    id: before?.id ?? selected.id,
+    ...(stays ? { path: before.path } : {}),
+  };
   if (
     current.locations.some((r) => r.id !== before?.id && (r.id === after.id || duplicate(r, after)))
   )

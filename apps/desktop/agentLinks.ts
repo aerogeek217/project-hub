@@ -21,7 +21,6 @@ import {
   severalFound,
 } from "../../packages/core/agentLinks";
 import { duplicate, samePlace, tookOut } from "../../packages/core/locations";
-import { hadFolder } from "../../packages/core/projectFolder";
 import { linkedRepo } from "../../packages/core/pulls";
 import { atOnce, type Through } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
@@ -39,7 +38,6 @@ import { inspectTask } from "./discovery";
 type Holder = { id: string; title: string; removed?: string };
 type Store = {
   get(id: string): Project | undefined;
-  isRemoved(id: string): boolean;
   holders(folder: Location): Holder[];
   setLocation(
     action: LocationAction,
@@ -112,13 +110,30 @@ export function agentLinks(o: AgentLinksOptions) {
 
   /** The project as it is now, if nobody linked or unlinked anything since the agent read it. */
   function newest(cmd: AgentLocationAction, what: "location" | "github") {
-    const p = store.isRemoved(cmd.projectId) ? undefined : store.get(cmd.projectId);
-    const same = untouched(p, cmd.expectedRevision, what);
+    const same = untouched(store.get(cmd.projectId), cmd.expectedRevision, what);
     if (!same) throw new Conflict();
     return same;
   }
-  /** What GitHub calls the repository of a folder. It's only for what Hub says, so it may be missing. */
-  const belongs = (at: Location) => repository(at).catch(() => undefined);
+  /** The repositories on GitHub of the project's folders, each once. */
+  async function found(p: Project) {
+    const names = new Map<string, string>();
+    let unread = false;
+    for (const at of p.locations.filter(({ kind }) => kind === "git")) {
+      try {
+        const repo = await repository(at);
+        if (repo) names.set(repo.toLowerCase(), repo);
+      } catch {
+        unread = true;
+      }
+    }
+    return { names: [...names.values()], unread };
+  }
+  const unlinked = (p: Project) => p.history.some((e) => e.github === null);
+  /** What to tell an agent whose folder is linked now. */
+  async function told(now: "linked" | "already", project: Project) {
+    const github = linkedRepo(project) ? "linked" : unlinked(project) ? "unlinked" : "never";
+    return { ok: true as const, project, says: folderSaid(now, await found(project), github) };
+  }
 
   async function folder(caller: Caller, agent: string, cmd: Attach, confirm: Confirm) {
     if (cmd.kind !== "git") return no("invalid", linkWords.kind);
@@ -133,21 +148,22 @@ export function agentLinks(o: AgentLinksOptions) {
         return no("invalid-git", linkWords.worktree);
       return no(error.code, folderWords[error.code]);
     }
-    const place = await ownPlace(at, await o.places());
+    const places = await o.places();
+    const place = await ownPlace(at, places).catch(() => "unsure" as const);
+    if (place === "unsure") return no("inaccessible", linkWords.unsure);
     if (place) return no("unsafe", linkWords[place]);
     const has = before.locations.filter((r) => duplicate(r, at));
-    if (has.some((r) => r.kind === "git" && samePlace(r, at)))
-      return {
-        ...{ ok: true as const, project: before },
-        says: folderSaid("already", await belongs(at), linkedRepo(before)),
-      };
+    if (has.some((r) => r.kind === "git" && samePlace(r, at))) return told("already", before);
     if (has.some((r) => !samePlace(r, at))) return no("changed", linkWords.moved);
     const others = () => store.holders(at).filter(({ id }) => id !== before.id);
     const held = () => others().filter(({ removed }) => !removed);
     if (held().length) return no("duplicate", heldBy(held().map(({ title }) => title)));
-    const removed = hadFolder(others());
-    if (removed || tookOut(before, at)) {
-      const [title, detail] = againPrompt.folder(before.title, at.path, removed);
+    // A plain folder that the project has now is theirs already, whatever was before.
+    const removed = has.length ? [] : others().map(({ title }) => title);
+    if (removed.length || (!has.length && tookOut(before, at))) {
+      const [title, detail] = removed.length
+        ? againPrompt.removed(before.title, at.path, removed)
+        : againPrompt.folder(before.title, at.path);
       if (!(await confirm(title, detail, "Link"))) return cancelled;
     }
     const state = await checkLocation(at);
@@ -162,24 +178,9 @@ export function agentLinks(o: AgentLinksOptions) {
       const action = { action: "attach", kind: "git", projectId, expectedRevision } as const;
       return store.setLocation(action, at, undefined, free, agent);
     });
-    const says = folderSaid("linked", await belongs(at), linkedRepo(project));
-    return { ok: true as const, project, says };
+    return told("linked", project);
   }
 
-  /** The repositories on GitHub of the project's folders, each once. */
-  async function found(p: Project) {
-    const names = new Map<string, string>();
-    let unread = false;
-    for (const at of p.locations.filter(({ kind }) => kind === "git")) {
-      try {
-        const repo = await repository(at);
-        if (repo) names.set(repo.toLowerCase(), repo);
-      } catch {
-        unread = true;
-      }
-    }
-    return { names, unread };
-  }
   async function repositoryOfFolder(
     caller: Caller,
     agent: string,
@@ -191,18 +192,23 @@ export function agentLinks(o: AgentLinksOptions) {
       return no("missing", linkWords.noFolder);
     const { names, unread } = await found(before);
     const linked = linkedRepo(before);
-    if (linked && names.has(linked.toLowerCase()))
+    if (linked && names.some((name) => name.toLowerCase() === linked.toLowerCase()))
       return { ok: true, project: before, says: repositorySaid("already", linked) };
     if (linked) return no("duplicate", otherLinked(linked));
     // One that can't be read could be another repository, and then the owner has to choose.
     if (unread) return no("inaccessible", linkWords.unread);
-    const [repo, ...more] = names.values();
+    const [repo, ...more] = names;
     if (!repo) return no("missing", linkWords.noGithub);
-    if (more.length) return no("invalid", severalFound([repo, ...more]));
-    if (before.history.some((e) => e.github === null)) {
+    if (more.length) return no("invalid", severalFound(names));
+    /** The project, if its folders are still those that the name came from. */
+    const still = () => {
+      if (!untouched(store.get(before.id), before.revision, "location")) throw new Conflict();
+      return newest(cmd, "github");
+    };
+    if (unlinked(before)) {
       const [title, detail] = againPrompt.repository(before.title, repo);
       if (!(await confirm(title, detail, "Link"))) return cancelled;
-      newest(cmd, "github");
+      still();
     }
     asked = asked.filter((at) => at <= now() && now() - at < hour);
     if (asked.length >= askedMost) return no("limit", linkWords.often);
@@ -211,7 +217,13 @@ export function agentLinks(o: AgentLinksOptions) {
     if (typeof open === "string") {
       // GitHub says the same of a private one and of one that isn't there. The key can tell.
       const { projectId, expectedRevision: revision } = cmd;
-      const holds = () => caller.live?.() ?? true;
+      const holds = () => {
+        try {
+          return !!still() && (caller.live?.() ?? true);
+        } catch {
+          return false;
+        }
+      };
       const stopped =
         open === "denied" ? await o.withKey({ projectId, revision, repo }, { agent, holds }) : open;
       if (stopped) return no(reasons[stopped] ?? "inaccessible", repositoryStopped(stopped, repo));
@@ -221,7 +233,7 @@ export function agentLinks(o: AgentLinksOptions) {
     }
     const project = await through(() => {
       caller.authorize();
-      const { id, revision } = newest(cmd, "github");
+      const { id, revision } = still();
       return store.recordRemote(id, revision, open, agent);
     });
     o.linked?.(project);

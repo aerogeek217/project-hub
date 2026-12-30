@@ -32,7 +32,7 @@ import { list } from "../packages/core/index";
 import { linkedRepo } from "../packages/core/pulls";
 import { callOwner } from "../packages/platform/channel";
 import { repositoryOf } from "../packages/platform/git";
-import { inspectLocation, plainPath } from "../packages/platform/locations";
+import { inspectLocation, ownPlace, plainPath } from "../packages/platform/locations";
 import { openCatalog } from "../packages/sqlite";
 import { fakeGitHub, fakeKey } from "./fixtures/github";
 import { hour, noon, pocket } from "./fixtures/pulls";
@@ -91,7 +91,7 @@ async function desk(more: Partial<AgentLinksOptions> = {}) {
   /** What was asked of GitHub: the repository, and whether a key went along. */
   const sent: string[] = [];
   /** The answer for a repository without a key: public facts, or a status. */
-  const open = new Map<string, object | number | "offline">();
+  const open = new Map<string, object | number | "offline" | "renamed">();
   const hidden = new Map<string, ReturnType<typeof fakeGitHub>>();
   const request = (async (input, init) => {
     const repo = String(input).slice("https://api.github.com/repos/".length);
@@ -102,6 +102,9 @@ async function desk(more: Partial<AgentLinksOptions> = {}) {
     if (key) throw Error("The key went to another repository");
     const said = open.get(repo) ?? 404;
     if (said === "offline") throw new TypeError("fetch failed");
+    // As Node's fetch refuses GitHub's 301 for a renamed one.
+    if (said === "renamed")
+      throw new TypeError("fetch failed", { cause: Error("unexpected redirect") });
     if (typeof said === "number") return new Response("{}", { status: said });
     return Response.json({
       ...{ full_name: repo, private: false, default_branch: "main" },
@@ -223,6 +226,27 @@ test("a drive, the owner's home folder and Hub's own folders are refused, howeve
   expect(drive).toMatchObject({ ok: false });
   expect(d.now(id).revision).toBe(1);
   expect(d.asked).toEqual([]);
+});
+
+test("a drive counts as one, and Hub's own folders are known behind another path", async () => {
+  const d = await desk();
+  const places = { home: d.home, hub: [] };
+  expect(await ownPlace({ path: parse(d.root).root }, places)).toBe("drive");
+  // Hub's folder is reached through a link, as when the owner moved it to another disk.
+  symlinkSync(d.work, join(d.root, "behind"), "junction");
+  const hub = [join(d.root, "behind")];
+  expect(await ownPlace({ path: d.repo("inside") }, { home: d.home, hub })).toBe("hub");
+  expect(await ownPlace({ path: d.work }, { home: d.home, hub })).toBe("hub");
+  expect(await ownPlace({ path: d.profile }, { home: d.home, hub })).toBeUndefined();
+});
+
+test("when Hub can't tell where its own folders are, it links nothing and says so", async () => {
+  const d = await desk({ places: async () => ({ home: "\0", hub: [] }) });
+  const id = d.add("Synth");
+  expect(await d.attach(id, d.repo("synth"))).toMatchObject({
+    ...{ ok: false, reason: "inaccessible", why: linkWords.unsure },
+  });
+  expect(d.now(id).revision).toBe(1);
 });
 
 test("a folder above Hub's data is refused too, and one beside it isn't", async () => {
@@ -364,7 +388,10 @@ test("a folder of a project that the owner removed from Hub waits for their yes 
   await d.attach(old, path);
   d.store.remove(old);
   expect(await d.attach(id, path)).toMatchObject({ reason: "cancelled" });
-  expect(d.asked).toEqual([expect.stringContaining("You removed “Old synth” from Hub")]);
+  const [question] = d.asked;
+  expect(question).toContain("Link this Git repository to “Synth”?");
+  expect(question).toContain("You removed “Old synth” from Hub, but it's still linked to this");
+  expect(question).not.toMatch(/again\?|new project/);
   // And nothing is linked to the removed one.
   const gone = { projectId: old, expectedRevision: 2 };
   const input = { action: "attach", kind: "git", path: d.repo("other"), ...gone };
@@ -412,6 +439,65 @@ test("a link that somebody changed meanwhile is a conflict, and work on issues i
   });
 });
 
+test("what changes while the owner is asked counts, and an access that ended links nothing", async () => {
+  const d = await desk();
+  const unlinked = async (name: string) => {
+    const [id, path] = [d.add(name), d.repo(name)];
+    await d.attach(id, path);
+    await d.own({ action: "detach", locationId: d.now(id).locations[0]?.id, ...d.at(id) });
+    return { id, path };
+  };
+  const during = async (name: string, act: (id: string, path: string) => void, by = d.caller()) => {
+    const { id, path } = await unlinked(name);
+    d.answers(() => {
+      act(id, path);
+      return true;
+    });
+    const said = await d.attach(id, path, {}, by);
+    return { said, locations: d.now(id).locations };
+  };
+  const rename = (id: string) =>
+    d.store.save({
+      ...{ version: 2, requestId: crypto.randomUUID(), id },
+      ...{ expectedRevision: d.now(id).revision, fields: { title: "Another" } },
+    });
+  expect(await during("renamed", rename)).toMatchObject({
+    ...{ said: { reason: "conflict" }, locations: [] },
+  });
+  const gone = await during("gone", (_, path) => rmSync(path, { recursive: true }));
+  expect(gone).toMatchObject({ said: { reason: "missing" }, locations: [] });
+  let live = true;
+  const caller = {
+    ...d.caller(),
+    authorize() {
+      if (!live) throw Error("Revoked");
+    },
+  };
+  const end = () => {
+    live = false;
+  };
+  expect(await during("revoked", end, caller)).toMatchObject({
+    said: { ok: false },
+    locations: [],
+  });
+});
+
+test("a plain folder becomes a repository without a question, and keeps how its path is written", async () => {
+  const d = await desk();
+  const id = d.add("Synth");
+  const path = d.repo("synth");
+  const plain = { action: "attach", kind: "folder" };
+  // The owner unlinked it once and linked it again, so it's theirs now.
+  await d.own({ ...plain, ...d.at(id) }, path);
+  await d.own({ action: "detach", locationId: d.now(id).locations[0]?.id, ...d.at(id) });
+  await d.own({ ...plain, ...d.at(id) }, path);
+  d.asked.length = 0;
+  const written = process.platform === "win32" ? path.toLowerCase() : path;
+  expect(await d.attach(id, written)).toMatchObject({ ok: true });
+  expect(d.asked).toEqual([]);
+  expect(d.now(id).locations).toMatchObject([{ kind: "git", path }]);
+});
+
 /* The repository on GitHub */
 
 test("an agent links the GitHub repository that the folder belongs to, and can't name another", async () => {
@@ -450,6 +536,7 @@ test("a project that is linked to another repository, or was unlinked, needs the
   d.store.recordRemote(id, d.now(id).revision, null);
   writeFileSync(join(path, ".git", "config"), remote("https://github.com/demo/synth"));
   d.sent.length = 0;
+  expect(await d.attach(id, path)).toMatchObject({ says: /only if they ask you to/ });
   expect(await d.github(id)).toEqual({ ok: false, reason: "cancelled" });
   expect(d.asked).toEqual([expect.stringContaining("You unlinked this project from GitHub")]);
   expect(d.sent).toEqual([]);
@@ -470,9 +557,14 @@ test("without one clear repository on GitHub nothing is asked, and Hub says why"
   expect(await d.github(id)).toMatchObject({
     why: expect.stringContaining("more than one repository on GitHub: demo/synth and demo/second"),
   });
+  // What Hub said on linking the second folder doesn't send the agent there for nothing.
+  expect(await d.attach(id, join(d.work, "second"))).toMatchObject({
+    says: expect.stringMatching(/belong to more than one repository.*The owner chooses/),
+  });
   // One of them can't be read, and it could be another repository.
   rmSync(join(d.work, "second"), { recursive: true });
   expect(await d.github(id)).toMatchObject({ reason: "inaccessible", why: linkWords.unread });
+  expect(await d.attach(id, path)).toMatchObject({ says: /leave its GitHub repository to the/ });
   expect(d.sent).toEqual([]);
 });
 
@@ -522,7 +614,9 @@ test("a private repository needs the owner's saved key, which goes to that one a
   const without = await d.github(id);
   expect(without).toMatchObject({
     ...{ ok: false, reason: "missing" },
-    why: expect.stringMatching(/private or doesn't exist, and Hub has no key for demo\. The owner/),
+    why: expect.stringMatching(
+      /private, or it was renamed or deleted, and Hub has no key for demo/,
+    ),
   });
   expect(d.sent).toEqual(["demo/synth"]);
   await d.saveKey();
@@ -566,6 +660,72 @@ test("a key that can't read the repository, or an access that ended, links nothi
   const { revision } = d.now(id);
   expect(await d.github(id, { ...d.caller(), live: () => live })).toMatchObject({ ok: false });
   expect(d.now(id).revision).toBe(revision);
+});
+
+test("a folder that the owner unlinks while GitHub is asked no longer names the repository", async () => {
+  for (const way of ["public", "private", "asked"] as const) {
+    const d = await desk();
+    const id = d.add("Synth");
+    await d.attach(id, d.repo("synth", remote("https://github.com/demo/synth")));
+    const unlink = () => {
+      const locationId = d.now(id).locations[0]?.id;
+      d.store.setLocation({ action: "detach", locationId, ...d.at(id) }, null);
+    };
+    if (way === "asked") {
+      d.open.set("demo/synth", {});
+      await d.github(id);
+      d.store.recordRemote(id, d.now(id).revision, null);
+      d.sent.length = 0;
+      d.answers(() => {
+        unlink();
+        return true;
+      });
+    } else if (way === "private") {
+      const hub = fakeGitHub("demo/synth", secret);
+      hub.left = 5000;
+      const real = hub.request;
+      hub.request = async (input, init) => {
+        unlink();
+        return real(input, init);
+      };
+      d.hidden.set("demo/synth", hub);
+      await d.saveKey();
+    } else {
+      const facts = {
+        // Read as the answer is made, which is while Hub waits for it.
+        get stargazers_count() {
+          unlink();
+          return 1;
+        },
+      };
+      d.open.set("demo/synth", facts);
+    }
+    expect(await d.github(id), way).toMatchObject({ ok: false, reason: "conflict" });
+    expect(linkedRepo(d.now(id)), way).toBeUndefined();
+    if (way === "asked") expect(d.sent).toEqual([]);
+  }
+});
+
+test("an access that ends while GitHub answers links no public repository either", async () => {
+  const d = await desk();
+  const id = d.add("Synth");
+  await d.attach(id, d.repo("synth", remote("https://github.com/demo/synth")));
+  d.open.set("demo/synth", {});
+  const authorize = () => {
+    throw Error("Revoked");
+  };
+  expect(await d.github(id, { ...d.caller(), authorize })).toMatchObject({ ok: false });
+  expect(linkedRepo(d.now(id))).toBeUndefined();
+});
+
+test("a repository that was renamed at GitHub isn't said to be out of reach", async () => {
+  const d = await desk();
+  const id = d.add("Synth");
+  await d.attach(id, d.repo("synth", remote("https://github.com/demo/synth")));
+  d.open.set("demo/synth", "renamed");
+  expect(await d.github(id)).toMatchObject({
+    ...{ ok: false, reason: "missing", why: expect.stringContaining("it was renamed or deleted") },
+  });
 });
 
 test("when GitHub can't answer, Hub says so and links nothing", async () => {

@@ -656,8 +656,11 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
       <h2 id="project-history">Change history ({project.history.length})</h2>
       {entries.slice(0, limit).map((entry) => {
         const { github, location, computer } = entry;
-        const paths = [location?.before?.path, location?.after?.path].filter((path) => !!path);
-        const same = paths.length > 1 && paths[0] === paths[1];
+        // A plain folder that is linked as the repository it is stays where it was (PH-186).
+        const became = location?.before?.kind === "folder" && location.after?.kind === "git";
+        const paths = [became ? null : location?.before?.path, location?.after?.path].filter(
+          (path) => !!path,
+        );
         return (
           <article key={entry.revision}>
             <small>{moment(entry.at)}</small>
@@ -671,12 +674,12 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
               <p>
                 {location.before
                   ? location.after
-                    ? same
+                    ? became
                       ? "Now linked as a Git repository: "
                       : "Linked folder changed: "
                     : "No longer linked: "
                   : "Linked: "}
-                <bdi>{(same ? paths.slice(1) : paths).join(" → ")}</bdi>
+                <bdi>{paths.join(" → ")}</bdi>
               </p>
             )}
             {computer && <p>This computer doesn't have the details.</p>}

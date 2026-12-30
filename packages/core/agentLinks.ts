@@ -20,7 +20,8 @@ export const linkWords = {
   changed: `The project's folders, repository or title have changed since the revision you sent. Read the project again, then send this with its new revision. ${nothing}`,
   noFolder: `This project has no Git repository linked. Send attach with kind git and the path of its main folder first. ${nothing}`,
   unread: `Hub couldn't read the project's Git folder. Check with checkLocations that it's there. ${nothing}`,
-  noGithub: "The project's Git repository has no address on GitHub, so there's nothing to link.",
+  noGithub: `Hub can't read an address on GitHub in the project's Git folder. It takes the remote named origin, written as https://github.com/owner/name or git@github.com:owner/name. If the repository is on GitHub all the same, tell the owner, who can link it by its name. ${nothing}`,
+  unsure: `Hub couldn't make sure that this folder is outside its own data. Try again later, and tell the owner if it stays that way. ${nothing}`,
   often: `Agents have asked GitHub for many repositories in the last hour, so Hub waits. Try again in an hour. ${nothing}`,
 } as const;
 
@@ -42,15 +43,32 @@ export const folderWords: Record<Exclude<LocationError["code"], "available">, st
 export const heldBy = (titles: readonly string[]) =>
   `${listed(titles.map((title) => quoted(title, 60)))} in Hub ${titles.length > 1 ? "have" : "has"} this folder already. Ask the owner if this project should have it too. ${nothing}`;
 
-const alsoGithub = (repo: string) =>
-  `It belongs to ${repo} on GitHub. Link that too: send manageLocation with the action github.`;
-/** After a folder is linked, or when it was already. `linked` is the project's repository on GitHub. */
-export function folderSaid(now: "linked" | "already", repo?: string, linked?: string) {
-  const said = now === "linked" ? "The folder is linked." : "This folder was linked already.";
-  if (!repo)
-    return `${said} It has no address on GitHub that Hub can read, so there's no more to link.`;
-  return linked ? said : `${said} ${alsoGithub(repo)}`;
+/** What GitHub calls the repositories of a project's folders, and whether one couldn't be read. */
+export type Found = { names: readonly string[]; unread: boolean };
+/**
+ * After a folder is linked, or when it was already: what the agent can do about GitHub. `github` is
+ * how the project stands there. It says only what the action `github` would really do.
+ */
+export function folderSaid(
+  now: "linked" | "already",
+  { names, unread }: Found,
+  github: "linked" | "unlinked" | "never",
+) {
+  const next = () => {
+    const [repo, ...more] = names;
+    if (github === "linked") return "";
+    if (unread)
+      return " Hub couldn't read all of the project's Git folders, so leave its GitHub repository to the owner.";
+    if (!repo) return " It has no address on GitHub that Hub can read, so there's no more to link.";
+    if (more.length) return ` ${several(names)}`;
+    if (github === "unlinked")
+      return " The owner unlinked this project from GitHub, so link that again only if they ask you to.";
+    return ` It belongs to ${repo} on GitHub. Link that too: send manageLocation with the action github.`;
+  };
+  return `${now === "linked" ? "The folder is linked." : "This folder was linked already."}${next()}`;
 }
+const several = (names: readonly string[]) =>
+  `The project's folders belong to more than one repository on GitHub: ${listed([...names])}. The owner chooses which one Hub shows, under Git and GitHub in the project's Details.`;
 export const repositorySaid = (now: "linked" | "already", repo: string) =>
   now === "linked"
     ? `${repo} is linked. Hub shows its pull requests once the owner has allowed that for this project.`
@@ -58,25 +76,31 @@ export const repositorySaid = (now: "linked" | "already", repo: string) =>
 
 export const otherLinked = (linked: string) =>
   `This project is linked to ${linked} on GitHub, and only the owner changes that. If it's wrong, tell them. ${nothing}`;
-export const severalFound = (names: readonly string[]) =>
-  `The project's folders belong to more than one repository on GitHub: ${listed([...names])}. The owner chooses which one Hub shows, under Git and GitHub in the project's Details. ${nothing}`;
+export const severalFound = (names: readonly string[]) => `${several(names)} ${nothing}`;
 /** Why GitHub gave nothing for a repository, asked with a key or without one. */
 export function repositoryStopped(why: GithubStop, repo: string) {
   const account = repo.split("/")[0] ?? "";
   if (why === "missing")
-    return `${repo} is private or doesn't exist, and Hub has no key for ${account}. The owner can add one: in the project's Details, open Git and GitHub, then choose Private repository. ${nothing}`;
+    return `GitHub doesn't show ${repo}. It's private, or it was renamed or deleted, and Hub has no key for ${account}. If it's private, the owner can add one: in the project's Details, open Git and GitHub, then choose Private repository. ${nothing}`;
   if (why === "changed") return linkWords.changed;
   if (why === "limited" || why === "offline" || why === "slow")
     return `${problemWords[why]} Try again later. ${nothing}`;
   return `${setupWords(why)} Tell the owner. ${nothing}`;
 }
 
+const untouchedFiles = "Linking doesn't copy or change anything in this folder.";
 /** What the owner is asked when a folder or repository was unlinked before, or a removed project had it. */
 export const againPrompt = {
-  folder: (title: string, path: string, removed?: string) =>
+  folder: (title: string, path: string) =>
     [
       `Link this Git repository to ${titled(title)} again?`,
-      `${path}\n\n${removed ?? "You unlinked this folder before, so Hub asks first."} Linking doesn't copy or change anything in this folder.`,
+      `${path}\n\nYou unlinked this folder before, so Hub asks first. ${untouchedFiles}`,
+    ] as const,
+  /** `removed` are the titles of projects that the owner took out of Hub, which still have the folder. */
+  removed: (title: string, path: string, removed: readonly string[]) =>
+    [
+      `Link this Git repository to ${titled(title)}?`,
+      `${path}\n\nYou removed ${listed(removed.map((one) => quoted(one, 60)))} from Hub, but ${removed.length > 1 ? "they're" : "it's"} still linked to this folder, so Hub asks first. You can bring back a project you removed: open Projects, press the three dots and choose Removed projects. ${untouchedFiles}`,
     ] as const,
   repository: (title: string, repo: string) =>
     [

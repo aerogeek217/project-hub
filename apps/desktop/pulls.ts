@@ -741,11 +741,8 @@ export function pullsSource(o: PullsSourceOptions) {
       cmd: { projectId: string; revision: number; repo: string },
       by: { agent: string; holds: () => boolean },
     ): Promise<GithubStop | undefined> {
-      open();
-      const { id } = projectOf(cmd.projectId);
       const account = accountOf(cmd.repo);
-      if (!keys.held(account)) return "missing";
-      const stopped = (why: GithubStop) => view(id, [], why);
+      const stopped = (why: GithubStop) => view(cmd.projectId, [], why);
       const run = () => readAndLink(cmd, account, stopped, by);
       return (await serial(queueOf(account), run)).stopped;
     },
