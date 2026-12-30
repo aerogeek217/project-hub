@@ -605,7 +605,7 @@ Put all its installers directly in one folder, such as a .dmg for Mac beside an 
 
 With a small server of yours, a project can be on several of your computers, and agents in the cloud can work on it while they're off. You choose the projects one by one. All others stay on this computer only, and Hub sends nothing about them.
 
-The server is still being tested, and so far it has only a made-up project. Don't sync a real one yet.
+Start with a small project, and wait until it says **Up to date** before you sync the next one.
 
 **To connect your computers,** open Settings and choose **Sync**:
 

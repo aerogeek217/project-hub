@@ -1,6 +1,6 @@
 # Security review of the hosted sync
 
-27 December 2026, for backlog row B108 (PH-25). It began at `55cc441e` on `claude/light-server` and was brought up to `414b41f3`. **That part was the preparation:** every threat with the attack that tests it, the attacks that could be tried before anything was online, and the steps for the rest. Whoever wrote it built none of the sync. On 29 December 2026 [the rest was tried on the running server](#on-the-running-server), and all of it held. Whether that is enough for the first real project is the owner's decision.
+27 December 2026, for backlog row B108 (PH-25). It began at `55cc441e` on `claude/light-server` and was brought up to `414b41f3`. **That part was the preparation:** every threat with the attack that tests it, the attacks that could be tried before anything was online, and the steps for the rest. Whoever wrote it built none of the sync. On 29 December 2026 [the rest was tried on the running server](#on-the-running-server), and all of it held. The owner let the first real project sync after that.
 
 What this document leaves out: an attack whose result isn't settled goes to the owner and is added here once it is. So don't take the list below for all that was tried.
 
