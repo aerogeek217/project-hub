@@ -176,6 +176,11 @@ export async function computerOn(
       return me;
     },
     ...{ net, own, told, heard, failures, name, dir, knows },
+    computers: () => computers,
+    /** The server lists others than it did. */
+    lists(all: JoinedComputer[]) {
+      computers = all;
+    },
     get address() {
       return server.address;
     },

@@ -1068,6 +1068,11 @@ test("removing a computer says that the keys it made go on, and they do", async 
     "2 keys for agents that were made on it go on",
   );
   expect(removePrompt("Laptop").detail).not.toContain("key");
+  // It left by itself, so only this computer still has to know (PH-174).
+  const left = removePrompt("Laptop", 1, undefined, true);
+  expect(left.message).toBe("Remove “Laptop” from your computers?");
+  expect(left.detail).toMatch(/^Your server says that it isn't in there any more\. .+ go(es)? on/);
+  expect(left.detail).not.toContain("gets and sends");
   const only = { moved: ["Garden shed"], unnamed: 0, lone: [] as string[] };
   const lost = " Your other computers don't have what changed in";
   expect(removePrompt("Laptop", 0, only).detail).toMatch(

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   canConfirm,
+  canStillRemove,
   codeSays,
   goneSays,
   type JoinedState,
@@ -149,6 +150,22 @@ test("one that is out says by whom, and whether what it did counts", () => {
   ]);
 });
 
+test("one that left by itself can still be removed while Hub asks about it (PH-174)", () => {
+  const gone = [listed(desk), listed(laptop, { removed: day, removedBy: laptop })];
+  const unknown: Partial<TrustedComputer> = { counts: "unknown", confirmedBy: [] };
+  const shown = (more: Partial<TrustedComputer>, computers = gone) => {
+    const rows = rowsOf(at([here, of(laptop, { ...unknown, ...more })], { computers }));
+    const [row] = rows.out;
+    return row && [canStillRemove(row), outSays(row, computers, rows)];
+  };
+  const quiet = /^Removed on .+, by itself\. Nothing done on it counts here\.$/;
+  expect(shown({})).toEqual([false, expect.stringMatching(quiet)]);
+  const asks = / Another of your computers may still count it as yours, so remove it here too\.$/;
+  expect(shown({ unsettled: true })).toEqual([true, expect.stringMatching(asks)]);
+  // One that the server doesn't list is among the others, which have a button anyway.
+  expect(shown({ unsettled: true }, [listed(desk)])).toBeUndefined();
+});
+
 test("under the code stands where it's still to be entered", () => {
   const say = (...computers: TrustedComputer[]) => codeSays(rowsOf(at([here, ...computers])));
   const not = { confirmedThis: false };
@@ -213,6 +230,11 @@ test("a change in who counts is said for somebody who hears the page", () => {
   expect(trustNews(unknown, good)).toBe("“Laptop” is confirmed.");
   expect(trustNews(good, unknown)).toBe("“Laptop” is no longer confirmed.");
   expect(trustNews(good, good)).toBe("");
+  // It had left by itself, so the server has no news of it when the owner removes it here (PH-174).
+  const computers = [listed(desk), listed(laptop, { removed: day, removedBy: laptop })];
+  const out = at([here, of(laptop, { counts: "removed", removedBy: [desk] })], { computers });
+  expect(trustNews({ ...unknown, computers }, out)).toBe("“Laptop” was removed.");
+  expect(trustNews(unknown, out)).toBe("");
   // One that is new was let in just now, and that is said already.
   expect(trustNews(at([here]), good)).toBe("");
   const { trust: _, ...before } = unknown;

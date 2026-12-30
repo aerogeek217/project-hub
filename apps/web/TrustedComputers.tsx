@@ -4,6 +4,7 @@ import { Help } from "./Help";
 import { CopyText } from "./Requests";
 import {
   canConfirm,
+  canStillRemove,
   codeSays,
   goneSays,
   type JoinedState,
@@ -103,7 +104,9 @@ export function TrustedComputers({ trouble, ...o }: Part & { trouble: ReactNode 
         </Confirm>
       )}
       {out.length > 0 && (
-        <details open={out.some(({ key }) => at.fresh.includes(key)) || undefined}>
+        <details
+          open={out.some((row) => at.fresh.includes(row.key) || canStillRemove(row)) || undefined}
+        >
           <summary>Removed ({out.length})</summary>
           <ul className="server-computers">
             {out.map((row) => (
@@ -118,6 +121,18 @@ export function TrustedComputers({ trouble, ...o }: Part & { trouble: ReactNode 
                   </small>
                 </span>
                 {at.fresh.includes(row.key) && <WasMe one={row} busy={busy} send={send} />}
+                {/* It left by itself, so nobody signed that it's out (B218). */}
+                {canStillRemove(row) && (
+                  <button
+                    type="button"
+                    className="soft"
+                    disabled={busy}
+                    aria-label={`Remove ${row.name}…`}
+                    onClick={() => void send({ type: "remove", key: row.key })}
+                  >
+                    Remove…
+                  </button>
+                )}
               </li>
             ))}
           </ul>

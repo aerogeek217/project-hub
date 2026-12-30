@@ -49,6 +49,12 @@ export const trustedComputer = z.strictObject({
   /** It takes what was done here although it hasn't: another one that counts there has. */
   throughOther: z.literal(true).optional(),
   /**
+   * One that isn't confirmed here, and that Hub goes on asking about: a computer said that it's the
+   * owner's, or the server lists it, and nobody signed that it's out. That it left the server by
+   * itself doesn't end that, so it can be removed all the same.
+   */
+  unsettled: z.literal(true).optional(),
+  /**
    * Whom the owner has to decide about when they remove this one: those that count only because this
    * one confirmed them, and those that only this one removed. Neither stays unless the owner says so.
    */
