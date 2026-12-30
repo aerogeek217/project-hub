@@ -113,6 +113,8 @@ export const publishStop = z.enum([
   "large",
   "empty",
   "moved",
+  /** Reading them took too long. */
+  "slow",
   /** About the moment. */
   "busy",
   "stopped",
