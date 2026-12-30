@@ -40,7 +40,14 @@ export const planNo = "Send back…";
 /** A requirement an agent suggests, or a change to one. */
 export const needYes = (isNew: boolean) =>
   isNew ? "Approve the requirement" : "Approve the change";
-export const needNo = (isNew: boolean) => (isNew ? "Drop" : "Keep current text");
+/** The no to what an agent suggests: a requirement, a rule, a document or a change to one (B231). */
+export const declineWords = {
+  opens: "Decline…",
+  does: "Decline",
+  reason: (by: string) => `Reason for ${by} (optional)`,
+  /** Nothing differs any more, so there is nothing to say no to. */
+  same: "Keep current text",
+} as const;
 
 /** A new bug or an idea to work on, on every page, by where it goes (B153). */
 export const addWords = {

@@ -6,8 +6,8 @@ import { textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
   approveWords,
+  declineWords,
   fixWords,
-  needNo,
   needYes,
   planNo,
   planYes,
@@ -69,7 +69,6 @@ import {
   reviewerNext,
   revisitNext,
   sessionNext,
-  type Told,
   wholeSelf,
 } from "../../packages/core/whatNext";
 import { mergedFor } from "../../packages/core/wholeCheck";
@@ -80,7 +79,7 @@ import { type Told as BarLine, lineFor, useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
 import { NewMark, StopLine, useAsRead } from "./asRead";
 import { AlsoShown, CheckShown, Lead } from "./CheckShown";
-import { noteOf, useKept } from "./DiscussionForm";
+import { dropNote, useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import {
@@ -95,6 +94,7 @@ import {
 import { Pictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { firstClick } from "./press";
+import { Decline, Refuse } from "./Refuse";
 import {
   alone,
   bodyText,
@@ -882,6 +882,8 @@ export function ProposalOpen({
   const here = useIsHere();
   /** The proposal the owner ticked "only the wording" for. */
   const [same, setSame] = useState<number>();
+  const [declining, setDeclining] = useKept(`denying:${record.id}`, false);
+  const { opener } = useOpened(declining);
   if (!proposal) return null;
   const key = requirementKey(project, view);
   const isNew = record.state === "proposed";
@@ -891,7 +893,7 @@ export function ProposalOpen({
   const epic = record.capability
     ? workspace(project).items.get(record.capability)?.title
     : undefined;
-  async function settle(outcome: "accept" | "drop" | "keep") {
+  async function settle(outcome: "accept" | "drop" | "keep", note = "") {
     if (busy) return;
     setBusy(true);
     const more =
@@ -900,7 +902,9 @@ export function ProposalOpen({
             read: record.revision,
             ...(asks && same === proposal?.revision ? { same: true as const } : {}),
           }
-        : {};
+        : note
+          ? { note }
+          : {};
     const base = { type: "settle" as const, id: record.id, proposal: proposal?.revision ?? 1 };
     const sent = await sends.send(() => ({ action: { ...base, outcome, ...more } }));
     setBusy(false);
@@ -909,13 +913,14 @@ export function ProposalOpen({
       return tellFailed(answers, sent.project, view, sent, `${key}, ${record.title}`);
     }
     setError("");
+    dropNote(record.id);
     const say = (text: string) =>
       done({
         ...lineFor(sent.project, record.id),
         text,
         ...givenBy(sent.project, sent.requestId),
       });
-    if (outcome === "drop") return say(`You dropped ${key}.`);
+    if (outcome === "drop") return say(`You declined ${key}.`);
     if (outcome === "keep") return say(`You kept the current text of ${key}.`);
     say(acceptedWords(sent.project, record.id, isNew ? "accepted" : "changed"));
   }
@@ -987,43 +992,66 @@ export function ProposalOpen({
               : undefined
           }
         />
-        <div className="req-form">
-          {error && <p role="alert">{error}</p>}
-          <NextStep
-            next={proposalNext(project, view, { same: same === proposal.revision, nothing })}
-            id={`${id}-next`}
+        {declining && !nothing ? (
+          <Decline
+            id={record.id}
+            by={proposal.by}
+            isNew={isNew}
+            busy={busy}
+            error={error}
+            send={(why) => void settle(isNew ? "drop" : "keep", why)}
+            close={() => setDeclining(false)}
           />
-          <div className="actions">
-            {!nothing && (
-              <>
+        ) : (
+          <div className="req-form">
+            {error && <p role="alert">{error}</p>}
+            <NextStep
+              next={proposalNext(project, view, { same: same === proposal.revision, nothing })}
+              id={`${id}-next`}
+            />
+            <div className="actions">
+              {!nothing && (
+                <>
+                  <button
+                    type="button"
+                    className="primary"
+                    data-answer
+                    aria-disabled={busy}
+                    aria-describedby={`${id}-next`}
+                    onClick={firstClick(() => void settle("accept"))}
+                  >
+                    {needYes(isNew)}
+                  </button>
+                  <button type="button" className="soft" onClick={firstClick(edit)}>
+                    Edit…
+                  </button>
+                </>
+              )}
+              {nothing ? (
                 <button
                   type="button"
                   className="primary"
                   data-answer
                   aria-disabled={busy}
                   aria-describedby={`${id}-next`}
-                  onClick={firstClick(() => void settle("accept"))}
+                  onClick={firstClick(() => void settle("keep"))}
                 >
-                  {needYes(isNew)}
+                  {declineWords.same}
                 </button>
-                <button type="button" className="soft" onClick={firstClick(edit)}>
-                  Edit…
+              ) : (
+                <button
+                  type="button"
+                  className="soft"
+                  data-refuse
+                  ref={opener}
+                  onClick={firstClick(() => setDeclining(true))}
+                >
+                  {declineWords.opens}
                 </button>
-              </>
-            )}
-            <button
-              type="button"
-              className={nothing ? "primary" : "soft"}
-              data-answer={nothing || undefined}
-              data-refuse="focus"
-              aria-disabled={busy}
-              aria-describedby={nothing ? `${id}-next` : undefined}
-              onClick={firstClick(() => void settle(isNew ? "drop" : "keep"))}
-            >
-              {needNo(isNew)}
-            </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </InBar>
     </>
   );
@@ -1044,72 +1072,6 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
           </div>
         ))}
     </dl>
-  );
-}
-/** A refusal in words, kept for as long as the window is open. */
-function Refuse({
-  id,
-  label,
-  button,
-  required = false,
-  next,
-  busy,
-  send,
-  close,
-}: {
-  id: string;
-  label: string;
-  button: string;
-  required?: boolean;
-  /** What it does. */
-  next: Told | undefined;
-  busy: boolean;
-  send: (comment: string) => void;
-  close: () => void;
-}) {
-  const says = useId();
-  const [comment, setComment] = useKept(noteOf(id), "");
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => field.current?.focus({ preventScroll: true }), []);
-  return (
-    <form
-      className="req-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!busy && (comment.trim() || !required)) send(comment.trim());
-      }}
-    >
-      <label className="req-field">
-        {label}
-        <textarea
-          ref={field}
-          rows={2}
-          maxLength={1000}
-          required={required}
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            close();
-          }}
-        />
-      </label>
-      {next && <NextStep next={next} id={says} />}
-      <div className="actions">
-        <button
-          type="submit"
-          className="danger"
-          disabled={busy || (required && !comment.trim())}
-          aria-describedby={next && says}
-        >
-          {button}
-        </button>
-        <button type="button" className="soft" onClick={onePress(close)}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }
 /** Something an agent may only do once the owner allows it. The window of the desktop decides, and shows the same. */

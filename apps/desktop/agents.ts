@@ -677,7 +677,9 @@ export class Sessions {
     });
     const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
     try {
-      return waitReply(db, grant, data, reach);
+      return waitReply(db, grant, data, reach, (after) =>
+        this.rules ? this.rules.answered(info, projectId, after) : [],
+      );
     } catch {
       return { ok: false, reason: "failed", why: refusalWords.failed, requestId };
     }

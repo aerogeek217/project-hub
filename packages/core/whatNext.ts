@@ -571,6 +571,14 @@ export function proposalNext(
   );
 }
 
+/** What a no to a suggestion does (B231). `text` is what stays as it is, or nothing for a new one. */
+export const declineNext = (by: string, isNew: boolean): Told => {
+  const who = agentName(by);
+  return told(
+    `${isNew ? "Nothing is added." : "The text stays as it is."} ${who} gets your reason and can suggest something better.`,
+    who,
+  );
+};
 /** What an idea is while it is an epic with nothing in it, said before the owner makes it one. */
 export const noIssuesYet = "Nobody works on it until it has issues.";
 /** The statuses of projects that agents leave alone, and what the owner calls the columns. */

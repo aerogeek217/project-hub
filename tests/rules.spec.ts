@@ -177,7 +177,9 @@ test("a suggestion with hidden characters shows them by name and saves without t
   await box(page).getByRole("button", { name: "Show 1 suggestion" }).click();
   await expect(title(page)).toHaveText("Rules for every project");
   await expect(title(page)).toBeFocused();
-  await expect(pane(page)).toContainText("Builder suggests a change to your rules.");
+  await expect(pane(page)).toContainText(
+    "Builder suggests a change to your rules for every project.",
+  );
   await expect(pane(page).locator(".rule-hidden")).toHaveText([
     ...[
       "right-to-left override U+202E",
@@ -241,10 +243,14 @@ test("the owner edits a suggestion or keeps the old text, with a note (B156)", a
 
   await row(page, /^Builder suggests a new document/).click();
   await expect(title(page)).toHaveText("Oars");
-  await press(page, "Add a note");
-  await pane(page).getByLabel("Note for Builder (optional)").fill("We have engines.");
-  await press(page, "Drop");
-  await expect(bar(page)).toContainText("You dropped “Oars”. Nothing was added.");
+  await press(page, "Decline…");
+  await expect(pane(page)).toContainText(
+    "Nothing is added. Builder gets your reason and can suggest something better.",
+  );
+  await pane(page).getByLabel("Reason for Builder (optional)").fill("We have engines.");
+  await shot(page, "decline");
+  await press(page, "Decline");
+  await expect(bar(page)).toContainText("You declined “Oars”. Nothing was added.");
   expect(d.ruleEntries.at(-1)).toMatchObject({ outcome: "kept", note: "We have engines." });
 });
 
@@ -280,20 +286,34 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   const detail = inbox.getByRole("complementary");
   await inbox.getByRole("button", { name: /Builder suggests a change to your rules/ }).click();
   await expect(detail.getByRole("heading", { level: 2 })).toHaveText("Rules for every project");
-  await expect(detail).toContainText("Builder suggests a change to your rules.");
+  await expect(detail).toContainText("Builder suggests a change to your rules for every project.");
   await shot(page, "inbox");
   await detail.getByRole("button", { name: "Edit…" }).click();
   await expect(pane(page).getByLabel("May do without asking")).toHaveValue("- Launch.");
   await expect(pane(page).getByLabel("Never")).toBeFocused();
   await press(page, "Cancel");
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await detail.getByRole("button", { name: "Keep current text" }).click();
+  const reason = detail.getByLabel("Reason for Builder (optional)");
+  await detail.getByRole("button", { name: "Decline…" }).click();
+  await expect(reason).toBeFocused();
+  await expect(detail).toContainText("The text stays as it is. Builder gets your reason");
+  await reason.fill("Launch only at high tide.");
+  await reason.press("Escape");
+  await expect(detail.getByRole("button", { name: "Decline…" })).toBeFocused();
+  await detail.getByRole("button", { name: "Decline…" }).click();
+  await detail.getByRole("button", { name: "Decline", exact: true }).click();
   await expect(bar(page)).toContainText("You kept the current text of “Rules for every project”.");
+  expect(d.ruleEntries.at(-1)).toMatchObject({
+    outcome: "kept",
+    note: "Launch only at high tide.",
+  });
   await expect(inbox.getByRole("button", { name: /Builder suggests/ })).toHaveCount(0);
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(bar(page)).toContainText("Undone. Builder's suggestion is waiting for you again.");
   await expect(detail.getByRole("heading", { level: 2 })).toHaveText("Rules for every project");
-  await detail.getByRole("button", { name: "Keep current text" }).click();
+  // What they wrote is back with it.
+  await expect(reason).toHaveValue("Launch only at high tide.");
+  await detail.getByRole("button", { name: "Decline", exact: true }).click();
   await expect(inbox.getByRole("button", { name: /Builder suggests/ })).toHaveCount(0);
   expect(d.ruleEntries.at(-1)).toMatchObject({ type: "answer", outcome: "kept" });
   // Rules from a backup wait there as well, and lead to the page. Hub starts anew with one.
@@ -444,10 +464,10 @@ test("a suggestion can't be approved over rules that aren't confirmed, and says 
   await pane(page).getByRole("button", { name: "Approve the change" }).click({ force: true });
   expect(d.rules({ type: "read" }).state?.suggestions).toHaveLength(2);
   await shot(page, "suggestion-waits");
-  // A no still works, with a note.
-  await press(page, "Add a note");
-  await pane(page).getByLabel("Note for Builder (optional)").fill("Not now.");
-  await press(page, "Keep current text");
+  // A no still works, with a reason.
+  await press(page, "Decline…");
+  await pane(page).getByLabel("Reason for Builder (optional)").fill("Not now.");
+  await press(page, "Decline");
   await expect(bar(page)).toContainText("You kept the current text of “Rules for every project”.");
   await row(page, /^Scout suggests/).click();
   await warns.getByRole("button", { name: "Show changes" }).click();

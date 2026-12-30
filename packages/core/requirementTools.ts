@@ -145,6 +145,16 @@ export function wholeRequirement(p: Project, view: RequirementView) {
   const last = checked ?? failed;
   const entry = last && p.history.find((e) => e.revision === last.revision)?.work;
   const note = entry?.type === "requirement" ? entry.note : undefined;
+  const answer = proposal
+    ? undefined
+    : p.history
+        .filter(
+          ({ work }) =>
+            work?.type === "requirement" &&
+            work.requirement.id === record.id &&
+            work.act === "settle",
+        )
+        .at(-1);
   return {
     ...briefly(p, view),
     ...both(p, view),
@@ -169,6 +179,10 @@ export function wholeRequirement(p: Project, view: RequirementView) {
             ...(note ? { note } : {}),
           },
         }
+      : {}),
+    // What the owner answered last to a suggestion, with why if they said so (B231).
+    ...(answer?.work?.type === "requirement" && answer.work.note
+      ? { answer: { at: answer.at, note: answer.work.note } }
       : {}),
     // Work that has left Done since the check, which is why it reads verified no longer.
     ...(reopened.length ? { reopened: reopened.map(key) } : {}),

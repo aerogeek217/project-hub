@@ -16,7 +16,7 @@ import { Conflict, list } from "../../packages/core";
 import { refusalWords } from "../../packages/core/clients";
 import { byFolder } from "../../packages/core/harness";
 import { prefixIn } from "../../packages/core/keys";
-import { RulesRefused, suggestionsOf } from "../../packages/core/rules";
+import { answersOf, RulesRefused, type RulesView, suggestionsOf } from "../../packages/core/rules";
 import {
   atConnect,
   documentSaid,
@@ -31,6 +31,7 @@ import {
   versionsAlone,
   waitsSaid,
   wholeRules,
+  withAnswers,
 } from "../../packages/core/rulesText";
 import type { RulesShelf } from "../../packages/sqlite/rules";
 import type { RulesHere } from "./rules";
@@ -133,11 +134,32 @@ export class AgentRules {
     const now = rulesNow(view, reader, unapproved);
     const had = this.of(info, input.session);
     const rules = had
-      ? rulesNews(now, reader, had, input.operation === "standard")
+      ? withAnswers(
+          rulesNews(now, reader, had, input.operation === "standard"),
+          this.suggested(info, view),
+          had,
+        )
       : early.has(input.operation)
         ? wholeRules(now)
         : versionsAlone(now);
     return rules ? { rules } : {};
+  }
+
+  private suggested(info: SessionInfo, view: RulesView) {
+    const hides = (id: string) => !this.db.get(id);
+    return suggestionsOf(view, { name: info.name, only: info.scope?.projectId }, hides);
+  }
+  /**
+   * The suggestions of an access that the owner answered after a time, for whoever waits for news
+   * of one project (B231). What is about other projects is no news here.
+   */
+  answered(info: SessionInfo, projectId: string, after: number) {
+    const who = { name: info.name, only: info.scope?.projectId };
+    return answersOf(this.rules.read().view, who, (id) => id !== projectId).flatMap((one) =>
+      one.at !== undefined && Date.parse(one.at) > after
+        ? [{ about: one.about.kind, document: one.document, session: one.session }]
+        : [],
+    );
   }
 
   /** The tool `rules`. What it can't give it says in `why`. */
@@ -169,12 +191,15 @@ export class AgentRules {
       had?.opened.set(found.document, found.version);
       return { ok: true, document: found };
     }
-    if (had) given(had, now, reader);
-    const hides = (id: string) => !this.db.get(id);
+    const suggestions = this.suggested(info, view);
+    if (had) {
+      given(had, now, reader);
+      withAnswers(undefined, suggestions, had);
+    }
     return {
       ok: true,
       rules: wholeRules(now) ?? { says: noneSaid(reader), versions: { shared: now.shared } },
-      suggestions: suggestionsOf(view, { name: info.name, only: info.scope?.projectId }, hides),
+      suggestions,
     };
   }
 

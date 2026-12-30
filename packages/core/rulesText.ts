@@ -139,7 +139,7 @@ export const closedSaid =
 
 /** What the reply of `suggest` says. */
 export const suggestedSaid =
-  "It waits for the owner, who sees it in the Inbox. Nothing changes before they say yes, so keep to what counts now. rules says what came of it.";
+  "It waits for the owner, who sees it in the Inbox. Nothing changes before they say yes, so keep to what counts now. A later reply of Hub says what came of it, and so does rules.";
 /** What `rules` says when it has nothing to give, for as much as the reader asked about. */
 export const noneSaid = ({ project }: RulesReader) =>
   project
@@ -214,9 +214,11 @@ export type GivenRules = {
   list?: string;
   /** The documents it opened, by number, with the version it read. */
   opened: Map<number, number>;
+  /** Suggestions of this access that waited for the owner when it was last heard from (B231). */
+  waiting: Set<string>;
 };
 export const nothingGiven = (): GivenRules => ({
-  ...{ texts: new Map(), again: new Set(), opened: new Map() },
+  ...{ texts: new Map(), again: new Set(), opened: new Map(), waiting: new Set() },
 });
 
 /** What a reply has at `rules`, and nowhere else in it is there a rule. */
@@ -388,6 +390,23 @@ export function rulesNews(
     ...(opened ? [opened] : []),
   ].join(" ");
   return { says, versions: versionsOf(now), ...(documents ? { documents: now.documents } : {}) };
+}
+
+/**
+ * With the owner's answers to what this access suggested, once for each session that was there
+ * before the answer (B231). `own` is what became of them, as the tool `rules` says it.
+ */
+export function withAnswers<One extends { id: string; state: string }>(
+  said: RulesSaid | undefined,
+  own: readonly One[],
+  had: GivenRules,
+): (RulesSaid & { suggestions?: One[] }) | undefined {
+  const waits = own.filter(({ state }) => state === "waiting");
+  const fresh = own.filter(({ id, state }) => state !== "waiting" && had.waiting.has(id));
+  had.waiting = new Set(waits.map(({ id }) => id));
+  if (!fresh.length) return said;
+  const says = `The owner has answered ${fresh.length === 1 ? "a suggestion" : `${fresh.length} suggestions`} of yours. kept means that the text stays as it was, and note is why, if they said so. You may suggest something better.`;
+  return { ...said, says: said ? `${said.says} ${says}` : says, suggestions: fresh };
 }
 
 /** One document whole, for a reader who may have it, or undefined when there is no such one. */

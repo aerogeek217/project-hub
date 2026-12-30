@@ -19,7 +19,7 @@ import {
   talk,
 } from "./discussionReading";
 import { movedBy, sharedWith } from "./discussions";
-import { cursorAt, type FeedEvent, feedNow, placeOf } from "./feed";
+import { cursorAt, type FeedEvent, feedEvents, feedNow, placeOf } from "./feed";
 import { mayRead } from "./grantReads";
 import { author, holderSession } from "./index";
 import { spotOf } from "./issueTalk";
@@ -30,6 +30,7 @@ import { inactiveStatuses } from "./next";
 import { isPlan } from "./plans";
 import { notFor } from "./reach";
 import { type Request, requests } from "./requests";
+import { requirementKey, requirements } from "./requirements";
 import type { Dealt } from "./stops";
 import { presentIn, type There, trailOf, withAsker } from "./trail";
 import { asRead } from "./undo";
@@ -270,7 +271,10 @@ function workNews(
   const from = then?.p === p ? p.revision : (then?.p.history.length ?? 0);
   const { items } = workspace(p);
   const keys = itemKeys(p);
-  const keyed = (id: string) => keys.get(id) ?? id.slice(0, 8);
+  const keyed = (id: string) => {
+    const need = keys.has(id) ? undefined : requirements(p).get(id);
+    return need ? requirementKey(p, need) : (keys.get(id) ?? id.slice(0, 8));
+  };
   const found: Found[] = [];
   /** What was told of an item, so that the queue doesn't tell it again. */
   const told = new Set<string>();
@@ -304,6 +308,13 @@ function workNews(
         // One that the agent has gone on without still counts: it may not know of it.
         if ((then || waits) && !others(request?.by.session, me, there))
           tell("answers", e.about, answerWords(request), entry);
+      }
+      // The owner's answer to a requirement it suggested, or to a change of one (B231).
+      if (kinds.has("answers") && then && e.type === "requirement" && entry?.actor === "Owner") {
+        const one = feedEvents(p).find(({ settled }) => settled?.event === e.event);
+        const theirs = one && p.history[one.event - 1];
+        if (theirs?.agent === me.name && !others(theirs.session, me, there))
+          tell("answers", e.about, "your suggestion was answered", entry);
       }
       // What it had been told no longer holds. Whoever asked, or has the work, goes by that.
       if (kinds.has("answers") && then && e.type === "undo") {
@@ -464,7 +475,29 @@ function lines(found: readonly Found[]): News[] {
 }
 
 /** The answer to one call of the waiting command, by the access it comes with. */
-export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach): WaitReply {
+/** A suggestion for the owner's rules or documents that they have answered (B231). */
+export type RuleAnswered = {
+  about: "shared" | "project" | "document";
+  document: number | undefined;
+  session: string | undefined;
+};
+const ruleNews = (one: RuleAnswered): News => ({
+  about:
+    one.about === "document"
+      ? `your suggestion for ${one.document === undefined ? "a new document" : `document ${one.document}`}`
+      : `your suggestion for the rules of ${one.about === "project" ? "this project" : "every project"}`,
+  what: "answered, and the tool rules has the answer",
+  by: "Owner",
+});
+
+/** `ruled` gives what the owner answered after a time of what this access suggested for their rules. */
+export function waitReply(
+  db: Owner,
+  grant: Grant,
+  call: WaitCall,
+  reach: Reach,
+  ruled: (after: number) => readonly RuleAnswered[] = () => [],
+): WaitReply {
   const { requestId, payload } = call;
   const fail = (reason: string, why: string) => ({ ok: false as const, reason, why, requestId });
   // It says who did what and when, as the feed does.
@@ -516,7 +549,16 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
     up: db.upSince?.() ?? 0,
     dealt: (db.alertAcknowledgements?.(p.id) ?? []).filter((k) => k.agent === name),
   };
-  const all = lines([...workNews(state, then, me, kinds, o), ...(talks ? talked.found : [])]);
+  const suggested =
+    then && kinds.has("answers")
+      ? ruled(looked)
+          .filter((one) => !others(one.session, me, there))
+          .map(ruleNews)
+      : [];
+  const all = [
+    ...suggested,
+    ...lines([...workNews(state, then, me, kinds, o), ...(talks ? talked.found : [])]),
+  ];
   // Messages that it didn't ask for weren't looked at, so they are news the next time.
   const message = kinds.has("messages") ? last : talked.from;
   return {

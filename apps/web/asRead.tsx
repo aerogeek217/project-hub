@@ -71,8 +71,8 @@ export function StopLine({ stop }: { stop: Stop | undefined }) {
     const watch = new MutationObserver(off);
     watch.observe(at, { childList: true, subtree: true });
     const stop = (e: Event) => {
-      const button = e.target instanceof Element && e.target.closest(answering);
-      if (e.type === "click" && (!button || button.closest(free))) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (at?.closest(free) || (e.type === "click" && !at?.closest(answering))) return;
       e.preventDefault();
       e.stopPropagation();
     };

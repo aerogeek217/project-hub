@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { type RuleSuggested, type RulesState, ruleLimits } from "../../packages/contracts/rules";
+import { declineWords } from "../../packages/core/answerNames";
 import { shownParts } from "../../packages/core/hiddenText";
 import { listed } from "../../packages/core/requests";
 import { ruleChanges } from "../../packages/core/ruleChanges";
@@ -18,10 +19,11 @@ import { ruleWaitId } from "../../packages/core/ruleWaits";
 import { InBar } from "./AnswerForm";
 import { useAnswerDesk, type WentBack } from "./Answers";
 import { StopLine, useAsRead } from "./asRead";
-import { forget, keep, useKept } from "./DiscussionForm";
+import { dropNote, forget, keep, noteOf, useKept } from "./DiscussionForm";
 import { useIsHere } from "./InboxPanes";
 import { firstClick } from "./press";
-import { onePress } from "./Requests";
+import { Decline } from "./Refuse";
+import { onePress, useOpened } from "./Requests";
 import { suggestionRow } from "./RuleEditor";
 import { Marked, RuleBeside } from "./RuleSaid";
 import type { Rules } from "./rulesData";
@@ -48,8 +50,8 @@ function useAnswered(send: Rules["send"]) {
       const reply = await send({ type: "undo", requestId, answer });
       const { text, again } = undoneAnswer(reply, approve, one);
       if (reply.ok && note) {
-        keep(noteFor(one.id), note);
-        keep(`${noteFor(one.id)}:open`, true);
+        keep(approve ? noteFor(one.id) : noteOf(one.id), note);
+        keep(approve ? `${noteFor(one.id)}:open` : `denying:${one.id}`, true);
       }
       if (reply.ok) answers.reopen(rows);
       return { ok: reply.ok, text, ...(again ? { again: true } : {}) };
@@ -57,7 +59,7 @@ function useAnswered(send: Rules["send"]) {
     answers.say({ ...line, text, undo: () => answers.goBack(line, back, rows) });
   };
 }
-/** Where the owner's note on a suggestion is kept until they answer it. */
+/** Where the note that goes with a yes is kept until they answer it. The one with a no has its own. */
 export const noteFor = (suggestion: string) => `rule-note:${suggestion}`;
 /**
  * What an agent suggests for the owner's rules (B156): why, and what counts now beside what it would
@@ -105,10 +107,12 @@ export function SuggestionOpen({
   const draft = noteFor(one.id);
   const [note, setNote] = useKept(draft, "");
   const [noting, showNote] = useKept(`${draft}:open`, false);
+  const [declining, setDeclining] = useKept(`denying:${latest.id}`, false);
+  const { opener } = useOpened(declining);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const here = useIsHere();
-  async function settle(approve: boolean) {
+  async function settle(approve: boolean, note: string) {
     if (busy) return;
     const wrong = approve ? wrongWith(one.about, one.text) : undefined;
     if (wrong) return setError(`${wrong} Press Edit to make changes.`);
@@ -125,6 +129,7 @@ export function SuggestionOpen({
       return;
     }
     forget(draft);
+    dropNote(one.id);
     const text = answeredWords(approve, words, reply.hidden);
     say({ one, answer, approve, text, note });
     done(text, approve && words.isNew);
@@ -197,74 +202,95 @@ export function SuggestionOpen({
                 : undefined
           }
         />
-        <div className="req-form">
-          {error && <p role="alert">{error}</p>}
-          {noting && (
-            <label className="req-field">
-              <span>
-                <Named text={`Note for ${one.by} (optional)`} name={one.by} />
-              </span>
-              <textarea
-                rows={2}
-                maxLength={ruleLimits.note}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </label>
-          )}
-          <NextStep
-            next={{
-              text: nothing ? "There's nothing left to change." : words.next,
-              names: [],
-            }}
-            id={`${id}-next`}
+        {declining && !nothing ? (
+          <Decline
+            {...{ id: one.id, by: one.by, isNew: words.isNew, busy, error }}
+            // A no needs nothing confirmed first.
+            always={waits && !asRead.newer}
+            send={(why) => void settle(false, why)}
+            close={() => setDeclining(false)}
           />
-          <div className="actions">
-            {!nothing && (
-              <>
+        ) : (
+          <div className="req-form">
+            {error && <p role="alert">{error}</p>}
+            {noting && (
+              <label className="req-field">
+                <span>
+                  <Named text={`Note for ${one.by} (optional)`} name={one.by} />
+                </span>
+                <textarea
+                  rows={2}
+                  maxLength={ruleLimits.note}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+            )}
+            <NextStep
+              next={{
+                text: nothing ? "There's nothing left to change." : words.next,
+                names: [],
+              }}
+              id={`${id}-next`}
+            />
+            <div className="actions">
+              {!nothing && (
+                <>
+                  <button
+                    type="button"
+                    className="primary"
+                    data-answer
+                    aria-disabled={busy}
+                    aria-describedby={`${id}-next`}
+                    onClick={firstClick(() => void settle(true, note))}
+                  >
+                    {words.yes}
+                  </button>
+                  <button
+                    type="button"
+                    className="soft"
+                    onClick={firstClick(() => edit(one, now?.n ?? 0))}
+                  >
+                    Edit…
+                  </button>
+                </>
+              )}
+              {nothing ? (
                 <button
                   type="button"
                   className="primary"
                   data-answer
                   aria-disabled={busy}
-                  aria-describedby={`${id}-next`}
-                  onClick={firstClick(() => void settle(true))}
+                  onClick={firstClick(() => void settle(false, ""))}
                 >
-                  {words.yes}
+                  {words.isNew ? declineWords.does : declineWords.same}
                 </button>
+              ) : (
                 <button
                   type="button"
                   className="soft"
-                  onClick={firstClick(() => edit(one, now?.n ?? 0))}
+                  data-refuse
+                  data-free={(waits && !asRead.newer) || undefined}
+                  ref={opener}
+                  onClick={firstClick(() => setDeclining(true))}
                 >
-                  Edit…
+                  {declineWords.opens}
                 </button>
-              </>
-            )}
-            <button
-              type="button"
-              className={nothing ? "primary" : "soft"}
-              data-answer={nothing || undefined}
-              data-refuse="focus"
-              data-free={(waits && !asRead.newer) || undefined}
-              aria-disabled={busy}
-              onClick={firstClick(() => void settle(false))}
-            >
-              {words.no}
-            </button>
-            {!noting && (
-              <button
-                type="button"
-                className="text-link"
-                data-free
-                onClick={onePress(() => showNote(true))}
-              >
-                Add a note
-              </button>
-            )}
-            {!nothing && <span className="rule-length">{howLong(fields)}</span>}
+              )}
+              {!noting && !nothing && (
+                <button
+                  type="button"
+                  className="text-link"
+                  data-free
+                  onClick={onePress(() => showNote(true))}
+                >
+                  Add a note
+                </button>
+              )}
+              {!nothing && <span className="rule-length">{howLong(fields)}</span>}
+            </div>
           </div>
-        </div>
+        )}
       </InBar>
     </>
   );

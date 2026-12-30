@@ -200,7 +200,7 @@ A requirement says what a project must do and how you can tell that it does. The
 
 After you save, **Link an issue** finds work that's already there or adds something new. **Edit** changes the requirement, **Keep for later** puts it off and **Drop** gives it up. After either you can choose **Restore**. If you rewrite one you've already reviewed, it needs your review again, unless you select **Only the wording changed, so my review still counts**.
 
-**To answer a suggestion,** open it in the Inbox. An agent can suggest a requirement or a change to one, and nothing changes until you answer. **Approve the requirement** or **Approve the change** takes it, **Edit…** lets you change it first, and **Drop** or **Keep current text** turns it down. Approving one only agrees on what it says. Nobody starts before there's an issue for it, which you or an agent can add.
+**To answer a suggestion,** open it in the Inbox. An agent can suggest a requirement or a change to one, and nothing changes until you answer. **Approve the requirement** or **Approve the change** takes it, **Edit…** lets you change it first, and **Decline…** turns it down. You can say why, and the agent gets your reason. Approving one only agrees on what it says. Nobody starts before there's an issue for it, which you or an agent can add.
 
 **To review one,** wait until all its work is ready. You get one review for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Approve and close** finishes the work and marks the requirement as met. If something isn't right, select **Not met** beside it or choose **Send back to fix…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
 
@@ -464,7 +464,7 @@ A program's session that Hub can't match to an agent has a separate row. You ans
 
 **Every version stays.** Expand **Version history** to read one, see what differs and choose **Restore this version**. An agent that read an older one is told that it has changed. If Hub was closed in between, it gets the list with the version of each, and is told to read again what differs.
 
-**An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or choose **Keep current text** and say why. How long it is stands beside the buttons, so scroll to the end of a long one.
+**An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or choose **Decline…** and say why. The agent hears of your answer with its next reply from Hub. How long it is stands beside the buttons, so scroll to the end of a long one.
 
 **After you restore a backup,** agents get none of the rules until you've confirmed them. Until then they are told to ask you before they change anything. **Confirm your rules** lists each text that came, with who wrote it last and from when. Open and read them, then choose **Use these rules**. That counts for the ones in the list, word for word. You can say no to an agent's suggestion before that, but not yes. If only the rules of one project are new, agents still get the others.
 
