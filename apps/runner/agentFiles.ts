@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { isNear } from "./ownGit";
 
 /**
  * What Claude Code, Codex and the like take from a project's folder as their settings (B212): hooks
@@ -188,14 +189,16 @@ function staysIn(folder: string, path: string) {
   return !isAbsolute(at) && !at.split(sep).some((part) => part === ".." || /^\.git$|~/i.test(part));
 }
 /**
- * Whether it is a link to a folder somewhere else that is another repository or has settings in it. Git
- * lists such a link like a file. Only for a junction of Windows it goes by what is behind it.
+ * Whether it is a link to a folder somewhere else that is another repository or has settings in it, or
+ * to another computer, which isn't asked. Git lists such a link like a file. Only for a junction of Windows it goes by what is behind it.
  */
 export function leadsAway(folder: string, name: string) {
   const path = join(folder, name);
-  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() || staysIn(folder, path))
-    return false;
   try {
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() || staysIn(folder, path))
+      return false;
+    // To look at another computer would hold up the whole runner.
+    if (!isNear(resolve(dirname(path), readlinkSync(path)))) return true;
     if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
     return readdirSync(path).some((one) => one.toLowerCase() === ".git" || isSettings(one));
   } catch {
