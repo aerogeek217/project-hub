@@ -768,7 +768,7 @@ function Need({
           <NeedTitle project={project} view={view} />
         </h3>
       )}
-      {page && record.statement && <PlainText text={record.statement} />}
+      {page && record.statement && <PlainText own text={record.statement} />}
       {page && record.pending && (
         <p className="whole-proposal">
           <bdi>{view.proposal?.by ?? record.pending.by}</bdi> suggested a change to this. You're

@@ -21,6 +21,7 @@ import { notices } from "../../packages/core/discussionInbox";
 import { sharedWith, wroteSince } from "../../packages/core/discussions";
 import { spotOf, standsOn } from "../../packages/core/issueTalk";
 import { waitingId } from "../../packages/core/now";
+import { asSaid, plainWords } from "../../packages/core/plainWords";
 import {
   agentName,
   heldQuestion,
@@ -152,7 +153,7 @@ function lastSaid(rows: readonly TalkRow[], asked: string | undefined): LastLine
       const { request: r } = row;
       const by = r.by.agent ? agentName(r.by.agent) : "An agent";
       const text = r.raise.decide?.question ?? "";
-      return [{ at: r.at, by, text, own: false, id: r.id, fresh: false }];
+      return [{ at: r.at, by, text: plainWords(text), own: false, id: r.id, fresh: false }];
     }
     const at = linesIn(row.at).at(-1);
     if (!at) return [];
@@ -161,7 +162,7 @@ function lastSaid(rows: readonly TalkRow[], asked: string | undefined): LastLine
     const own = at.by.kind === "Owner";
     return [
       {
-        ...{ at: at.at, by: nameIn(at.by), text, own, id: at.id },
+        ...{ at: at.at, by: nameIn(at.by), text: asSaid(at.by, text), own, id: at.id },
         fresh: row.at.fresh.includes(at.id),
       },
     ];
@@ -834,13 +835,21 @@ function Topic({
         </By>
         <div className="here-bubble">
           {one.is === "message" ? (
-            <Words text={one.message.body} {...words} />
+            <Words text={asSaid(one.by, one.message.body)} {...words} />
           ) : one.is === "reopened" ? (
-            <Words text={one.reason} before={<b>Reopened: </b>} {...words} />
+            <Words text={asSaid(one.by, one.reason)} before={<b>Reopened: </b>} {...words} />
           ) : (
             <>
-              <Words text={one.outcome.text} before={<b>{outcomeName(d)}: </b>} {...words} />
-              <Words text={one.outcome.rationale} before={<b>Why: </b>} {...words} />
+              <Words
+                text={asSaid(one.by, one.outcome.text)}
+                before={<b>{outcomeName(d)}: </b>}
+                {...words}
+              />
+              <Words
+                text={asSaid(one.by, one.outcome.rationale)}
+                before={<b>Why: </b>}
+                {...words}
+              />
             </>
           )}
         </div>

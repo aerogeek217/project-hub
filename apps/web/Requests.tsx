@@ -54,6 +54,7 @@ import { keptWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { stoppedBy } from "../../packages/core/newer";
 import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
+import { plainWords } from "../../packages/core/plainWords";
 import { isPlan } from "../../packages/core/plans";
 import {
   doneByWords,
@@ -105,13 +106,17 @@ const shown = [600, 12] as const;
 
 /** An agent's text as it was written: no Markdown, links or images. */
 export function PlainText({
-  text,
+  text: written,
   max = shown,
+  own = false,
 }: {
   text: string;
   max?: readonly [chars: number, lines: number];
+  /** The owner wrote it, or it is a wording they approve, so it stays the way it was typed. */
+  own?: boolean;
 }) {
   const [all, setAll] = useState(false);
+  const text = useMemo(() => (own ? written : plainWords(written)), [own, written]);
   const cut = cutText(text, ...max);
   return (
     <span className="req-said">
@@ -140,7 +145,7 @@ export function PlainText({
 export function OwnText({ text }: { text: string }) {
   return (
     <div className="req-own">
-      <PlainText text={text} />
+      <PlainText own text={text} />
     </div>
   );
 }
@@ -149,7 +154,7 @@ export function PlanText({ text }: { text: string }) {
   return (
     <span className="req-said">
       <span className="req-text">
-        <KeyText text={wholeText(text)} />
+        <KeyText text={wholeText(plainWords(text))} />
       </span>
     </span>
   );

@@ -585,7 +585,7 @@ export function RequirementPanel({
       <LastAnswer project={latest} id={id} waits={!!checks} />
       {checks ? (
         <div className="req-checking">
-          {record.statement && <PlainText text={record.statement} />}
+          {record.statement && <PlainText own text={record.statement} />}
           <WholeCheck project={project} check={check} done={() => {}} />
         </div>
       ) : (
@@ -722,7 +722,7 @@ export function Asked({
       {record.statement && (
         <div className="req-part">
           <h4>Description</h4>
-          <PlainText text={record.statement} />
+          <PlainText own text={record.statement} />
         </div>
       )}
       {record.criteria.length > 0 && (
@@ -733,7 +733,7 @@ export function Asked({
               const said = met(n);
               return (
                 <li key={n} value={n}>
-                  <PlainText text={text} />
+                  <PlainText own text={text} />
                   {said !== undefined && <small data-met={said}>{said ? "Met" : "Not met"}</small>}
                 </li>
               );

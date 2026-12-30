@@ -21,6 +21,7 @@ import type { SessionRow } from "./harness";
 import { sessionMark } from "./index";
 import { itemKeys } from "./keys";
 import { agentsWorking, sessionWork } from "./now";
+import { plainWords } from "./plainWords";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
 import { facts, tasksOf } from "./rollup";
 import { perProject } from "./tiers";
@@ -530,7 +531,9 @@ const reportMost = 280;
 /** Someone's own text, cut short. The marks around it are Hub's, so nothing in it closes them. */
 function quoteOf(note: Note | undefined): Pick<Report, "quote"> {
   const [has, more] = typeof note === "object" ? [note.start, true] : [note, false];
-  const text = has?.trim().replace(/[\u201c\u201d]/g, '"');
+  const text = plainWords(has ?? "")
+    .trim()
+    .replace(/[\u201c\u201d]/g, '"');
   return text ? { quote: cutText(text, reportMost, 4, more) ?? text } : {};
 }
 const said = (says: string, note?: Note, names: string[] = []): Words => ({

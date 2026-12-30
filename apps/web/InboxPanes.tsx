@@ -925,7 +925,7 @@ export function ProposalOpen({
       {isNew ? (
         <section className="ip-wording" aria-labelledby={`${id}-wording`}>
           <h3 id={`${id}-wording`}>The wording</h3>
-          {record.statement && <PlainText text={record.statement} />}
+          {record.statement && <PlainText own text={record.statement} />}
           {record.criteria.length > 0 && (
             <ol>
               {record.criteria.map((one) => (
