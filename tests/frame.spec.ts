@@ -104,7 +104,7 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   // A project opens at its top too, and Back returns to the card, where it was.
   await page.mouse.wheel(0, 60);
   await expect.poll(() => scrolled(page)).toBe(60);
-  const card = projects(page).locator(".project-card").nth(3).getByRole("button").first();
+  const card = projects(page).locator(".project-card").nth(1).getByRole("button").first();
   await card.click();
   await expect(view(page).getByRole("button", { name: "Back", exact: true })).toBeVisible();
   expect(await scrolled(page)).toBe(0);

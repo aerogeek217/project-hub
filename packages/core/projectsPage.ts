@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { Availability } from "../contracts/locations";
 import type { PlanningEntry } from "../contracts/planning";
 import { type Definition, display } from "../contracts/preferences";
+import { afterThat, placed } from "./backlog";
 import { type Choice, chosenOnly } from "./choice";
 import { openCount } from "./issuesPage";
 import { type MovingRow, type NeedRow, needsByProject } from "./now";
@@ -30,11 +31,17 @@ export const orders = {
   waits: "Waiting for you first",
   name: "By name",
   changed: "Last changed first",
+  /** In groups, each under its status (B235). */
+  status: "By status",
+  /** The way the owner put them. */
+  own: "My own order",
 } as const;
 export type Order = keyof typeof orders;
 
 export type ProjectCard = {
   project: Project;
+  /** The status it stands under, while the cards are in groups. */
+  group: string | undefined;
   /** The first line of the brief that says something. */
   goal?: string;
   /** The epic in Now, and how many of its issues are done. */
@@ -56,6 +63,8 @@ export type ShelfFrom = {
   /** The status the owner wants to see. Undefined until they say. */
   status?: string | undefined;
   order: Order;
+  /** The projects as the owner put them, by their IDs. One that isn't among them comes last. */
+  own?: readonly string[];
   statuses: readonly Definition[];
   lanes: readonly Definition[];
   entries: PlanningEntry[] | undefined;
@@ -98,17 +107,34 @@ function aheadWords(cards: readonly Card[], ideas: number, lanes: readonly Defin
 
 const byName = (a: ProjectCard, b: ProjectCard) =>
   a.project.title.localeCompare(b.project.title) || a.project.id.localeCompare(b.project.id);
-const sorts: Record<Order, (a: ProjectCard, b: ProjectCard) => number> = {
-  name: byName,
-  waits: (a, b) => b.waits - a.waits || byName(a, b),
-  changed: (a, b) =>
-    (lastTouched(b.project) ?? "").localeCompare(lastTouched(a.project) ?? "") || byName(a, b),
-};
+const byWaits = (a: ProjectCard, b: ProjectCard) => b.waits - a.waits || byName(a, b);
+/** Where each of them stands in a list. What isn't in it comes after everything that is. */
+function placeIn(ids: readonly string[]) {
+  const at = new Map(ids.map((id, i) => [id, i]));
+  return (id: string) => at.get(id) ?? at.size;
+}
+function sortOf({ order, own = [], statuses }: ShelfFrom) {
+  const mine = placeIn(own);
+  const group = placeIn(statuses.map(({ id }) => id));
+  const sorts: Record<Order, (a: ProjectCard, b: ProjectCard) => number> = {
+    name: byName,
+    waits: byWaits,
+    changed: (a, b) =>
+      (lastTouched(b.project) ?? "").localeCompare(lastTouched(a.project) ?? "") || byName(a, b),
+    status: (a, b) =>
+      group(a.project.status) - group(b.project.status) ||
+      a.project.status.localeCompare(b.project.status) ||
+      byWaits(a, b),
+    own: (a, b) => mine(a.project.id) - mine(b.project.id) || byName(a, b),
+  };
+  return sorts[order];
+}
 
-/** The one an owner starts with: those they are at, while there are some. */
-function shownStatus(rows: readonly Project[], { status, statuses }: ShelfFrom) {
+/** The one an owner starts with: those they are at, while there are some. In groups all of them show. */
+function shownStatus(rows: readonly Project[], { status, statuses, order }: ShelfFrom) {
   if (status === everyStatus) return everyStatus;
   if (status && statuses.some(({ id }) => id === status)) return status;
+  if (order === "status") return everyStatus;
   return rows.some((p) => p.status === "Active") ? "Active" : everyStatus;
 }
 
@@ -127,6 +153,7 @@ function cardsOf(rows: readonly Project[], picture: Picture, from: ShelfFrom): P
     const goal = goalOf(project);
     return {
       project,
+      group: from.order === "status" ? project.status : undefined,
       ...(goal ? { goal } : {}),
       ...(now ? { now: { title: now.title, done: now.done, total: now.total } } : {}),
       ahead: aheadWords(own, ideas.get(id) ?? 0, from.lanes),
@@ -177,7 +204,7 @@ export function shelfOf(from: ShelfFrom): Shelf {
   const others = from.projects.filter(({ id }) => !choice.has(id));
   const away = needsByProject([...needs]);
   return {
-    cards: cardsOf(shown, picture, from).sort(sorts[from.order]),
+    cards: cardsOf(shown, picture, from).sort(sortOf(from)),
     status,
     hidden: status === everyStatus ? [] : hiddenOf(rows, status, from.statuses),
     hiddenWaits: rows.reduce((n, p) => n + (shown.includes(p) ? 0 : (away.get(p.id) ?? 0)), 0),
@@ -224,7 +251,7 @@ export const lostWords = (n: number) =>
 /** What moves something when it changes: which cards there are, and in which order (B141). */
 export const placesOf = (shelf: Shelf) =>
   JSON.stringify([
-    shelf.cards.map(({ project }) => project.id),
+    shelf.cards.map(({ project, group }) => [project.id, group]),
     [...shelf.ideas, ...shelf.theirs].map(({ id }) => id),
     [!!shelf.left, !!shelf.hidden.length],
   ]);
@@ -237,9 +264,38 @@ export type CardThere = ProjectCard & {
 export function cardsNow(had: readonly ProjectCard[], shelf: Shelf, from: ShelfFrom): CardThere[] {
   const here = new Map(shelf.cards.map((card) => [card.project.id, card]));
   const left = had.some(({ project }) => !here.has(project.id));
-  const all = { choice: new Set<string>(), made: undefined, found: undefined, status: everyStatus };
   if (left)
-    for (const card of shelfOf({ ...from, ...all }).cards)
+    for (const card of everyCard(from))
       if (!here.has(card.project.id)) here.set(card.project.id, card);
-  return had.map((card) => here.get(card.project.id) ?? { ...card, gone: true });
+  return had.map((card) => {
+    const now = here.get(card.project.id);
+    return now ? { ...now, group: card.group } : { ...card, gone: true };
+  });
+}
+/** All of them, whatever the owner chose or looks for. */
+const everyCard = (from: ShelfFrom) =>
+  shelfOf({ ...from, choice: new Set(), made: undefined, found: undefined, status: everyStatus })
+    .cards;
+
+/** The cards under what they were put under, in the order they have. Without groups they are one. */
+export function groupsOf<T extends Pick<ProjectCard, "group">>(cards: readonly T[]) {
+  const groups: { id: string | undefined; cards: T[] }[] = [];
+  for (const card of cards) {
+    const last = groups.at(-1);
+    if (last && last.id === card.group) last.cards.push(card);
+    else groups.push({ id: card.group, cards: [card] });
+  }
+  return groups;
+}
+/** Every project as it is sorted now, which is what the owner's own order starts from (B235). */
+export const orderNow = (from: ShelfFrom) => everyCard(from).map(({ project }) => project.id);
+/**
+ * The owner's own order with one project right before or after another that shows. Those that don't
+ * show keep their place, and so does one that is out of Hub, for when it is back.
+ */
+export function movedTo(from: ShelfFrom, id: string, to: { before: string } | { after: string }) {
+  const { own = [] } = from;
+  const had = new Set(own);
+  const all = [...own, ...orderNow({ ...from, order: "own" }).filter((one) => !had.has(one))];
+  return placed(all, id, "before" in to ? to.before : afterThat(all, id, to.after));
 }

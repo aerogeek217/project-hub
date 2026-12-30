@@ -73,7 +73,7 @@ export async function findProjects(page: Page) {
 /** Opens the Details of a project from its card, from any page. */
 export async function openProject(page: Page, name = "Synth") {
   const card = await projectCard(page, name);
-  await card.getByRole("button", { name: `Details of ${name}`, exact: true }).click();
+  await card.getByRole("button", { name, exact: true }).click();
   await expect(view(page)).toHaveAccessibleName(name);
 }
 /** Who approves finished work, at the top of the open project (PH-117). */
@@ -90,11 +90,11 @@ export async function approvalOptions(page: Page) {
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =
-  "Details" | "Docs" | "Issues" | "Epics" | "Messages" | "History" | "Release notes";
+  "Details" | "Edit" | "Docs" | "Issues" | "Epics" | "Messages" | "History" | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
   await projectLinks(page)
-    .getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) })
+    .getByRole("link", { name: new RegExp(`^${name}( \\((\\d+( open)?|not saved)\\))?$`) })
     .click();
 }
 type DetailsPart =

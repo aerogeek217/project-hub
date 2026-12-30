@@ -30,6 +30,7 @@ import {
   projectCard,
   projectIssues,
   projectLink,
+  projectLinks,
   settingsButton,
   says as standing,
   strip,
@@ -246,8 +247,8 @@ test("who approves is chosen at the top of every page of a project, and counts a
   const { power } = d.levels();
   d.act({ type: "level", level: "checkpoints", capability: power }, -3);
   await open(page, d);
-  const card = await projectCard(page, "Synth");
-  await button(card, "Synth").click();
+  await openProject(page);
+  await projectLink(page, "Epics");
   await expect(checks(page)).toHaveAccessibleName("Approval You, except small things");
   await checks(page).click();
   await expect(picks(page)).toHaveText([
@@ -331,7 +332,7 @@ test("the choice at the top of a project works by keyboard (PH-117)", async ({ p
   await expect(pickOf(page, "Same as my other projects")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(approvalMenu(page)).toBeHidden();
-  await expect(button(view(page), "Edit project")).toBeFocused();
+  await expect(projectLinks(page).getByRole("link", { name: "Details" })).toBeFocused();
   // Enter chooses, and the focus stays where the owner was.
   await checks(page).focus();
   await page.keyboard.press("Enter");
@@ -411,8 +412,8 @@ for (const [width, height] of [
       d.act({ type: "level", level: "hands-on", capability }, -3);
     await open(page, d, width);
     await page.setViewportSize({ width, height });
-    const card = await projectCard(page, "Synth");
-    await button(card, "Synth").click();
+    await openProject(page);
+    await projectLink(page, "Epics");
     for (const [name, on] of [
       ["epics", () => issuesView(page, "Epics")],
       ["list", () => issuesView(page, "List")],

@@ -6,8 +6,11 @@ import { needsYou } from "../packages/core/now";
 import {
   cardsNow,
   everyStatus,
+  groupsOf,
   hiddenWords,
   lostWords,
+  movedTo,
+  orderNow,
   orders,
   placesOf,
   placesWords,
@@ -126,6 +129,79 @@ test("the last changed stands first when the owner asks for that, and else the n
   const rows = [named(old.p, "Air"), named(fresh.p, "Synth")];
   expect(titles(look(rows))).toEqual(["Air", "Synth"]);
   expect(titles(look(rows, { order: "changed" }))).toEqual(["Synth", "Air"]);
+});
+
+test("by status the cards stand in groups, in the order of Settings, and all of them show (B235)", () => {
+  const { p } = new IdeaDesk(now);
+  const busy = new IdeaDesk(now);
+  busy.bug("The knob squeaks");
+  const rows = [
+    named(p, "Lamp", { status: "Paused" }),
+    named(p, "Air"),
+    named(p, "Radio", { status: "Planned" }),
+    named(p, "Old", { status: "gone" }),
+    named(busy.p, "Synth"),
+  ];
+  const groups = (more: Partial<ShelfFrom> = {}) =>
+    groupsOf(look(rows, { order: "status", ...more }).cards).map(({ id, cards }) => [
+      id,
+      cards.map(({ project }) => project.title),
+    ]);
+  // In a group, what waits for the owner stands first. A status that is no more comes last.
+  expect(groups()).toEqual([
+    ["Active", ["Synth", "Air"]],
+    ["Planned", ["Radio"]],
+    ["Paused", ["Lamp"]],
+    ["gone", ["Old"]],
+  ]);
+  const turned = [...statuses].reverse();
+  expect(groups({ statuses: turned }).map(([id]) => id)).toEqual([
+    ...["Paused", "Planned", "Active", "gone"],
+  ]);
+  expect(look(rows, { order: "status" }).status).toBe(everyStatus);
+  // One status alone is still the owner's to choose.
+  expect(groups({ status: "Paused" })).toEqual([["Paused", ["Lamp"]]]);
+  // In every other order they are all one.
+  expect(groups({ order: "name" })).toEqual([[undefined, ["Air", "Synth"]]]);
+});
+
+test("a card stays in the group it was put in until everything is put in its place anew (B235)", () => {
+  const { p } = new IdeaDesk(now);
+  const shelf = (status: string) =>
+    shelfFrom([named(p, "Air"), named(p, "Synth", { status })], { order: "status" });
+  const [had, from] = [shelfOf(shelf("Active")), shelf("Planned")];
+  const next = shelfOf(from);
+  // The order is the same, and still it belongs somewhere else.
+  expect(titles(next)).toEqual(titles(had));
+  expect(placesOf(next)).not.toBe(placesOf(had));
+  expect(cardsNow(had.cards, next, from)).toMatchObject([
+    { group: "Active", project: { status: "Active" } },
+    { group: "Active", project: { status: "Planned" } },
+  ]);
+});
+
+test("the owner's own order holds, whatever shows, and a new project comes last (B235)", () => {
+  const { p } = new IdeaDesk(now);
+  const [air, boat, lamp, synth] = [
+    ...[named(p, "Air"), named(p, "Boat", { status: "Paused" })],
+    ...[named(p, "Lamp"), named(p, "Synth")],
+  ] as [Project, Project, Project, Project];
+  const from = (own: string[], more: Partial<ShelfFrom> = {}) =>
+    shelfFrom([air, boat, lamp, synth], { order: "own", own, ...more });
+  // It starts as the cards are, also those that don't show now.
+  expect(orderNow(shelfFrom([synth, lamp, boat, air]))).toEqual(["air", "boat", "lamp", "synth"]);
+  expect(titles(shelfOf(from(["synth", "air"])))).toEqual(["Synth", "Air", "Lamp"]);
+  // Next to one that shows, whatever stands between them and doesn't.
+  const own = ["air", "boat", "lamp"];
+  expect(movedTo(from(own), "synth", { before: "lamp" })).toEqual(["air", "boat", "synth", "lamp"]);
+  expect(movedTo(from(own), "synth", { after: "air" })).toEqual(["air", "synth", "boat", "lamp"]);
+  expect(movedTo(from(own), "air", { after: "synth" })).toEqual(["boat", "lamp", "synth", "air"]);
+  // One that is out of Hub keeps its place for when it is back.
+  expect(movedTo(from(["gone", "lamp", "air"]), "synth", { before: "lamp" })).toEqual([
+    ...["gone", "synth", "lamp", "air", "boat"],
+  ]);
+  // Next to one that went meanwhile it stays where it was.
+  expect(movedTo(from(own), "air", { before: "nothing" })).toEqual([...own, "synth"]);
 });
 
 test("active projects show first, and the page says how many have another status", () => {

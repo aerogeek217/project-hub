@@ -361,8 +361,7 @@ for (const place of places)
     d.projects = () => [d.p, d.other.p];
     await hears(page);
     const synth = at("Synth");
-    await expect(synth).toContainText(/1\s*waiting for you/);
-    await expect(synth.getByText("waiting for you")).toBeInViewport({ ratio: 1 });
+    await expect(button(synth, "1 waiting for you")).toBeInViewport({ ratio: 1 });
     await expect(synth).toContainText("Now: Sound");
     const gone = at("Keyboard");
     await expect(gone).toContainText("This project is no longer in Hub.");

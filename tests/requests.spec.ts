@@ -22,6 +22,7 @@ import {
   openProject,
   projectCard,
   projectIssues,
+  projectLink,
   says,
   view,
 } from "./fixtures/nav";
@@ -1124,14 +1125,15 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.reload();
   await pass();
   await openProject(page, "Macro Pad");
-  await view(page).getByRole("button", { name: "Edit project" }).click();
-  const editor = page.getByRole("dialog", { name: "Edit project" });
+  await projectLink(page, "Edit");
+  const editor = view(page).getByRole("form", { name: "Edit project" });
   await editor.getByLabel("Next action").fill("Order the vinyl");
   await page.clock.runFor(5000);
   expect(await verdicts(page, "passed")).toBe(1);
   await editor.getByRole("button", { name: "Save changes" }).click();
   // It saves on top of what is true now, so the answer stays as it was given.
-  await expect(editor).toHaveCount(0);
+  await expect(editor).toContainText("Saved");
+  await projectLink(page, "Details");
   await expect(view(page)).toContainText("Order the vinyl");
   expect(await verdicts(page, "passed")).toBe(1);
   await projectIssues(page, true);

@@ -29,6 +29,21 @@
 .project-about dd{margin:0;overflow-wrap:anywhere}
 .project-about dd ul{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0;list-style:none}
 .project-about .actions{margin:12px 0 0;gap:16px}
+/* Edit (B235): the fields with the cover beside them, and what saves them always in sight. */
+.edit-project{grid-template-columns:minmax(0,1fr) 260px;align-items:start;gap:18px 44px;max-width:1100px;padding:18px 22px 0}
+.edit-fields{display:grid;gap:14px;min-width:0}
+.edit-name{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:14px}
+.edit-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.edit-project :is(input,select,textarea):not([hidden]){scroll-margin-block:140px 90px}
+.edit-project textarea{min-height:104px}
+.edit-project .cover-editor{display:grid;gap:10px}
+.edit-project .cover-editor .art{width:100%;border-radius:10px}
+.edit-project .cover-editor .monogram{font-size:44px}
+.edit-end{position:sticky;bottom:0;z-index:2;grid-column:1/-1;display:grid;gap:12px;margin-inline:-22px;padding:12px 22px;border-top:1px solid #dde3de;border-radius:0 0 10px 10px;background:white}
+.edit-end p{margin:0}
+.edit-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.edit-acts [aria-disabled=true]{opacity:.55;cursor:default}
+.edit-acts p{color:#53635e}
 .project-details .folds>.fold,.project-forms>details{margin:0;padding:0;border:0;border-bottom:1px solid #dde3de;border-radius:0;background:none}
 .project-details .folds>.fold>summary,.project-forms>details>summary{padding:10px 2px;font-size:14px;line-height:1.4;font-weight:600;color:#16211d;cursor:pointer}
 .project-forms>details>summary:hover{color:#14513f}
@@ -109,8 +124,12 @@
 .project-history h2{font-size:16px}
 
 @media(max-width:1100px){.map{grid-template-columns:minmax(0,1fr)}.map-detail{position:static}}
+@media(max-width:900px){.edit-project{grid-template-columns:minmax(0,1fr)}.edit-project .cover-editor{grid-row:1;grid-template-columns:minmax(0,220px) minmax(0,1fr)}}
 @media(max-width:650px){
 .project-details{padding:12px 12px 20px}
+.edit-project{padding:14px 12px 0}
+.edit-end{margin-inline:-12px;padding-inline:12px}
+.edit-name,.edit-three{grid-template-columns:minmax(0,1fr)}
 .project-links{padding:8px 12px}
 .map-row{grid-template-columns:minmax(0,1fr)}
 }
