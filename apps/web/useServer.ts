@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState } from "react";
+import { createContext, useEffect, useMemo, useState } from "react";
 import type { ServerState } from "../../packages/contracts/joined";
 import { askServer } from "./catalog";
 import { besideMs, CatchUp, onNews } from "./keepUp";
@@ -31,6 +31,8 @@ export function useServer() {
     one.look();
     return stop;
   }, []);
-  return { state, set };
+  return useMemo(() => ({ state, set }), [state]);
 }
 export type Server = ReturnType<typeof useServer>;
+/** The same for what is deep in a page. */
+export const ServerNow = createContext<Server | undefined>(undefined);

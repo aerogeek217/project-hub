@@ -18,6 +18,7 @@ import {
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { HowFar } from "./HowFar";
+import { KeyOffer } from "./KeyOffer";
 import { firstClick } from "./press";
 import { useProjectSync } from "./projectSync";
 import { Named } from "./Said";
@@ -97,6 +98,7 @@ export function SyncLine({ project }: { project: Project }) {
   return (
     <>
       <StateLine project={project} />
+      <KeyOffer project={project} />
       {unsaved.slice(0, unsavedShown).map((one) => (
         <UnsavedLine key={one.id} project={project} one={one} />
       ))}

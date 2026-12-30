@@ -1,6 +1,6 @@
 import type { JoinedComputer } from "../contracts/computers";
 import type { ServerState } from "../contracts/joined";
-import { type AgentKey, cloudServerName } from "../contracts/keys";
+import { type AgentKey, cloudServerName, type KnownChange, lastChange } from "../contracts/keys";
 import type { Level } from "../contracts/server";
 import { isWindows } from "./connect";
 import { atTime, dayOf } from "./dates";
@@ -65,11 +65,11 @@ type Asked = {
   connector: boolean;
   replaces: boolean;
 };
-const inProjects = (titles: readonly string[], others: number) => {
+const inProjects = (titles: readonly string[], others: number, most = 12) => {
   const more = others
     ? [others === 1 ? "one project that isn't here" : `${others} projects that aren't here`]
     : [];
-  return nameList([...titles.map(quoted), ...more], 12);
+  return nameList([...titles.map(quoted), ...more], most);
 };
 export const keyPrompt = (o: Asked) => ({
   message: o.replaces ? `Replace the key of ${named(o.name)}?` : `Make a key for ${named(o.name)}?`,
@@ -91,6 +91,56 @@ export const revokePrompt = (name: string) => ({
   yes: "Revoke",
 });
 
+type Named = {
+  /** The titles of the projects, as far as they are on this computer, and how many aren't. */
+  titles: readonly string[];
+  others: number;
+};
+const countOf = ({ titles, others }: Named) => titles.length + others;
+/** Before keys get projects or lose some (PH-181). Several of them only get one. */
+export function accessPrompt(
+  keys: readonly Pick<AgentKey, "name" | "level" | "ends">[],
+  add: Named,
+  remove: Named,
+) {
+  const [one, ...others] = keys;
+  const who = one && !others.length ? named(one.name) : `${keys.length} agents`;
+  const what = (of: Named) =>
+    countOf(of) === 1 ? inProjects(of.titles, of.others) : `${countOf(of)} projects`;
+  const [gets, loses] = [countOf(add) > 0, countOf(remove) > 0];
+  const both = {
+    message: `Change which projects ${who} has access to?`,
+    yes: "Change access",
+  };
+  const more = { message: `Give ${who} access to ${what(add)}?`, yes: "Give access" };
+  const less = { message: `Remove the access of ${who} to ${what(remove)}?`, yes: "Remove access" };
+  const reads = others.length
+    ? "What they read there may go to their AI models."
+    : "What it reads there may go to its AI model.";
+  const come = others.length
+    ? [
+        keys
+          .map((key) => `${named(key.name)} can ${can[key.level]} there until ${lastDay(key)}.`)
+          .join("\n"),
+      ]
+    : keys.map(
+        (key) =>
+          `It gets access to ${inProjects(add.titles, add.others)}. It can ${can[key.level]} there until ${lastDay(key)}. ${reads}`,
+      );
+  return {
+    ...(gets && loses ? both : gets ? more : less),
+    detail: [
+      ...(gets ? come : []),
+      ...(gets && others.length ? [reads] : []),
+      ...(loses
+        ? [
+            `It loses access to ${inProjects(remove.titles, remove.others)} at once. What it wrote there stays. If it's working on an issue there, someone else can take that once its claim has run out, or at once if you take the work back.`,
+          ]
+        : []),
+    ].join("\n\n"),
+  };
+}
+
 /** Whether a key can still be used. */
 export const isGood = ({ ended, ends }: AgentKey, now: number) => ended === undefined && ends > now;
 type Made = { mine: string; computers: readonly JoinedComputer[] };
@@ -110,7 +160,7 @@ const onlyFrom = ({ addresses }: AgentKey) => {
 export function aboutKey(
   key: AgentKey,
   titles: ReadonlyMap<string, string>,
-  made: Made,
+  made: Made & { changes?: readonly KnownChange[] | undefined },
   now: number,
 ): string {
   const known = key.projects.flatMap((id) => titles.get(id) ?? []);
@@ -125,8 +175,96 @@ export function aboutKey(
     `${keyLevels[key.level]}, in ${where}.`,
     over,
     `Made on ${dayOf(key.made, { now })} on ${computerOf(key.by, made)}.`,
+    ...changesOf(key, titles, made, now),
     key.last === undefined ? "Never used." : `Last used ${atTime(key.last, { now })}.`,
   ].join(" ");
+}
+/** When and where its projects were changed: each change that is new here, or else only the last. */
+function changesOf(
+  { id, projects }: AgentKey,
+  titles: ReadonlyMap<string, string>,
+  made: Made & { changes?: readonly KnownChange[] | undefined },
+  now: number,
+): string[] {
+  const all = (made.changes ?? []).filter((one) => one.id === id);
+  const at = (when: KnownChange["added"]) =>
+    when ? ` on ${dayOf(when.at, { now })} on ${computerOf(when.by, made)}` : "";
+  const news = all.filter(isUnseen);
+  const [last] = [...all].sort((a, b) => lastChange(b) - lastChange(a));
+  if (last && !news.length) {
+    const { added, removed } = last;
+    const when = (removed?.at ?? 0) > (added?.at ?? 0) ? removed : added;
+    return [`Its projects last changed${at(when)}.`];
+  }
+  return news.map((one) => {
+    const title = titles.get(one.project);
+    const what = title === undefined ? "a project that isn't here" : quoted(title);
+    const how = howOf(one, projects);
+    if (how === "got") return `It got access to ${what}${at(one.added ?? one.removed)}.`;
+    if (how === "lost") return `It lost access to ${what}${at(one.removed)}.`;
+    return `It got access to ${what}${at(one.added)}, and lost it again${at(one.removed)}.`;
+  });
+}
+
+/** Whether the owner doesn't know here yet that a key got a project or lost it. */
+export const isUnseen = (one: KnownChange) => lastChange(one) > (one.seen ?? 0);
+/** What came of it: the key has the project now, no longer has it, or had it only in between. */
+const howOf = ({ project, added, seen = 0 }: KnownChange, has: readonly string[]) =>
+  has.includes(project) ? "got" : (added?.at ?? 0) > seen ? "had" : "lost";
+export type ChangedKey = { agent: AgentKey; got: string[]; lost: string[]; had: string[] };
+/**
+ * The keys whose projects changed since the owner last looked, for the line above every page. One
+ * that is new here isn't among them, since it shows with all it has.
+ */
+export function changedKeys(state: ServerState | undefined): ChangedKey[] {
+  if (state?.at.state !== "joined") return [];
+  const { agents, freshAgents, changes = [] } = state.at;
+  return agents.flatMap((agent) => {
+    if (freshAgents.includes(agent.id)) return [];
+    const news = changes.filter((one) => one.id === agent.id && isUnseen(one));
+    if (!news.length) return [];
+    const of = (how: ReturnType<typeof howOf>) =>
+      news.filter((one) => howOf(one, agent.projects) === how).map(({ project }) => project);
+    return [{ agent, got: of("got"), lost: of("lost"), had: of("had") }];
+  });
+}
+/** What that line says of them. The list of keys says each change, and on which computer it was. */
+export function changedKeysText(
+  news: readonly ChangedKey[],
+  titles: ReadonlyMap<string, string>,
+): string {
+  const [first] = news;
+  if (!first) return "";
+  const names = nameList(
+    news.map(({ agent }) => named(agent.name)),
+    2,
+  );
+  const sorted = ({ got, lost, had }: ChangedKey) =>
+    JSON.stringify([got, lost, had].map((some) => [...some].sort()));
+  const where = (some: readonly string[]) => {
+    const known = some.flatMap((id) => titles.get(id) ?? []);
+    return inProjects(known, some.length - known.length, 3);
+  };
+  const { got, lost, had } = first;
+  const what = nameList([
+    ...(got.length ? [`got access to ${where(got)}`] : []),
+    ...(lost.length ? [`lost access to ${where(lost)}`] : []),
+    ...(had.length ? [`had access to ${where(had)} for a while`] : []),
+  ]);
+  const same = news.every((one) => sorted(one) === sorted(first));
+  return `${same ? `${names} ${what}` : `The projects of ${names} were changed`}. If that wasn't you, look under Agent access at which computer did it, and remove that computer.`;
+}
+/** What the owner knows once they said so: these keys, with every change that shows now. */
+export function seenKeys(
+  state: ServerState | undefined,
+  ids: readonly string[],
+): { agents: string[]; changes?: { id: string; at: number }[] } {
+  const all = state?.at.state === "joined" ? (state.at.changes ?? []) : [];
+  const changes = ids.flatMap((id) => {
+    const at = Math.max(0, ...all.filter((one) => one.id === id && isUnseen(one)).map(lastChange));
+    return at ? [{ id, at }] : [];
+  });
+  return { agents: [...ids], ...(changes.length ? { changes } : {}) };
 }
 
 /** The keys that came since the owner last looked, for the line above every page. */

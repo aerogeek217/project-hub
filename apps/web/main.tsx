@@ -65,7 +65,7 @@ import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
 import { lineOf } from "./useSaving";
-import { InCloud, useServer } from "./useServer";
+import { InCloud, type Server, ServerNow, useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
 import "@fontsource-variable/inter/index.css";
@@ -162,7 +162,7 @@ function Providers({
   there,
   leads,
   waiting,
-  cloud,
+  server,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -176,7 +176,7 @@ function Providers({
   there: There | undefined;
   leads: readonly string[] | undefined;
   waiting: DiscussionsWaiting;
-  cloud: boolean;
+  server: Server;
   children: React.ReactNode;
 }) {
   return (
@@ -192,7 +192,9 @@ function Providers({
                       <BecomingOf value={becoming}>
                         <EpicsOf value={epics}>
                           <MovesOf value={moves}>
-                            <InCloud.Provider value={cloud}>{children}</InCloud.Provider>
+                            <InCloud.Provider value={server.state?.at.state === "joined"}>
+                              <ServerNow.Provider value={server}>{children}</ServerNow.Provider>
+                            </InCloud.Provider>
                           </MovesOf>
                         </EpicsOf>
                       </BecomingOf>
@@ -877,7 +879,7 @@ function App() {
       there={activity.there}
       leads={activity.leads}
       waiting={discussions}
-      cloud={server.state?.at.state === "joined"}
+      server={server}
     >
       <Menu
         loaded={!!projects}
@@ -904,6 +906,7 @@ function App() {
       <MayBeOld {...keep}>
         <NewComputers
           server={server}
+          projects={projects ?? []}
           openSync={() => showSettings("sync")}
           openAccess={() => openAgentView("access")}
         />

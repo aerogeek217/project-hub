@@ -10,6 +10,8 @@ import {
   waitingAnswer,
 } from "../../packages/contracts/computers";
 import {
+  type ChangesFile,
+  changesFile,
   type JoinedFile,
   joinedFile,
   type ServerRequest,
@@ -20,16 +22,23 @@ import {
 } from "../../packages/contracts/joined";
 import {
   type AgentKey,
+  changedAnswer,
+  type KeyChange,
+  type KnownChange,
   keysAnswer,
+  keysPath,
+  lastChange,
   madeAnswer,
   plainName,
   projectsAnswer,
 } from "../../packages/contracts/keys";
 import type { TrustView } from "../../packages/contracts/trusted";
 import {
+  accessPrompt,
   connectorAddresses,
   endOfDay,
   isGood,
+  isUnseen,
   keyPrompt,
   revokePrompt,
 } from "../../packages/core/cloudKeys";
@@ -132,18 +141,25 @@ const keyReasons: Record<string, ServerStop> = {
   ends: "keyEnds",
   projects: "keyProjects",
   gone: "keyGone",
+  none: "keyNone",
+  full: "keyFull",
+  changes: "keyChanges",
+  // A server from before the projects of a key could change has nothing at that address.
+  unavailable: "keyOlder",
 };
 /**
  * This computer and the server that it joins (B103, ADR 0095). Its key is made here, its private half
  * is sealed for this user and never leaves, and every request is signed with it. The server is
  * asked by the owner's own steps, and every so often who else has joined. It can't ask back.
  *
- * The keys of agents in the cloud are made here too (B105, ADR 0096). The server gets the hash of
- * one, the window gets the key in a single answer, and nothing keeps it.
+ * The keys of agents in the cloud are made here too (B105, ADR 0096), and get projects or lose some
+ * (PH-181). The server gets the hash of one, the window gets the key in a single answer, and nothing
+ * keeps it.
  */
 export function joinedDesk(o: JoinedOptions) {
   const now = o.now ?? Date.now;
   const path = join(o.profile, "server.sealed.json");
+  const changesPath = join(o.profile, "server.keys.json");
   /** Hub is closing, so nothing is asked any more. */
   const over = new AbortController();
   /** The key of this computer, once it was opened, so that not every request opens it anew. */
@@ -162,27 +178,57 @@ export function joinedDesk(o: JoinedOptions) {
     return next;
   }
 
-  /** What is kept, or nothing. A file that doesn't read in full is no key. */
-  function load(): JoinedFile | undefined {
+  /** What is in one of the files, or nothing where it doesn't read in full. */
+  function read<T>(from: string, kind: z.ZodType<T>): T | undefined {
     if (o.readOnly) return undefined;
     try {
-      const info = lstatSync(path);
+      const info = lstatSync(from);
       if (!info.isFile() || info.size > 4_000_000) return undefined;
-      return joinedFile.parse(JSON.parse(readFileSync(path, "utf8")));
+      return kind.parse(JSON.parse(readFileSync(from, "utf8")));
     } catch {
       return undefined;
     }
   }
-  function save(file: JoinedFile) {
+  function write<T>(to: string, kind: z.ZodType<T>, value: T) {
     try {
-      writePrivate(path, JSON.stringify(joinedFile.parse(file)));
+      writePrivate(to, JSON.stringify(kind.parse(value)));
     } catch {
       throw new Stopped("unsaved");
     }
   }
+  /** What is kept, or nothing. A file that doesn't read in full is no key. */
+  const load = (): JoinedFile | undefined => read(path, joinedFile);
+  const save = (file: JoinedFile) => write(path, joinedFile, file);
   function forget() {
-    for (const one of [`${path}.tmp`, path]) rmSync(one, { force: true });
+    for (const one of [path, changesPath])
+      for (const file of [`${one}.tmp`, one]) rmSync(file, { force: true });
   }
+  /**
+   * What the server said of keys whose projects changed (PH-181), with what the owner knows of it. When
+   * the file is gone, what was known shows once more.
+   */
+  const history = (): ChangesFile =>
+    read(changesPath, changesFile) ?? { version: 1, can: false, changes: [] };
+  /**
+   * Keeps what the server says now. `all` is everything it knows, and otherwise only what one change
+   * was about. `knows`: the owner knows of it already.
+   */
+  function hears(all: boolean, said: readonly KeyChange[] | undefined, knows: Knows = () => false) {
+    const had = history();
+    const of = ({ id, project }: KeyChange) => `${id} ${project}`;
+    const before = new Map(had.changes.map((one) => [of(one), one]));
+    const now = (said ?? []).map((one): KnownChange => {
+      const seen = knows(one) ? lastChange(one) : before.get(of(one))?.seen;
+      return { ...one, ...(seen === undefined ? {} : { seen }) };
+    });
+    const named = new Set(now.map(of));
+    const rest = all && said ? [] : had.changes.filter((one) => !named.has(of(one)));
+    const next: ChangesFile = { version: 1, can: !!said, changes: [...now, ...rest] };
+    if (JSON.stringify(next) !== JSON.stringify(had)) write(changesPath, changesFile, next);
+  }
+  /** What the owner hasn't seen yet of keys that they know. */
+  const unseen = ({ seenAgents }: JoinedFile) =>
+    history().changes.filter((one) => seenAgents.includes(one.id) && isUnseen(one));
 
   /** The private half of this computer's key. */
   async function opens({ sealed }: JoinedFile): Promise<string> {
@@ -248,9 +294,9 @@ export function joinedDesk(o: JoinedOptions) {
    * since then isn't.
    */
   async function who(file: JoinedFile, first = false): Promise<JoinedFile> {
-    const [{ computers }, { keys: agents }, { projects }] = await Promise.all([
+    const [{ computers }, { keys: agents, changes }, { projects }] = await Promise.all([
       send(file, "GET", "/v1/computers", computersAnswer),
-      send(file, "GET", "/v1/keys", keysAnswer),
+      send(file, "GET", keysPath, keysAnswer),
       send(file, "GET", "/v1/projects", projectsAnswer),
     ]);
     heard([...computers, ...agents].map(({ name }) => name));
@@ -260,13 +306,17 @@ export function joinedDesk(o: JoinedOptions) {
     const seen = firstEver ? all : file.seen.filter((key) => all.includes(key));
     const seenAgents = firstEver ? keys : file.seenAgents.filter((id) => keys.includes(id));
     const next = { ...file, computers, agents, projects, seen, seenAgents, asked: now() };
+    const known = JSON.stringify(unseen(file));
+    // Before the rest, so that nobody sees a key with other projects and no word about them.
+    hears(true, changes, () => firstEver);
     save(next);
     const before = new Set([
       ...file.computers.map(({ key }) => key),
       ...file.agents.map(({ id }) => id),
     ]);
     const come = [...fresh(next).map(({ key }) => key), ...freshAgents(next).map(({ id }) => id)];
-    if (first || come.some((one) => !before.has(one))) o.changed();
+    const anew = JSON.stringify(unseen(next)) !== known;
+    if (first || anew || come.some((one) => !before.has(one))) o.changed();
     return next;
   }
   /** Those that the owner hasn't seen here. Who let one in is what the server says, so it counts for nothing. */
@@ -313,10 +363,12 @@ export function joinedDesk(o: JoinedOptions) {
       if (state === "waiting") return { state, address, name, code: codeFor(key) };
       if (state === "removed") return { state, address, name, ...(removal ? { removal } : {}) };
       const trust = o.trust?.()?.view(name, key);
+      const { can, changes } = history();
       return {
         ...{ state, address, name, key, computers: computers.map(shown) },
         fresh: fresh(file).map((one) => one.key),
         ...{ agents, projects, freshAgents: freshAgents(file).map(({ id }) => id) },
+        ...(can ? { changes } : {}),
         ...(asked === undefined ? {} : { asked }),
         ...(trust ? { trust: { ...trust, computers: trust.computers.map(shown) } } : {}),
       };
@@ -413,12 +465,19 @@ export function joinedDesk(o: JoinedOptions) {
       const known = all.find((computer) => computer.key === key);
       const name = there?.name ?? known?.name;
       if (!name || key === file.key) throw new Stopped("gone");
-      const made = file.agents.filter((agent) => agent.by === key && isGood(agent, now()));
+      const got = history().changes.filter(({ added }) => added?.by === key);
+      /** Whether that computer gave it a project that it still has. */
+      const isChanged = ({ id, projects, by }: AgentKey) =>
+        by !== key && got.some((one) => one.id === id && projects.includes(one.project));
+      const theirs = file.agents.filter(
+        (agent) => isGood(agent, now()) && (agent.by === key || isChanged(agent)),
+      );
       const only = await trust?.only(key);
       // One that another computer removed is off the server, and here it can still be to do. So can
       // one that left by itself.
       const isThere = !!there && there.removed === undefined;
-      if (!(await confirm(removePrompt(name, made.length, only, !isThere)))) return file;
+      const about = [theirs.length, only, !isThere, theirs.some(isChanged)] as const;
+      if (!(await confirm(removePrompt(name, ...about)))) return file;
       if (isThere) await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
       const may = new Set(known?.leaves.map((one) => one.key));
       const kept = all.filter((one) => stays.includes(one.key) && may.has(one.key));
@@ -470,7 +529,7 @@ export function joinedDesk(o: JoinedOptions) {
       if (!told) throw new Stopped("left");
       return undefined;
     },
-    async seen({ keys, agents = [] }) {
+    async seen({ keys, agents = [], changes = [] }) {
       const file = load();
       if (file?.state !== "joined") return file;
       o.trust?.()?.read(keys);
@@ -481,6 +540,11 @@ export function joinedDesk(o: JoinedOptions) {
         seenAgents: [...new Set([...file.seenAgents, ...ids])],
       };
       save(next);
+      // What changed again since the window showed it is still new.
+      const { can, changes: all } = history();
+      const until = new Map(changes.map(({ id, at }) => [id, at]));
+      const knows = (one: KeyChange) => lastChange(one) <= (until.get(one.id) ?? 0);
+      if (can && changes.length) hears(true, all, knows);
       return next;
     },
     async makeKey(cmd, confirm, show) {
@@ -567,6 +631,52 @@ export function joinedDesk(o: JoinedOptions) {
       if (!(await confirm(revokePrompt(one.name)))) return file;
       await send(file, "POST", "/v1/keys/end", doneAnswer, { id });
       return who(file);
+    },
+    async changeKeys({ keys, add, remove }, confirm) {
+      // The question says what each key gets and loses, so Hub looks first at what it has now.
+      let file = await who(joinedNow());
+      if (!history().can) throw new Stopped("keyOlder");
+      const changes = keys.flatMap((id) => {
+        const one = file.agents.find((agent) => agent.id === id);
+        if (!one || !isGood(one, now())) throw new Stopped("keyGone");
+        const come = add.filter((project) => !one.projects.includes(project));
+        const go = remove.filter((project) => one.projects.includes(project));
+        if (one.projects.length + come.length === go.length) throw new Stopped("keyNone");
+        return come.length || go.length ? [{ one, add: come, remove: go }] : [];
+      });
+      const [first] = changes;
+      if (!first) return file;
+      const of = (ids: readonly string[]) => {
+        const titles = ids.flatMap((id) => o.title?.(id) ?? []);
+        return { titles, others: ids.length - titles.length };
+      };
+      // Several keys only get one project, so what is true of the first is true of each.
+      const asked = accessPrompt(
+        changes.map(({ one }) => one),
+        ...[of(first.add), of(first.remove)],
+      );
+      if (!(await confirm(asked))) return file;
+      const mine = (one: KeyChange) =>
+        [one.added, one.removed].some((at) => at?.at === lastChange(one) && at.by === file.key);
+      for (const { one, add, remove } of changes) {
+        const to = "/v1/keys/projects";
+        const done = await send(file, "POST", to, changedAnswer, { id: one.id, add, remove });
+        const { projects } = done;
+        file = {
+          ...file,
+          agents: file.agents.map((agent) =>
+            agent.id === one.id ? { ...agent, projects } : agent,
+          ),
+        };
+        // The owner said yes to it here. What another computer did just before still shows.
+        hears(false, done.changes, mine);
+        save(file);
+      }
+      // It's done, also when the server can't be asked for the list right after it.
+      return who(file).catch((error) => {
+        if (error instanceof Removed) throw error;
+        return file;
+      });
     },
   };
   function joinedNow() {
@@ -661,6 +771,7 @@ export function joinedDesk(o: JoinedOptions) {
     },
   };
 }
+type Knows = (one: KeyChange) => boolean;
 const never: Confirm = async () => false;
 /** A computer as Hub shows it, whatever the server calls it. */
 const shown = <T extends { name: string }>(one: T): T => ({ ...one, name: withoutCode(one.name) });

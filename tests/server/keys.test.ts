@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { computerWords } from "../../apps/server/computers";
-import { keyWords, mostKeys, mostMade } from "../../apps/server/keys";
+import { keyWords, mostChanged, mostKeys, mostMade } from "../../apps/server/keys";
 import { serveWords } from "../../apps/server/serve";
-import { addressRange, isWithin } from "../../packages/contracts/keys";
+import { addressRange, isWithin, keysPath, mostProjects } from "../../packages/contracts/keys";
 import { hashOf, looksLikeKey, newAgentKey } from "../../packages/platform/agentKeys";
 import { newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "./fixtures/cloud";
 import { onTop } from "./fixtures/computer";
-import { keyWith } from "./fixtures/keys";
+import { isThere, keyWith } from "./fixtures/keys";
 import { type Original, original } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -271,6 +271,170 @@ describe.each(parts)("keys, over %s", (_, make) => {
     for (const from of ["192.0.2.9", "2001:db8::9"])
       expect(await ping(from)).toMatchObject({ status: 200 });
     expect((await lists())[0]).toMatchObject({ addresses: agent.sent.addresses, last: Date.now() });
+  });
+
+  /** A key gets projects and loses some, as a computer asks for it. */
+  const changes = (id: string, add: string[], remove: string[] = [], by = server.desk) =>
+    server.signed("POST", "/v1/keys/projects", { id, add, remove }, by);
+  const history = async () => (await server.signed("GET", keysPath)).changes;
+
+  test("a key gets a project or loses one, and its next call goes by that (PH-181)", async () => {
+    const second = await original();
+    try {
+      await server.copies(second);
+      const agent = await server.agent({ name: "Builder", level: "read", projects: [from.id] });
+      const [before] = await lists();
+      const opens = async () =>
+        good(await agent("projects")).projects.map(({ id }: { id: string }) => id);
+      const at = (projectId: string) => agent("inspect", { id: "GS-1", projectId });
+      expect(await at(second.id)).toMatchObject({ ok: false, reason: "unavailable" });
+      vi.setSystemTime(Date.now() + 60_000);
+      const added = { at: Date.now(), by: server.desk.key };
+      expect(await changes(agent.id, [second.id])).toEqual({
+        ...{ status: 200, ok: true, projects: [from.id, second.id] },
+        changes: [{ id: agent.id, project: second.id, added }],
+      });
+      expect(await opens()).toEqual([from.id, second.id]);
+      second.issue("Roof");
+      good(await server.sends(second));
+      expect(good(await at(second.id)).title).toBe("Roof");
+      // What it can do, for how long and who made it stay as they were.
+      const { last: _last, ...now } = (await lists())[0];
+      expect(now).toEqual({ ...before, projects: [from.id, second.id] });
+      // The owner's computers hear at once in which projects it is.
+      const { agents } = good(await server.signed("POST", "/v1/news", {}));
+      expect(agents).toMatchObject([{ id: agent.id, projects: [from.id, second.id] }]);
+      expect(await agent("claim", { id: "GS-1", projectId: second.id })).toMatchObject({
+        ok: false,
+      });
+      // The other way round, both in one step.
+      vi.setSystemTime(Date.now() + 60_000);
+      good(await changes(agent.id, [], [from.id]));
+      expect(await opens()).toEqual([second.id]);
+      expect(await at(from.id)).toEqual(await at("nowhere"));
+      expect(await at(from.id)).toMatchObject({ ok: false, why: keyWords.elsewhere });
+      expect((await server.agent({ projects: [from.id] })).id).not.toBe(agent.id);
+      good(await changes(agent.id, [from.id], [second.id]));
+      expect(await opens()).toEqual([from.id]);
+      // The host starts it anew, and it is as it was left.
+      server.restart();
+      expect(await opens()).toEqual([from.id]);
+    } finally {
+      second.close();
+    }
+  });
+
+  test("a change that can't be made changes nothing about the key (PH-181)", async () => {
+    const { id } = await server.agent({ projects: [from.id] });
+    const other = await server.agent({ projects: [from.id], ends: Date.now() + day });
+    const many = Array.from({ length: mostProjects }, (_, n) => `p-${n}`);
+    for (const one of many) isThere({ desk: server.about() }, one);
+    const before = await lists();
+    for (const [add, remove, why] of [
+      [[], [from.id], keyWords.none],
+      [["nowhere"], [], keyWords.projects],
+      // All of it or nothing.
+      [["p-0", "nowhere"], [from.id], keyWords.projects],
+      [many, [], keyWords.full],
+    ] as [string[], string[], string][])
+      expect(await changes(id, add, remove)).toMatchObject({ status: 409, why });
+    for (const value of [
+      { id },
+      { id, add: [], remove: [] },
+      { id, add: ["p-0"], remove: ["p-0"] },
+      { id, add: ["p-0", "p-0"], remove: [] },
+      { id, add: ["p-0"], remove: [], level: "coordinate" },
+      { id, add: ["p-0"], remove: [], ends: Date.now() + 300 * day },
+      { id: "x", add: ["p-0"], remove: [] },
+    ])
+      expect(await server.signed("POST", "/v1/keys/projects", value)).toMatchObject({
+        ...{ status: 400, why: serveWords.changing },
+      });
+    expect(await lists()).toEqual(before);
+    expect(await history()).toEqual([]);
+    // A key that is over stays as it was, whichever way it ended.
+    vi.setSystemTime(Date.now() + day);
+    good(await ends(id));
+    for (const one of [id, other.id, `key-${uuid()}`])
+      expect(await changes(one, ["p-0"])).toMatchObject({ status: 409, why: keyWords.gone });
+    expect((await lists()).map(({ projects }: { projects: string[] }) => projects)).toEqual([
+      ...[[from.id], [from.id]],
+    ]);
+  });
+
+  test("no key changes what a key is for, whatever its level (PH-181)", async () => {
+    isThere({ desk: server.about() }, "p-0");
+    const agent = await server.agent({ level: "coordinate", projects: [from.id] });
+    const value = { id: agent.id, add: ["p-0"], remove: [] };
+    const sent = { method: "POST", body: JSON.stringify(value) };
+    for (const headers of [new Headers(), { authorization: `Bearer ${agent.key}` }]) {
+      const asks = new Request(`${server.address}/v1/keys/projects`, { ...sent, headers });
+      expect((await server.ask(asks)).status).toBe(401);
+    }
+    const stranger = newComputerKey();
+    expect(await changes(agent.id, ["p-0"], [], stranger)).toMatchObject({ status: 401 });
+    // None of its tools names a key either.
+    const { result } = await server.speaks(agent.key, "tools/list");
+    expect(JSON.stringify(result.tools)).not.toContain("keys/projects");
+    expect((await lists())[0].projects).toEqual([from.id]);
+  });
+
+  test("every change is kept with its computer, also one that was undone (PH-181)", async () => {
+    const laptop = newComputerKey();
+    await server.joins(laptop, "Laptop");
+    good(await server.signed("POST", "/v1/computers/approve", { key: laptop.key, name: "Laptop" }));
+    isThere({ desk: server.about() }, "p-0");
+    const { id } = await server.agent({ projects: [from.id] });
+    expect(await history()).toEqual([]);
+    const added = { at: Date.now(), by: laptop.key };
+    good(await changes(id, ["p-0"], [], laptop));
+    vi.setSystemTime(Date.now() + 1_000);
+    // The same once more, as after an answer that was lost, is no change.
+    expect(await changes(id, ["p-0"], ["nowhere"])).toMatchObject({
+      changes: [{ id, project: "p-0", added }],
+    });
+    const removed = { at: Date.now(), by: laptop.key };
+    good(await changes(id, [], ["p-0"], laptop));
+    expect(await history()).toEqual([{ id, project: "p-0", added, removed }]);
+    // It outlasts the key and the computer.
+    good(await ends(id));
+    good(await server.signed("POST", "/v1/computers/remove", { key: laptop.key }));
+    expect(await changes(id, ["p-0"], [], laptop)).toMatchObject({
+      ...{ status: 401, why: computerWords.removed },
+    });
+    expect(server.keys().change({ id, add: ["p-0"], remove: [] }, laptop.key, 1)).toMatchObject({
+      ok: false,
+    });
+    expect(await history()).toEqual([{ id, project: "p-0", added, removed }]);
+    // A Hub from before this takes no answer with more in it than it knows, so it gets none.
+    expect(Object.keys(await server.signed("GET", "/v1/keys"))).toEqual(["status", "ok", "keys"]);
+  });
+
+  test("so many changes are made in a day, so that none can hide (PH-181)", async () => {
+    const many = Array.from({ length: mostProjects - 1 }, (_, n) => `p-${n}`);
+    for (const one of many) isThere({ desk: server.about() }, one);
+    const keys: string[] = [];
+    while (keys.length * many.length <= mostChanged)
+      keys.push((await server.agent({ projects: [from.id] })).id);
+    const [last = "", ...others] = keys.reverse();
+    for (const id of others) good(await changes(id, many));
+    expect(await changes(last, many)).toMatchObject({ status: 409, why: keyWords.changes });
+    // Removing them again doesn't help.
+    expect(await changes(others[0] ?? "", [], many)).toMatchObject({ why: keyWords.changes });
+    expect((await history()).length).toBe(others.length * many.length);
+    vi.setSystemTime(Date.now() + day);
+    good(await changes(last, many));
+    expect((await history()).length).toBe(keys.length * many.length);
+  });
+
+  test("a project that is deleted leaves every key, and that is no change of theirs", async () => {
+    isThere({ desk: server.about() }, "p-0");
+    const { id } = await server.agent({ projects: [from.id] });
+    good(await changes(id, ["p-0"]));
+    const [had] = await history();
+    server.keys().loses("p-0", server.desk.key, Date.now() + 1);
+    expect((await lists())[0].projects).toEqual([from.id]);
+    expect(await history()).toEqual([had]);
   });
 
   test("a removed computer makes and ends none, and what it made still shows", async () => {

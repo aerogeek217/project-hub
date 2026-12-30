@@ -28,11 +28,11 @@ export function doorOf(store: ProjectStore, access: Asks) {
     listed: () => store.listed(),
     keyed: (prefix: string) => store.keyed(prefix),
     page: (...said: Parameters<ProjectStore["page"]>) => store.page(...said),
-    /** `seen` is when the store for access last said that the key is good. */
+    /** `seen` is when the store for access last said that the key is good, and for this project. */
     asks: (agent: Agent, said: z.infer<typeof agentCall>, paid: Paid | undefined, seen: number) =>
       store.asks(agent, said, paid, {
         seen,
-        again: () => access.spend(agent.key, prices.again, Date.now()),
+        again: () => access.spend(agent.key, prices.again, Date.now(), [store.id]),
       }),
     add: (input: unknown, key: string) => ifIn(key, () => store.add(input, key)),
     copy: (...said: Parameters<ProjectStore["copy"]>) =>
