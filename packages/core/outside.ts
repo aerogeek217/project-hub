@@ -79,9 +79,12 @@ function searchFor(folder: string): RegExp | undefined {
     return inLink === part ? escaped(part) : `(?:${escaped(part)}|${escaped(inLink)})`;
   });
   const drive = disk && `(?:(?:mnt[\\\\/]+|cygdrive[\\\\/]+)?${disk}:?[\\\\/]+)`;
-  // A single name says nothing by itself, since a folder of the project can be called the same.
-  const front = all.length > 1 ? `${drive ?? ""}${drive ? "?" : ""}` : (drive ?? "^[\\\\/]*");
-  const text = `(?<![\\p{L}\\p{N}])[\\\\/]*${front}${names.join("[\\\\/]+")}(?![\\p{L}\\p{N}_-])`;
+  // A folder of the repository can be called the same. So one on a disk of Windows counts only behind
+  // that disk, unless it's among those of the people who use the computer, and a single name never
+  // counts by itself.
+  const counts = all.length > 1 && (!drive || /^users$/i.test(all[0] ?? ""));
+  const front = counts ? drive && `${drive}?` : (drive ?? "^[\\\\/]*");
+  const text = `(?<![\\p{L}\\p{N}])[\\\\/]*${front ?? ""}${names.join("[\\\\/]+")}(?![\\p{L}\\p{N}_-])`;
   return new RegExp(text, "iu");
 }
 const searches = new Map<string, readonly RegExp[]>();

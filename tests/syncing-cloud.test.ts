@@ -67,6 +67,28 @@ test("an agent keeps what it has when another computer writes on it", async () =
   await laptop.does(id, { type: "progress", id: mine, note: "Half of it" }, "Builder");
 });
 
+test("a file has one writer, also where a computer links a folder that is called the same", async () => {
+  const { desk, laptop, id } = await two();
+  const linked = {
+    ...{ id: crypto.randomUUID(), kind: "folder" as const, platform: "win32", fileId: "1" },
+    ...{ path: ["D:", "apps", "web"].join("\\"), rootDevice: "1", device: "1" },
+  };
+  const other = { version: 2 as const, requestId: crypto.randomUUID(), expectedRevision: 0 };
+  const fields = { title: "The website" };
+  laptop.store.save({ ...other, fields }, undefined, undefined, linked);
+  const resources = ["apps/web/main.tsx"];
+  const [door, seam] = [
+    await desk.does(id, { type: "create", fields: { ...paint, title: "The door", resources } }),
+    await desk.does(id, { type: "create", fields: { ...paint, title: "The seam", resources } }),
+  ];
+  await laptop.desk.look();
+  await laptop.does(id, { type: "claim", id: door, worker: builder, resources }, "Builder");
+  await desk.desk.look();
+  expect(itemIn(desk, id, door)?.resources).toEqual(resources);
+  const claim = { type: "claim", id: seam, worker: { kind: "Agent", name: "Tailor" }, resources };
+  await expect(desk.does(id, claim, "Tailor")).rejects.toMatchObject({ reason: "reserved" });
+});
+
 test("a hold from the cloud ends the wait of an agent here, and the project goes on", async () => {
   const all = await two();
   const { desk, laptop, id, item } = all;

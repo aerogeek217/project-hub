@@ -365,6 +365,27 @@ test("beside a linked folder, what lies next to it on the disk is known too", ()
     expect([text, pathIn(text, [linked])]).toEqual([text, undefined]);
 });
 
+describe("a linked folder that is called like one of the repository", () => {
+  const linked = ["D:", "apps", "web"].join("\\");
+  const [there] = ["x.ts"];
+  test.each([
+    [linked, there].join("\\"),
+    ["D:", "apps", "web", there].join("/"),
+    ["", "d", "apps", "web", there].join("/"),
+    ["d", "apps", "web", there].join("/"),
+    ["", "mnt", "d", "apps", "web", there].join("/"),
+    ["D:", "apps", "api", there].join("/"),
+  ])("is still found in %s", (text) => {
+    expect(pathIn(text, [linked])).toBe(0);
+  });
+  test.each(["apps/web/x.ts", "apps\\web\\x.ts", "site/apps/web/x.ts", "build of apps/web"])(
+    "isn't taken for the path %s in the repository",
+    (text) => {
+      expect(pathIn(text, [linked])).toBeUndefined();
+    },
+  );
+});
+
 test("every folder that a project links to is known, whichever project names it", async () => {
   const store = await openCatalog(":memory:");
   const linked = (title: string, path: string) =>
