@@ -163,6 +163,15 @@ export function setupWords(stopped: GithubStop) {
   return ["offline", "slow", "unreadable"].includes(stopped) ? `${said} Try again.` : said;
 }
 
+/** What an agent hears when GitHub gave nothing for its project's repository, with a key or without (PH-186). */
+export function linkStopped(why: Exclude<GithubStop, "changed">, repo: string) {
+  const account = accountOf(repo);
+  if (why === "missing")
+    return `GitHub doesn't show ${repo}. It's private, or it was renamed or deleted, and Hub has no key for ${account}. If it's private, the owner can add one: in the project's Details, open Git and GitHub, then choose Private repository. Nothing was linked.`;
+  const later = why === "limited" || why === "offline" || why === "slow";
+  return `${later ? `${stopWords[why]} Try again later.` : `${setupWords(why)} Tell the owner.`} Nothing was linked.`;
+}
+
 /**
  * The way on from a notice: allow reading, link a repository, fix the key, renew
  * one that still works, or set the repository up as private.

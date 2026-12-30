@@ -522,7 +522,7 @@ Open a project's **Details**, expand **Folders and repositories**, then choose *
 
 If a drive is away, go on in Hub, and refresh once it's back. Hub moves no folders. If you moved one, choose **Change link** and compare both paths. **Unlink** takes only the link away. Neither changes your files. Hub doesn't back up what is in the folders, so do that yourself.
 
-**Agents can link their own project's folder** without asking you, if it's a Git repository on this computer that no other project has. They can link its GitHub repository too. The project's history says which agent did it. They still need your yes to change or remove a link, or to link something again that you unlinked.
+Agents can link their own project's folder without asking you, if it's a Git repository on this computer that no other project has. They can link its GitHub repository too. The project's history says which agent did it. They still need your yes to change or remove a link, or to link something again that you unlinked.
 
 ## Import projects
 

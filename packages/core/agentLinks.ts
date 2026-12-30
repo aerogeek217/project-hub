@@ -1,7 +1,5 @@
 import type { LocationError } from "../contracts/locations";
-import type { GithubStop } from "../contracts/pulls";
-import { setupWords } from "./githubKey";
-import { problemWords, titled } from "./pulls";
+import { titled } from "./plainLine";
 import { listed, quoted } from "./requests";
 
 /*
@@ -77,17 +75,6 @@ export const repositorySaid = (now: "linked" | "already", repo: string) =>
 export const otherLinked = (linked: string) =>
   `This project is linked to ${linked} on GitHub, and only the owner changes that. If it's wrong, tell them. ${nothing}`;
 export const severalFound = (names: readonly string[]) => `${several(names)} ${nothing}`;
-/** Why GitHub gave nothing for a repository, asked with a key or without one. */
-export function repositoryStopped(why: GithubStop, repo: string) {
-  const account = repo.split("/")[0] ?? "";
-  if (why === "missing")
-    return `GitHub doesn't show ${repo}. It's private, or it was renamed or deleted, and Hub has no key for ${account}. If it's private, the owner can add one: in the project's Details, open Git and GitHub, then choose Private repository. ${nothing}`;
-  if (why === "changed") return linkWords.changed;
-  if (why === "limited" || why === "offline" || why === "slow")
-    return `${problemWords[why]} Try again later. ${nothing}`;
-  return `${setupWords(why)} Tell the owner. ${nothing}`;
-}
-
 const untouchedFiles = "Linking doesn't copy or change anything in this folder.";
 /** What the owner is asked when a folder or repository was unlinked before, or a removed project had it. */
 export const againPrompt = {

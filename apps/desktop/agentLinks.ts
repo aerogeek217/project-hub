@@ -17,9 +17,9 @@ import {
   linkWords,
   otherLinked,
   repositorySaid,
-  repositoryStopped,
   severalFound,
 } from "../../packages/core/agentLinks";
+import { linkStopped } from "../../packages/core/githubKey";
 import { duplicate, samePlace, tookOut } from "../../packages/core/locations";
 import { linkedRepo } from "../../packages/core/pulls";
 import { atOnce, type Through } from "../../packages/core/syncing";
@@ -88,7 +88,7 @@ const no = (reason: Refused["reason"], why: string): Refused => ({ ok: false, re
 const cancelled: Refused = { ok: false, reason: "cancelled" };
 /** What a stop at GitHub is called in the reply. For any other the owner has to look at their key. */
 const reasons: Partial<Record<GithubStop, Refused["reason"]>> = {
-  ...{ missing: "missing", changed: "conflict", limited: "limit" },
+  ...{ missing: "missing", limited: "limit" },
   ...{ offline: "offline", slow: "offline" },
 };
 
@@ -226,7 +226,8 @@ export function agentLinks(o: AgentLinksOptions) {
       };
       const stopped =
         open === "denied" ? await o.withKey({ projectId, revision, repo }, { agent, holds }) : open;
-      if (stopped) return no(reasons[stopped] ?? "inaccessible", repositoryStopped(stopped, repo));
+      if (stopped === "changed") throw new Conflict();
+      if (stopped) return no(reasons[stopped] ?? "inaccessible", linkStopped(stopped, repo));
       const project = store.get(projectId);
       if (!project) throw new Conflict();
       return { ok: true, project, says: repositorySaid("linked", repo) };
