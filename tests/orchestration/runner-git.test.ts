@@ -1082,6 +1082,20 @@ describe("no agent starts among settings that the work brought along", () => {
     link(join(dir, "elsewhere"), "other");
     await expect(again()).rejects.toThrow(refused("other"));
     rmSync(join(path, "other"));
+    if (process.platform !== "win32") {
+      // Git lists a link like a file, so it's looked at whatever is behind it. The owner's own is fine, and
+      // so is one to a file.
+      rmSync(join(dir, "elsewhere", ".git"), { recursive: true });
+      link(join(dir, "elsewhere"), "other");
+      await expect(again()).rejects.toThrow(refused("other"));
+      symlinkSync(join(dir, "elsewhere"), join(repo, "other"));
+      commit(repo, "A link of the owner");
+      expect(await again()).toBe(path);
+      rmSync(join(path, "other"));
+      link(join(dir, "elsewhere", settings), "other");
+      expect(await again()).toBe(path);
+      rmSync(join(path, "other"));
+    }
     const deep = `lib/${"x/".repeat(21)}`;
     mkdirSync(join(path, deep), { recursive: true });
     await expect(again()).rejects.toThrow("can't look through lib, in");

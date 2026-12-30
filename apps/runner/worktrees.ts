@@ -22,6 +22,7 @@ import {
   isEmpty,
   isSettings,
   isTooMuch,
+  leadsAway,
   pointerBytes,
   readPointer,
   settingsFolder,
@@ -593,7 +594,8 @@ export function worktrees(
           const own = !line.startsWith("?");
           const [, letter = "", kind = "", name = ""] =
             (own ? /^(.) (\d+) \w+ \d\t(.*)$/s : /^(\?) ()(.*)$/s).exec(line) ?? [];
-          return name ? { letter, name, module: kind === "160000" } : [];
+          const link = (!own || kind === "120000") && leadsAway(now, name);
+          return name ? { letter, name, link, module: kind === "160000" } : [];
         });
       };
       let all = await list();
@@ -607,9 +609,10 @@ export function worktrees(
       // Git lists a submodule like a file, and it isn't one of the owner's files.
       for (const { letter, name } of all)
         if (letter !== "?" && isSettings(name) && !theirs(name)) modules.add(name);
-      // Of another repository in there Git gives only the name, with a stroke behind it.
-      const others = all.flatMap(({ name, module }) =>
-        (module || name.endsWith("/")) && !isSettings(name) ? name.replace(/\/$/, "") : [],
+      // Of another repository in there Git gives only the name, with a stroke behind it. A link to a
+      // folder outside is no change if it's the owner's own.
+      const others = all.flatMap(({ name, module, link }) =>
+        (module || link || name.endsWith("/")) && !isSettings(name) ? name.replace(/\/$/, "") : [],
       );
       submodules = all.flatMap(({ name, module }) => (module ? name : []));
       there = { folder: now, listed: all.map(({ name }) => name), others };

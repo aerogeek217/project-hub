@@ -8,6 +8,7 @@ import {
   readFileSync,
   readlinkSync,
   type Stats,
+  statSync,
 } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
@@ -185,6 +186,21 @@ function staysIn(folder: string, path: string) {
   if (down >= 0 && words.slice(down).includes("..")) return false;
   const at = relative(folder, resolve(dirname(path), to));
   return !isAbsolute(at) && !at.split(sep).some((part) => part === ".." || /^\.git$|~/i.test(part));
+}
+/**
+ * Whether it is a link to a folder somewhere else, where an agent could find settings too. Git lists such
+ * a link like a file. Only for a junction of Windows it goes by what is behind it.
+ */
+export function leadsAway(folder: string, name: string) {
+  const path = join(folder, name);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() || staysIn(folder, path))
+    return false;
+  try {
+    return !!statSync(path, { throwIfNoEntry: false })?.isDirectory();
+  } catch {
+    // Nobody can say what is there, such as when it may not be opened.
+    return true;
+  }
 }
 /**
  * The settings anywhere in another repository in there. An agent finds those too once it works in it. Git
