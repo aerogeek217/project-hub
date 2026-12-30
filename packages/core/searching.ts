@@ -22,6 +22,15 @@ export type Findable = {
   passages: readonly Passage[];
   /** What a result says of it, worked out only for those that are shown. */
   row: () => object;
+  /** Where the owner's window opens it (PH-107). No agent gets this. */
+  of?:
+    | { item: string }
+    | { requirement: string }
+    | { document: string }
+    | { topic: string }
+    | undefined;
+  /** It is a question on an issue, so its title isn't the issue's. */
+  asks?: true;
 };
 /** So many words can be looked for at once. */
 export const wordsMost = 16;
@@ -600,6 +609,8 @@ type Match = {
   passage: Passage | undefined;
   /** Whether its title has any of the words. */
   titled: boolean;
+  /** Whether its title lacks some of them that another text of it has. */
+  partial: boolean;
   at: string;
 };
 /**
@@ -609,14 +620,31 @@ type Match = {
  * something only begins like it. What comes to the same goes by its date, the newest first.
  */
 export function ranked(things: readonly Findable[], typed: string) {
+  const steps = ranking(things, typed);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+/** So many characters are gone through between two places where it can wait or stop. */
+const stepMost = 300_000;
+/** The same in steps of a few milliseconds, for whoever has something else to do meanwhile. */
+export function* ranking(things: readonly Findable[], typed: string) {
   const names = things.map((thing) => thing.names.map(fold));
   const words = wordsOf(typed, new Set(names.flat()));
   const m = matcherOf(words.slice(0, wordsMost));
   if (!words.length || words.length > wordsMost) return { words, matches: [], m, weights: [] };
-  const read = things.map((thing) => ({
-    title: has(thing.title.text, m),
-    texts: thing.passages.map((passage) => has(passage.text, m)),
-  }));
+  const read: { title: Has; texts: Has[] }[] = [];
+  let gone = 0;
+  for (const { title, passages } of things) {
+    read.push({
+      title: has(title.text, m),
+      texts: passages.map((passage) => has(passage.text, m)),
+    });
+    gone += passages.reduce((sum, { text }) => sum + text.length, title.text.length);
+    if (gone < stepMost) continue;
+    gone = 0;
+    yield;
+  }
   const there = () =>
     read.map(({ title, texts }) => texts.reduce((all, one) => all | one.found, title.found));
   let union = there();
@@ -682,6 +710,7 @@ export function ranked(things: readonly Findable[], typed: string) {
       {
         ...{ thing, place, score, passage, titled: !!title.found, named: !!called[place] },
         all: all === 2 ** words.length - 1,
+        partial: (all & ~title.found & ~(called[place] as number)) !== 0,
         at: passage?.at ?? thing.title.at,
       },
     ];

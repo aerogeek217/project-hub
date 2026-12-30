@@ -706,6 +706,12 @@ function App() {
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
   );
+  const findTexts = useMemo(() => {
+    const find = window.portfolio?.find;
+    if (!find) return undefined;
+    const only = choice.size ? { projects: [...choice] } : {};
+    return (words: string) => find({ words, agentWork, ...only });
+  }, [choice, agentWork]);
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
   const keys = useRef({ nav, page, editing, removing, discovering });
@@ -1300,6 +1306,9 @@ function App() {
           openDetails={openDetails}
           openItem={openItem}
           searchDocs={findDocs}
+          searchTexts={findTexts}
+          chosen={choice.size > 0}
+          openTopic={(p, topic, message) => openTopic(p.id, topic, message)}
           openDoc={openDoc}
           openNote={openNote}
           openRequirement={openRequirement}

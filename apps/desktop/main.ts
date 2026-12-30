@@ -84,6 +84,7 @@ import { commitsSource } from "./commits";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
+import { findDesk } from "./find";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { joinedDesk } from "./joined";
@@ -905,6 +906,15 @@ app
           return picked.canceled ? undefined : picked.filePaths[0];
         },
       });
+      authorize(event);
+      return reply;
+    });
+    // The owner's search in what is written (PH-107). Renderer only, since it reads every project.
+    const finds = findDesk(store);
+    ipcMain.handle("portfolio:find", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const reply = await finds.request(args[0]);
       authorize(event);
       return reply;
     });

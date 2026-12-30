@@ -21,7 +21,7 @@ Read this first part, then the sections your change concerns:
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity and answering Claude Code |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
-| [A plan as a file](#a-projects-plan-as-a-file), [Removed projects](#removed-projects), [Saved state](#saved-state-of-a-project) | What the owner saves of a project, taking one out of Hub, and what Hub reads in place of a long history |
+| [The owner's search](#the-owners-search), [A plan as a file](#a-projects-plan-as-a-file), [Removed projects](#removed-projects), [Saved state](#saved-state-of-a-project) | What the search reads, what the owner saves of a project, taking one out of Hub, and what Hub reads in place of a long history |
 | [Hosted sync](#hosted-sync) | **Decided and built in part, and nothing syncs yet.** Projects the owner chooses, on a small server: what may leave a computer, keys for agents in the cloud, working offline, and what could go wrong |
 
 | Attack | What holds today | Before going further |
@@ -930,6 +930,10 @@ Turning links off ends all but the third.
 - Keep the profile private, Local State, sealed files and usage data included. Snapshots and exports leave those out. Programs that run as the same user can still reach the keys.
 - Removing a key doesn't revoke it. Revoke an exposed one at the provider. **Settings → AI providers** turns AI requests off.
 - A connection test sends the model ID and the key to the provider, after confirmation. Prices are estimates, so set a billing limit there. See [ADR 0020](docs/adr/0020-provider-settings.md).
+
+## The owner's search
+
+`portfolio:find` looks through the texts of every project that is in Hub, for the window alone (B230, PH-107). It is no client method, so an agent searches only over its own tool and within its grant. What it finds shows as text. It writes nothing, and what was read stays in memory for a minute at most.
 
 ## A project's plan as a file
 

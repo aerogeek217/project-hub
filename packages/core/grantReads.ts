@@ -113,6 +113,7 @@ function question(p: Project, r: Request, key: (id: string) => string): Findable
   const answer = choice ?? s?.note;
   return [
     {
+      ...{ of: { item: r.on }, asks: true },
       names: [r.id],
       title: { text: question, at: r.at },
       passages: [
@@ -151,6 +152,7 @@ function requirement(
   const has = new Set([record.title, record.statement, ...record.criteria.map((c) => c.text)]);
   const proposed = [next.title, next.statement, ...next.criteria.map((c) => c.text)];
   return {
+    of: { requirement: record.id },
     names: [
       ...(record.ref ? [record.ref] : []),
       ...prefixes.map((prefix) => `${prefix}-R${view.number}`),
@@ -180,13 +182,13 @@ function requirement(
  * Everything in a project that a grant may read, each thing with its texts, as a search looks
  * through them. What was written on an issue is with the issue it shows on now, as in `inspect`.
  * An answer that the owner took back isn't here, and nor is what it had made, until someone brings
- * that back (B166). `talkFailed` says that Hub couldn't read some of the discussions, so none of
+ * that back (B166). Without a `name` it is the owner who searches (PH-107). `talkFailed` says that Hub couldn't read some of the discussions, so none of
  * those is here.
  */
 export function findable(
   db: DiscussionShelf & { notes: Notes },
   p: Project,
-  grant: Pick<Grant, "write" | "full" | "reads"> & { name: string },
+  grant: Pick<Grant, "write" | "full" | "reads"> & { name: string | null },
   o: { place: Place; standing: (item: Item) => Standing | undefined },
 ): { things: Findable[]; talkFailed: boolean } {
   const reads = mayRead(grant);
@@ -222,6 +224,7 @@ export function findable(
       for (const one of said(t)) add(notes, on, one);
     } else
       elsewhere.push({
+        of: { topic: d.id },
         names: [d.id],
         title: subject,
         passages: said(t),
@@ -249,6 +252,7 @@ export function findable(
     }
     if (hold) texts.push({ text: hold, at: at.hold, ref: { in: "hold" } });
     return {
+      of: { item: id },
       names: [...prefixes.map((one) => formatKey(one, numbers.get(id), id)), id, key(id)],
       title: { text: title, at: at.title },
       passages: texts,
@@ -298,6 +302,7 @@ export function findable(
         .map((doc): Findable => {
           const at = p.history[doc.revision - 1]?.at ?? "";
           return {
+            of: { document: doc.id },
             names: [doc.id],
             title: { text: doc.title, at },
             passages: [{ text: doc.body, at, ref: { in: "document" } }],

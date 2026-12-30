@@ -4,6 +4,7 @@ import { type Access, type AccessState, session } from "./clients";
 import type { CommitsRequest, CommitsResult } from "./commits";
 import { keyId } from "./computers";
 import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
+import type { FindReply, FindRequest } from "./find";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { PlaceRequest, PlaceResult } from "./places";
@@ -369,6 +370,8 @@ export interface Portfolio {
   cover(id: string, key: string): Promise<string | null>;
   /** Saving a backup, and the folder for them (PH-158); desktop only, not a client method. */
   backups?(input: BackupRequest): Promise<BackupReply>;
+  /** The owner's search in what is written (PH-107); desktop only, not a client method. */
+  find?(input: FindRequest): Promise<FindReply>;
   /** A project's plan as a file (PH-144); desktop only, not a client method. */
   exportPlan?(input: PlanRequest): Promise<PlanReply>;
   /** Whether the saved states are what the histories give (B160); desktop only, not a client method. */

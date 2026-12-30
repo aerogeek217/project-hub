@@ -15,6 +15,7 @@ const api: Portfolio = {
   save: (input, jpeg) => ipcRenderer.invoke("portfolio:save", input, jpeg),
   cover: (id, key) => ipcRenderer.invoke("portfolio:cover", id, key),
   backups: (input) => ipcRenderer.invoke("portfolio:backups", input),
+  find: (input) => ipcRenderer.invoke("portfolio:find", input),
   exportPlan: (input) => ipcRenderer.invoke("portfolio:exportPlan", input),
   states: (input) => ipcRenderer.invoke("portfolio:states", input),
   notes: (input) => ipcRenderer.invoke("portfolio:notes", input),

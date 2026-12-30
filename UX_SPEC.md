@@ -90,6 +90,7 @@ The reader runs a few projects with AI agents. They know words such as issue, ep
 
 - It finds projects, item keys and titles, requirements by key, external ID or words of the title, and the commands of the menu and Settings. The names that pages had before still find them. An exact key opens an agent subtask too, whatever the switch says.
 - From three characters it also finds Hub's notes by title or type, and docs from linked folders by title, path or heading. It searches only the open project and those whose Docs were opened this session. At most four such rows follow, docs first. Only the newest answer shows, and it says while it is still searching.
+- From three characters, and once the owner has stopped typing for a moment, it finds what is written in descriptions, decisions, notes, questions and messages (PH-107). Those results stand last, under a heading of their own, each with the line that has the words, the project, the status and the date. One that is above by its title isn't there twice. What opens is the issue, or the message itself.
 - It never offers delete, move, launch or grant.
 
 **Saving and answering**
