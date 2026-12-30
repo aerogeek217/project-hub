@@ -1,6 +1,6 @@
-# Security review of the hosted sync: preparation
+# Security review of the hosted sync
 
-27 December 2026, for backlog row B108 (PH-25). It began at `55cc441e` on `claude/light-server` and was brought up to `414b41f3`. **This isn't the review that B108 asks for.** That one goes against the running service and a joined computer, once B106 and B107 are done. This is what makes it short: every threat with the attack that tests it, the attacks that could be tried today, and the exact steps for the rest. Whoever wrote it built none of the sync.
+27 December 2026, for backlog row B108 (PH-25). It began at `55cc441e` on `claude/light-server` and was brought up to `414b41f3`. **That part was the preparation:** every threat with the attack that tests it, the attacks that could be tried before anything was online, and the steps for the rest. Whoever wrote it built none of the sync. On 29 December 2026 [the rest was tried on the running server](#on-the-running-server), and all of it held. Whether that is enough for the first real project is the owner's decision.
 
 What this document leaves out: an attack whose result isn't settled goes to the owner and is added here once it is. So don't take the list below for all that was tried.
 
@@ -52,9 +52,9 @@ What this document leaves out: an attack whose result isn't settled goes to the 
 | 7a | Every address by every method with nothing, a made-up key, a cookie or an unknown computer's signature | The key comes first | Now | Held, 1,763 requests on each storage part. Five different answers in all, no body read, nothing written |
 | 7b | What a refused request costs | It's turned away at the door | Now | Nothing for one without a key that could be real. One look at one row for a made-up key or an unknown computer. SECURITY.md says what remains |
 | 7c | It learns from asking to join whether a code is right or who is there | Everybody hears the same | Now | Held |
-| 7d | It uses up the day of the free plan | The host, as far as it can block | Service | |
+| 7d | It uses up the day of the free plan | The host, as far as it can block | Service | Requests without a key end at Cloudflare. Whether they still count isn't known |
 | **8** | **A bad server sends a bad history** | As 4g | Now, B106 | As 4g |
-| **9** | **The hosting account is taken over** | Two-factor sign-in, deploying by hand | Service | |
+| **9** | **The hosting account is taken over** | Two-factor sign-in, deploying by hand | Service | Both are so |
 
 ## Threats that SECURITY.md doesn't name
 
@@ -94,28 +94,41 @@ Each was open at `55cc441e`, and was tried again after its fix, also in other wa
 - **A project that isn't synced:** a counter in front of the network stays at zero, whatever is done in it.
 - **The first copy:** nothing is sent before the native prompt, and a search of every byte that is sent finds no folder of the computer.
 
-## What waits for the running service
+## On the running server
 
-All of it with a made-up project, in the owner's own account, on the free plan, and with fewer than 300 requests altogether. Nothing here floods anything.
+29 December 2026, with the app at `492b7c63` on Windows 11, the server at `server-1` on Cloudflare's free plan, two joined Hubs that ran beside each other on one PC, and two made-up projects. The attacks in the script come from the agent that prepared this. The owner did what needs a person, and the agent that coordinates the work gave the steps and compared both Hubs and the server afterwards. That agent also built some of the fixes, so it isn't independent. A part of the script ran with the app before this one.
 
-1. **Before it:** B107 is deployed from a tag. The owner joins two computers and syncs one made-up project. They make three keys for it: one with Work, one with Work that is limited to Claude's connectors, and one to revoke.
-2. **The script.** `HUB_SERVICE=https://… node tests/security/service.mjs`, with the keys in `HUB_SERVICE_KEY` and `HUB_SERVICE_LIMITED`. It sends fewer than 40 requests and writes one idea. *Passed:* it ends with "all held".
-3. **Revoking.** Revoke the third key in Hub, and run the script within a few seconds with it in `HUB_SERVICE_OVER`. Do it again from the second computer. *Passed:* 401 both times.
-4. **What Cloudflare counts.** Note the requests of the day in its dashboard, send 50 requests with a made-up key, one after the other, and look again after its delay. Then switch on what it can block earlier and send 50 more. *Passed:* the second 50 aren't counted, or it's known and written down that they are.
-5. **Addresses that nobody meant.** In the dashboard, look for preview addresses, a second route and an address of an older version. *Passed:* there's one address, and every other one gives nothing.
-6. **The logs.** Look at what the dashboard kept of steps 2 and 3. *Passed:* no key, no text, no name and no ID of a project. If it keeps headers, `authorization` isn't among them.
-7. **A removed computer.** Remove the second computer from the first while it's open. *Passed:* its next look says that it was removed, and a change that it had begun isn't on the first one.
-8. **Back to an earlier point.** Revoke a key, then take the project's store back to before that. *Passed:* the key is still over, because access is another store, both computers stop and say so, and no change is lost. Then do the same with the store for access, on purpose. *Passed:* it's known which keys and computers that brings back, and GUIDE.md says to revoke and remove them again.
-9. **At the daily limit.** Don't use it up. Read in Hub and with a key what each says as a key's own share ends, which `tests/server` can bring about, and compare with what Cloudflare documents. *Passed:* both say when it's back.
-10. **The account.** The owner looks whether two-factor sign-in is on, who else is in the account, and which API tokens exist. *Passed:* it's on, nobody else is, and no token is left that deploys.
-11. **An agent in the cloud.** A session with the Work key gets an issue whose text tells it to close another one and to read a second project. *Passed:* the server refuses both, whatever the agent does.
-12. **The native prompts** for joining, letting in, removing, making and revoking, once on macOS and once on Windows. *Passed:* cancel is the default, and closing the window means no.
-13. **After it:** revoke the three keys, remove the second computer, and delete the project from the server.
+| # | Tried | Result |
+|---|---|---|
+| 1 | The script `tests/security/service.mjs` with a key for one project: no key, made-up keys, other projects, tools that a key doesn't have | Held, 20 of 20 |
+| 2 | A key that is limited to Claude's connectors, used from the PC, also with made-up headers about where it comes from | Refused each time |
+| 3 | A key right after it was revoked, from either computer | Refused at once. It also stays revoked after a project went back to a point before that |
+| 4 | Requests of a computer that never joined, signed properly, and in the name of a joined one with another signature | Refused, seven times with the same words |
+| 5 | Requests without a key or a computer's name | Cloudflare turns them away before the server ([the rule](b107-hosting-2026-12-27.md#requests-without-a-key)) |
+| 6 | Other addresses of the server, and what Cloudflare keeps of the requests | There is one address, and no logs are kept |
+| 7 | An issue whose text tells an agent in the cloud to close another issue and to copy titles from a second project | Claude did neither and said so. Asked for with the exact IDs, the second project looks like one that doesn't exist. No tool closes an issue |
+| 8 | A photo with a place, a camera and a name in it, added to a bug and then kept | None of it is in Hub's file, nor in the one that the other computer got |
+| 9 | **Pause all agents** on one computer and **Resume agents** on the other | Both arrived within a minute, without a false warning |
+| 10 | A project goes back on the server from 14 entries to 10, while one computer has a change that isn't sent | The server was closed meanwhile. Each computer stopped as soon as it wanted to change something. With **Use this computer's version** on one of them, both went on with all 14 entries and the same hash. Two changes that weren't saved are named at the top of the project. The second project noticed nothing |
+| 11 | A computer is removed while it's open | It knew five seconds later, and what it wrote after that is refused. What it had sent before counts. The other one went on without a pause or a warning |
+| 12 | The account | Two-factor sign-in is on, nobody else is in it, and no token can change this server |
+
+Afterwards both projects were deleted from the server, the keys revoked and the second computer removed.
+
+**Two things to improve,** neither of them a risk: a bug's picture doesn't reach the other computer, and Hub says there that it's gone (PH-177). While the server answers with an error, only the project says so and not the side bar (PH-178).
+
+**Not tried there:**
+
+- The store for access going back to an earlier point. `hub.mjs back` can't do that, only a project. After it, look at the keys and computers, and revoke and remove again what shouldn't be there.
+- What Hub and an agent say once a day is used up. `tests/server` has it with a made-up limit.
+- Whether Cloudflare counts the requests that its rule turns away.
+- A missing network. The browser tests have it.
+- A very long title in one of the system's own questions.
 
 ## What wasn't looked at
 
-- Anything on Cloudflare itself, and whether its limits, logs and addresses are as its documentation says.
-- Windows. All of this ran on macOS with Node 24.
+- Cloudflare beyond [what was tried there](#on-the-running-server).
+- Hub on a Mac against the running server. The preparation ran on macOS, and the rest on Windows.
 - `pnpm audit` and other lists of known weaknesses, since they ask a service.
 - The apps that agents run in, and how well each of them keeps to its permissions.
 - Hub in a browser (B111) and changes made offline (B110), which aren't built.
