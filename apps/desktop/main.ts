@@ -92,6 +92,7 @@ import { manageLocation } from "./locations";
 import { newsTo } from "./news";
 import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
+import { programIn, runProgram } from "./programs";
 import { projectsDesk, saveReply } from "./projects";
 import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
@@ -104,6 +105,19 @@ import { savedStates } from "./states";
 import { type SyncDesk, syncDesk } from "./sync";
 import { syncSwitch } from "./syncSwitch";
 import { workflowStore } from "./workflow";
+
+// Another app may have meant to start one of Hub's programs and not Hub (PH-146). This comes first, so
+// that the Hub that is open hears nothing of it, and before anything of a profile is read.
+const program = programIn(
+  process.argv,
+  app.isPackaged ? process.resourcesPath : __dirname,
+  process.defaultApp ? 2 : 1,
+);
+if (program) {
+  if ("run" in program) process.exit(runProgram(program.run));
+  console.error(program.wrong);
+  process.exit(1);
+}
 
 const smoke = process.argv.includes("--smoke");
 /** What a smoke run chooses in place of the system's window: a folder of its own (B145). */
@@ -189,12 +203,16 @@ app
       width: 1240,
       height: 840,
       show: !smoke,
+      // A smoke run shows its window at times, and nobody is to see it.
+      ...(smoke ? { opacity: 0, skipTaskbar: true } : {}),
       autoHideMenuBar: true,
       webPreferences: {
         preload: join(__dirname, "preload.cjs"),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        // Behind other windows the page's timers would run once a second.
+        backgroundThrottling: !smoke,
       },
     });
     // Each part of Hub below tidies up once when the window closes. With Electron's own listener
@@ -205,10 +223,6 @@ app
     store.onSaved(() => news());
     // The page's own title would hide which profile this window shows.
     win.on("page-title-updated", (event) => event.preventDefault());
-    app.on("second-instance", () => {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     function authorize(event: IpcMainInvokeEvent) {
@@ -226,6 +240,12 @@ app
     // What the page has yet to save holds the window (B60), and closing it may leave Hub open, if
     // the owner chose that (B118). It hears of a close after the one above.
     let windowSeen = (_seen: boolean) => {};
+    // A smoke run may be on a computer where somebody works, so it stays behind what they do (PH-146).
+    if (smoke) {
+      win.show = win.showInactive;
+      win.focus = () => {};
+      win.setIgnoreMouseEvents(true);
+    }
     const stay = background({
       win,
       app,
@@ -256,7 +276,7 @@ app
     // ADR 0066). Only the copy the owner uses every day listens: no preview, test or smoke run.
     const openLink = linksToPage(win.webContents, () => {
       stay.show();
-      if (process.platform === "darwin") app.focus({ steal: true });
+      if (process.platform === "darwin" && !smoke) app.focus({ steal: true });
     });
     const links = linkDesk({
       profile,

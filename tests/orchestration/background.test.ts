@@ -95,7 +95,7 @@ test("while it's on, closing hides the window, and the menu, the dock or a secon
   for (const back of [
     () => d.menu()?.open(),
     () => d.app.emit("activate"),
-    () => d.app.emit("second-instance"),
+    () => d.app.emit("second-instance", {}, ["C:\\Project Hub\\Project Hub.exe"]),
   ]) {
     d.close();
     expect(d.state).toMatchObject({ destroyed: false, visible: false });
@@ -105,6 +105,25 @@ test("while it's on, closing hides the window, and the menu, the dock or a secon
   expect(d.seen).toEqual([false, true, false, true, false, true]);
   // It says so once, not at every close.
   expect(d.state.told).toBe(1);
+});
+
+test("an app that starts the client in a wrong way leaves the window where it is (PH-146)", () => {
+  const d = desk();
+  const shown = vi.spyOn(d.win, "show");
+  const front = vi.spyOn(d.win, "focus");
+  const exe = "C:\\Project Hub\\Project Hub.exe";
+  for (const argv of [
+    [exe, "C:\\Project Hub\\resources\\client.cjs", "mcp", "--grant-file", "C:\\agents\\a.grant"],
+    // Chromium may put its own words first.
+    [exe, "--allow-file-access-from-files", "C:/Project Hub/resources/Client.cjs", "mcp"],
+    [exe, "/Applications/Project Hub.app/Contents/Resources/hook.cjs", "/data/approvals"],
+  ])
+    d.app.emit("second-instance", {}, argv);
+  expect([shown.mock.calls, front.mock.calls]).toEqual([[], []]);
+  // The owner's own second start still brings it to the front, also with a profile.
+  d.app.emit("second-instance", {}, [exe]);
+  d.app.emit("second-instance", {}, [exe, "--profile=preview"]);
+  expect([shown.mock.calls.length, front.mock.calls.length]).toEqual([2, 2]);
 });
 
 test("Quit quits, from the menu bar and from the system (B118)", () => {
