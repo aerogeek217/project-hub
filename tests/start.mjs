@@ -7,7 +7,9 @@ import { join, resolve } from "node:path";
 
 /*
  * Starts the built desktop app as a smoke run and reads what it asked the network for, which must be
- * nothing (B90, S01). Chromium writes that down itself, also what goes past the page's own rules.
+ * nothing (B90). Chromium writes that down itself, also what goes past the page's own rules.
+ * This finds requests that nobody planned. It is no rule against downloads: Hub may fetch something
+ * as it starts, and whoever builds that names it here, so that it doesn't count (PH-116).
  * What follows the file's name goes to the app: node tests/start.mjs --lang=nl
  * Then it starts the app as another app does that wants Hub's client and leaves out
  * ELECTRON_RUN_AS_NODE=1, while a Hub is open (PH-146). That Hub is a stand-in with a folder of its own.
