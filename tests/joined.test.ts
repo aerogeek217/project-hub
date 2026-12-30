@@ -476,10 +476,10 @@ test("a code isn't taken from the title of a project, however much the server gi
   const other = waiting(await hub("Laptop").join()).code;
   desk.heard([`The code of Tower is ${its}`]);
   expect(await desk.ask({ type: "approve", code: its })).toMatchObject({ stop: "inName" });
-  desk.heard(Array.from({ length: 4_000 }, (_, n) => `Project ${n}`));
+  desk.heard(Array.from({ length: 6_000 }, (_, n) => `Project ${n}`));
   expect(await desk.ask({ type: "approve", code: its })).toMatchObject({ stop: "inName" });
   // No honest server gives so many, and Hub doesn't begin to forget the first ones.
-  desk.heard(Array.from({ length: 1_000 }, (_, n) => `Boat ${n}`));
+  desk.heard(Array.from({ length: 1_300 }, (_, n) => `Boat ${n}`.padEnd(400, " to")));
   for (const code of [its, other])
     expect(await desk.ask({ type: "approve", code })).toMatchObject({ stop: "inName" });
 });

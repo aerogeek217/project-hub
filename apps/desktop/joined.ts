@@ -274,16 +274,21 @@ export function joinedDesk(o: JoinedOptions) {
     computers.filter(({ key }) => key !== mine && !seen.includes(key));
   /** The names and titles that the server gave since Hub started, also those it doesn't list any more. */
   const given = new Set<string>();
-  /** No honest server gives so many. Hub takes no code after that, so that none is forgotten. */
-  const givenMost = 5_000;
+  /** So many letters no honest server gives. Hub takes no code after that, so that none is forgotten. */
+  const givenMost = 500_000;
+  let letters = 0;
   function heard(names: Iterable<string>) {
-    for (const name of names) if (given.size < givenMost) given.add(name);
+    for (const name of names) {
+      if (letters >= givenMost || given.has(name)) continue;
+      given.add(name);
+      letters += name.length;
+    }
   }
   /** Whether the server could have put a code in front of the owner, who should read it over there. */
   function isGiven(code: string, { computers, agents, name, key }: JoinedFile): boolean {
     const known = o.trust?.()?.view(name, key)?.computers ?? [];
     const names = [...given, ...[...computers, ...agents, ...known].map((one) => one.name)];
-    return given.size >= givenMost || holdCode(names, code);
+    return letters >= givenMost || holdCode(names, code);
   }
   const freshAgents = ({ agents, seenAgents }: JoinedFile) =>
     agents.filter(({ id }) => !seenAgents.includes(id));

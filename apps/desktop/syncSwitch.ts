@@ -164,7 +164,8 @@ export function syncSwitch(o: SwitchOptions) {
         const isHere = sync.syncedAt(id) && { text: syncFailed.alone };
         const text = (no && ended(no, id)) ?? isHere;
         return {
-          ...{ id, title: withoutCode(title), ...text },
+          // No title in Hub is longer, and the server could give many that are.
+          ...{ id, title: withoutCode(title.slice(0, 160)), ...text },
           ...(prefix ? { key: prefix } : {}),
           ...(home ? { computer: withoutCode(home.name) } : {}),
         };
