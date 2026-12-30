@@ -188,15 +188,16 @@ function staysIn(folder: string, path: string) {
   return !isAbsolute(at) && !at.split(sep).some((part) => part === ".." || /^\.git$|~/i.test(part));
 }
 /**
- * Whether it is a link to a folder somewhere else, where an agent could find settings too. Git lists such
- * a link like a file. Only for a junction of Windows it goes by what is behind it.
+ * Whether it is a link to a folder somewhere else that is another repository or has settings in it. Git
+ * lists such a link like a file. Only for a junction of Windows it goes by what is behind it.
  */
 export function leadsAway(folder: string, name: string) {
   const path = join(folder, name);
   if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() || staysIn(folder, path))
     return false;
   try {
-    return !!statSync(path, { throwIfNoEntry: false })?.isDirectory();
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
+    return readdirSync(path).some((one) => one.toLowerCase() === ".git" || isSettings(one));
   } catch {
     // Nobody can say what is there, such as when it may not be opened.
     return true;

@@ -609,8 +609,8 @@ export function worktrees(
       // Git lists a submodule like a file, and it isn't one of the owner's files.
       for (const { letter, name } of all)
         if (letter !== "?" && isSettings(name) && !theirs(name)) modules.add(name);
-      // Of another repository in there Git gives only the name, with a stroke behind it. A link to a
-      // folder outside is no change if it's the owner's own.
+      // Of another repository in there Git gives only the name, with a stroke behind it. A link to
+      // one outside is no change if it's the owner's own.
       const others = all.flatMap(({ name, module, link }) =>
         (module || link || name.endsWith("/")) && !isSettings(name) ? name.replace(/\/$/, "") : [],
       );

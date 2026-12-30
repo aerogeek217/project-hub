@@ -1083,8 +1083,8 @@ describe("no agent starts among settings that the work brought along", () => {
     await expect(again()).rejects.toThrow(refused("other"));
     rmSync(join(path, "other"));
     if (process.platform !== "win32") {
-      // Git lists a link like a file, so it's looked at whatever is behind it. The owner's own is fine, and
-      // so is one to a file.
+      // It counts for its settings too, without a repository. The owner's own link is fine, and so is one
+      // to a file.
       rmSync(join(dir, "elsewhere", ".git"), { recursive: true });
       link(join(dir, "elsewhere"), "other");
       await expect(again()).rejects.toThrow(refused("other"));
@@ -1532,9 +1532,7 @@ describe("no agent starts among settings that the work brought along", () => {
     mkdirSync(join(dir, "plain"));
     symlinkSync(join(dir, "plain"), join(path, "plain"), "junction");
     expect(await again()).toBe(path);
-    // Elsewhere than on Windows Git takes a link for a file, and lists nothing behind it.
-    const windows = process.platform === "win32" ? [["sub"], ["sub", "deep"]] : [];
-    for (const at of [...windows, ["sub", ".claude"]]) {
+    for (const at of [["sub"], ["sub", "deep"], ["sub", ".claude"]]) {
       const link = join(path, ...at);
       mkdirSync(join(link, ".."), { recursive: true });
       const to = join(dir, "elsewhere", at.at(-1) === ".claude" ? ".claude" : "");
