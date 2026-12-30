@@ -102,6 +102,12 @@
 .sheet .sheet-work>.ip-body{max-width:820px;margin-inline:0;padding:18px 22px 28px;gap:16px}
 .sheet h2{padding:0;border:0;font-size:21px;font-weight:700;line-height:1.28;letter-spacing:-.3px;text-wrap:balance}
 .sheet .panel-text{font-size:15px;line-height:1.55}
+/* What was written with Markdown keeps its bullets and the room between its parts. */
+:is(.ip,.sheet) .md ul{list-style:disc}
+:is(.ip,.sheet) .md :is(ul,ol){padding-left:22px}
+:is(.ip,.sheet) .md li.md-task{list-style:none}
+:is(.ip,.sheet) .md>:is(p,ul,ol,pre,h4,h5,h6,.md-table)+*{margin-top:10px}
+:is(.ip,.sheet) .md li+li{margin-top:4px}
 .sheet .sheet-text{display:grid;gap:5px}
 .sheet .sheet-ask{font-size:17px;font-weight:650;line-height:1.35}
 .sheet .sheet-tries{display:grid;gap:4px;padding:10px 14px;border-left:3px solid var(--line);border-radius:0 8px 8px 0;background:#f4f6f5}

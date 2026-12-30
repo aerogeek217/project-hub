@@ -30,6 +30,10 @@ for (const width of [1280, 390])
     await expect(issue(page)).toContainText("It whistles at once.");
     await expect(issue(page).getByText("whistle()")).toHaveCount(0);
     await expect(issue(page).locator("hr")).toHaveCount(0);
+    // A list looks like one.
+    const list = issue(page).locator(".md ul").first();
+    await expect(list).toHaveCSS("list-style-type", "disc");
+    await expect(list).toHaveCSS("padding-left", "22px");
     await page.screenshot({ path: `test-results/for-agents-${width}.png` });
     await fold.locator("summary").click();
     await expect(issue(page).getByText("whistle()")).toBeVisible();
