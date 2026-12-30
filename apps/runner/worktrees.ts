@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
@@ -15,14 +16,18 @@ import {
   type Files,
   filesIn,
   inside,
+  isBlob,
   isSettings,
   isTooMuch,
+  type Kept,
   settingsFolder,
+  sha256,
   TooMuch,
 } from "./agentFiles";
 import { command, type Reply } from "./command";
 import { findProgram } from "./find";
 import { askPrograms, gitEnv, gitWords, nowhere, type Programs, programsIn, shown } from "./git";
+import { fill, type Large, LargeError, pointerBytes, readPointer, stored } from "./large";
 import { branchOf } from "./programs";
 import type { ProjectSettings } from "./settings";
 
@@ -121,12 +126,12 @@ const commitIn = async (git: Git, folder: string, ref: string) => {
   return ok ? out.trim() : undefined;
 };
 const head = (branch: string) => `refs/heads/${branch}`;
-/** Whether nothing in a worktree is uncommitted. When Git can't say, it isn't clean. */
-async function clean(git: Git, path: string, off: string[]) {
+/** What isn't committed in a worktree, a line for each. Nothing when Git can't say. */
+async function uncommitted(git: Git, path: string, off: string[]): Promise<string[] | undefined> {
   // To look into a submodule Git would go by the settings in there.
-  const how = ["--porcelain", "--untracked-files=all", "--ignore-submodules=dirty"];
+  const how = ["--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=dirty"];
   const { ok, out } = await git(path, [...off, "status", ...how]);
-  return ok && !out.trim();
+  return ok ? out.split("\0").filter(Boolean) : undefined;
 }
 /**
  * Whether a file of attributes has a line like this one. An agent can write anything there and name
@@ -170,22 +175,59 @@ async function files(git: Git, folder: string, commit: string): Promise<Files> {
   return filesIn(out);
 }
 /**
- * A commit needs a filter when some file has one that the settings know, such as Git LFS. Without it
- * that file would be wrong in the worktree, so there is none then. An unknown one Git leaves out too.
+ * What small files of the project have in them, by hash. Those that are larger or gone are left out.
+ * `null` is for one that has something else in it than its hash says, which Git doesn't notice.
+ */
+async function smallFiles(git: Git, folder: string, hashes: string[]) {
+  const all = new Map<string, string | null>();
+  const ask = async (words: string[], names: string[]) => {
+    const o = { input: `${names.join("\n")}\n`, bytes: true };
+    const { ok, out } = await git(folder, ["cat-file", ...words], o);
+    if (!ok) throw new WorktreeError("Git can't read the files of the project.");
+    return out;
+  };
+  if (!hashes.length) return all;
+  const sizes = await ask(["--batch-check=%(objectname) %(objectsize)"], [...new Set(hashes)]);
+  const small = sizes.split("\n").flatMap((line) => {
+    const [name = "", size = ""] = line.split(" ");
+    return /^\d+$/.test(size) && Number(size) < pointerBytes ? name : [];
+  });
+  if (!small.length) return all;
+  let out = await ask(["--batch=%(objectname) %(objectsize)"], small);
+  while (out) {
+    const end = out.indexOf("\n");
+    const [name = "", size = ""] = out.slice(0, end).split(" ");
+    const text = out.slice(end + 1, end + 1 + Number(size));
+    if (end < 0 || !/^\d+$/.test(size))
+      throw new WorktreeError("Git can't read the files of the project.");
+    all.set(name, isBlob(Buffer.from(text, "latin1"), name) ? text : null);
+    out = out.slice(end + 2 + Number(size));
+  }
+  return all;
+}
+/**
+ * A commit needs a filter when some file has one that the settings know. Without it that file would be
+ * wrong in the worktree, so there is none then. An unknown one Git leaves out too. What Git LFS does
+ * the runner can do itself, so those files are given back.
  */
 async function withoutFilters(git: Git, folder: string, commit: string, has: Files) {
   const { filters, off } = await programs(git, folder);
-  if (!filters.size || !has.size) return off;
+  if (!filters.size || !has.size) return { off, lfs: [] };
   const ask = ["check-attr", "-z", `--source=${commit}`, "--stdin", "filter"];
   const { ok, out } = await git(folder, ask, { input: [...has.keys()].join("\0") });
   if (!ok) throw new WorktreeError("Git can't say which filters the project's files need.");
   // Three words for each file: its name, `filter` and which one.
-  const needs = out.split("\0").find((word, i) => i % 3 === 2 && filters.has(word));
+  const words = out.split("\0");
+  const needs = words.find((word, i) => i % 3 === 2 && filters.has(word) && word !== "lfs");
   if (needs !== undefined)
     throw new WorktreeError(
       `Some files need the Git filter “${shown(needs)}”. The runner starts no filters, because an agent could have changed them, and without it those files would be wrong.`,
     );
-  return off;
+  // Among the settings of agents a pointer always is one, whatever the attributes say by now.
+  const isLfs = (name: string, i: number) =>
+    i % 3 === 0 && !!name && (words[i + 2] === "lfs" || isSettings(name));
+  const lfs = filters.has("lfs") ? words.filter(isLfs) : [];
+  return { off, lfs };
 }
 
 /** `never` are the folders where agents work, the projects' own among them. */
@@ -201,6 +243,116 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       throw new WorktreeError(
         `The worktree of ${key} is only half made. docs/runner.md says how to remove it.`,
       );
+  };
+  /** Where the project's own Git data is, on this computer. */
+  const commonOf = async (folder: string) => {
+    const ask = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    const { ok, out } = await git(folder, ask);
+    const at = out.trim();
+    if (!ok || (windows && !/^[a-z]:[\\/]/i.test(at)))
+      throw new WorktreeError("Git can't say where the project's .git folder is.");
+    return at;
+  };
+  /** The large files among these, each of which the project has. Otherwise the owner reads which it hasn't. */
+  const largeOf = async (
+    folder: string,
+    names: string[],
+    has: Files,
+    branch: string,
+  ): Promise<Large[]> => {
+    const texts = await smallFiles(
+      git,
+      folder,
+      names.flatMap((name) => has.get(name) ?? []),
+    );
+    const all: Large[] = [];
+    for (const name of names) {
+      const text = texts.get(has.get(name) ?? "");
+      // The settings are compared with the commit in the worktree, and the owner reads which it is.
+      if (text === null && !isSettings(name))
+        throw new WorktreeError(
+          `The pointer that Git LFS needs for ${shown(name)} isn't in the project's .git folder as it was committed.`,
+        );
+      const to = readPointer(text ?? "");
+      if (to === "odd")
+        throw new WorktreeError(
+          `The runner can't read what Git LFS keeps for ${shown(name)}, because it's in an old or unusual form.`,
+        );
+      if (to) all.push({ name, ...to });
+    }
+    if (!all.length) return all;
+    const common = await commonOf(folder);
+    const [first, ...more] = all.filter((one) => !stored(common, one));
+    if (first)
+      throw new WorktreeError(
+        `A large file isn't on this computer yet: ${shown(first.name)}${more.length ? ` and ${more.length} more` : ""}. Run git lfs fetch origin ${branch} in the project's folder.`,
+      );
+    return all;
+  };
+  /** There as long as the large files of a worktree are still being copied. No agent was in there yet. */
+  const pending = (path: string) => join(root, `.large-${basename(path)}`);
+  /** Before Git makes a worktree that needs large files. */
+  const mark = (path: string, large: Large[]) => {
+    try {
+      if (large.length) writeFileSync(pending(path), "", { mode: 0o600 });
+      else rmSync(pending(path), { force: true });
+    } catch {
+      throw new WorktreeError(`The runner can't write in ${root}. See if the disk is full.`);
+    }
+  };
+  /** Puts the large files into a worktree in which nobody has worked. */
+  const withLarge = async (folder: string, key: string, path: string, large: Large[]) => {
+    const [file, part] = [pending(path), `${pending(path)}.part`];
+    try {
+      const common = large.length ? await commonOf(folder) : "";
+      await fill({ folder: path, common, part }, large, stopped.signal);
+      rmSync(file, { force: true });
+    } catch (error) {
+      rmSync(part, { force: true, maxRetries: 3 });
+      const why = new WorktreeError(
+        error instanceof LargeError
+          ? `The large file ${shown(error.message)} isn't what was committed, so nobody starts in the worktree of ${key}.`
+          : `The runner can't copy the large files into the worktree of ${key}. See if the disk is full.`,
+      );
+      why.made = true;
+      throw why;
+    }
+  };
+  /** The same for one that is there already, if that was ended in the middle. */
+  const goOnFilling = async (folder: string, key: string, path: string, at: string) => {
+    if (!existsSync(pending(path))) return;
+    const has = await files(git, folder, at);
+    const { lfs } = await withoutFilters(git, folder, at, has);
+    await withLarge(folder, key, path, await largeOf(folder, lfs, has, branchOf(key)));
+  };
+  /**
+   * Without its filter Git takes a large file for changed, since the commit only has its pointer.
+   * Whether that is all: each is the very file that its pointer names, and the project has it too. Gives
+   * how they are, to see later on that they still are, or nothing.
+   */
+  const onlyLarge = async (folder: string, path: string, at: string, lines: string[]) => {
+    const names = lines.map((line) => line.slice(3));
+    if (lines.some((line) => !line.startsWith(" M "))) return undefined;
+    const has = await files(git, folder, at);
+    const hashes = names.flatMap((name) => has.get(name) ?? []);
+    if (hashes.length < names.length) return undefined;
+    const texts = await smallFiles(git, folder, hashes);
+    const common = await commonOf(folder);
+    const looksOf = () =>
+      names.map((name) => {
+        const is = inside(path, name);
+        return is?.isFile() ? `${is.size} ${is.mtimeMs} ${is.ctimeMs} ${is.ino}` : "";
+      });
+    const before = looksOf();
+    for (const [i, name] of names.entries()) {
+      const to = readPointer(texts.get(has.get(name) ?? "") ?? "");
+      if (!before[i] || !to || to === "odd" || !stored(common, to)) return undefined;
+      if (!before[i].startsWith(`${to.size} `)) return undefined;
+      if ((await sha256(join(path, name), stopped.signal).catch(() => "")) !== to.oid)
+        return undefined;
+    }
+    const still = () => looksOf().every((one, i) => one === before[i]);
+    return still;
   };
   type Began = { at: string; files: Files };
   const leftOut = (name: string, where: string, stays: boolean) =>
@@ -444,7 +596,10 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     const commit =
       at ?? (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
     try {
-      if (!commit || !(await asCommitted(path, await files(git, folder, commit)))) return false;
+      const common = await commonOf(folder);
+      const kept = (one: Kept) => !!stored(common, one);
+      if (!commit || !(await asCommitted(path, await files(git, folder, commit), kept)))
+        return false;
       await rm(path, { recursive: true, force: true });
       return true;
     } catch {
@@ -494,6 +649,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
         if (here?.branch === branch) {
           const at = (await commitOf(folder, branch)) ?? head(base);
           await sameSettings(project, key, at, path);
+          await goOnFilling(folder, key, path, here.head ?? at);
           return path;
         }
         throw new WorktreeError(
@@ -508,8 +664,10 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       const from = there ?? (await commitOf(folder, head(base)));
       if (!from) throw new WorktreeError(`The project's folder has no branch ${base}.`);
       const has = await files(git, folder, from);
-      const off = await withoutFilters(git, folder, from, has);
+      const { off, lfs } = await withoutFilters(git, folder, from, has);
       await sameSettings(project, key, from, has);
+      const large = await largeOf(folder, lfs, has, there ? branchOf(key) : base);
+      mark(path, large);
       // With -f only when our own folder was deleted by hand and Git still knows it.
       const { ok } = await git(folder, [
         ...off,
@@ -520,6 +678,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       ]);
       if (!ok) throw new WorktreeError(`Git can't make a worktree for ${key}.`);
       await asMade(project, key, from, path, off);
+      await withLarge(folder, key, path, large);
       return path;
     },
     /**
@@ -536,20 +695,24 @@ export function worktrees(state: string, make = true, never: readonly string[] =
         const at = here?.head && (await commitOf(folder, here.head));
         if (at) {
           await sameSettings(project, key, at, path);
+          await goOnFilling(folder, key, path, at);
           return { path, at };
         }
         throw new WorktreeError(`There's already a folder where the review of ${key} would go.`);
       }
-      const at =
-        (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
+      const tip = await commitOf(folder, head(branchOf(key)));
+      const at = tip ?? (await commitOf(folder, head(base)));
       if (!at) throw new WorktreeError(`The project's folder has no branch ${base}.`);
       const has = await files(git, folder, at);
-      const off = await withoutFilters(git, folder, at, has);
+      const { off, lfs } = await withoutFilters(git, folder, at, has);
       await sameSettings(project, key, at, has);
+      const large = await largeOf(folder, lfs, has, tip ? branchOf(key) : base);
       making?.(at);
+      mark(path, large);
       const { ok } = await git(folder, [...off, "worktree", "add", "--detach", "--", path, at]);
       if (!ok) throw new WorktreeError(`Git can't make a worktree to review ${key}.`);
       await asMade(project, key, at, path, off);
+      await withLarge(folder, key, path, large);
       return { path, at };
     },
     /**
@@ -570,15 +733,24 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     async remove(made: Made, used = false): Promise<boolean> {
       const { path, folder, base, kind, at, key } = made;
       const all = await listed(git, folder);
-      if (!existsSync(path)) return true;
+      const gone = () => {
+        try {
+          rmSync(pending(path), { force: true });
+        } catch {
+          // The next worktree there begins with that.
+        }
+        return true;
+      };
+      if (!existsSync(path)) return gone();
       const here = all.find((w) => same(w.path, path));
-      if (!here) return removeRest(made);
+      if (!here) return (await removeRest(made)) && gone();
       // No longer what the runner made, so it isn't the runner's to remove.
       if (used || !here.head || !(await leadsTo(git, folder, path))) return false;
       const now = await commitOf(folder, here.head);
       // Git looks at the files once more before it removes them, by the settings in there.
       const { off } = await programs(git, path);
-      if (!now || !(await clean(git, path, off))) return false;
+      const lines = now && (await uncommitted(git, path, off));
+      if (!lines) return false;
       if (kind === "check") {
         if (now !== at) return false;
       } else {
@@ -587,8 +759,15 @@ export function worktrees(state: string, make = true, never: readonly string[] =
           if (!(await git(folder, ["merge-base", "--is-ancestor", commit, head(base)])).ok)
             return false;
       }
-      const words = [...off, "worktree", "remove", "--", path];
-      return (await git(folder, words, { whole: true })).ok;
+      const still = lines.length ? await onlyLarge(folder, path, now, lines) : undefined;
+      if (lines.length && !still) return false;
+      // With large files Git would refuse it, so the runner looks once more itself right before.
+      if (still) {
+        const again = await uncommitted(git, path, off);
+        if (again?.join("\0") !== lines.join("\0") || !still()) return false;
+      }
+      const words = [...off, "worktree", "remove", ...(still ? ["--force"] : []), "--", path];
+      return (await git(folder, words, { whole: true })).ok && gone();
     },
     /** Removes a coordinator's folder, unless something was put in it. */
     leave(run: string) {
@@ -614,7 +793,8 @@ export function worktrees(state: string, make = true, never: readonly string[] =
         return `The folder of project ${id} has no branch ${base}. Set base to its main branch.`;
       try {
         const has = await files(git, folder, at);
-        await withoutFilters(git, folder, at, has);
+        const { lfs } = await withoutFilters(git, folder, at, has);
+        await largeOf(folder, lfs, has, base);
         if (await tooMuch(folder, has)) throw new WorktreeError(tooMuchOn(base));
       } catch (error) {
         if (!(error instanceof WorktreeError)) throw error;

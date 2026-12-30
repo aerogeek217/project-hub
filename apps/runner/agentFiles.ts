@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  createReadStream,
   type Dir,
   lstatSync,
   opendirSync,
@@ -66,8 +67,8 @@ function withLf(data: Buffer) {
   return out.subarray(0, n);
 }
 /**
- * The hashes Git may have for a file: as it is, and with the line ends it has in a commit. A link has
- * only the first, and what is no file has none.
+ * The hashes Git may have for a file: as it is, with the line ends it has in a commit, and as Git LFS
+ * writes it there. A link has only the first, and what is no file has none.
  */
 function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   const link = is.isSymbolicLink();
@@ -75,12 +76,29 @@ function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   if (!link && !is.isFile()) return [];
   left.bytes -= is.size;
   if (left.bytes < 0) throw new TooMuch();
-  return link ? [linkHash(path, long)] : fileHashes(readFileSync(path), long);
+  if (link) return [linkHash(path, long)];
+  const as = readFileSync(path);
+  const oid = createHash("sha256").update(as).digest("hex");
+  return [...fileHashes(as, long), pointerHash({ oid, size: as.length }, long)];
 }
 /** Windows writes a link with its own strokes, and Git doesn't. */
 const linkHash = (path: string, long: boolean) =>
   hash(Buffer.from(readlinkSync(path).replaceAll(sep, "/")), long);
+/** A large file by its SHA-256 and its size, as Git LFS keeps it. */
+export type Kept = { oid: string; size: number };
+/** What a commit has of it instead, letter by letter. Git LFS itself writes nothing else. */
+export const pointerText = ({ oid, size }: Kept) =>
+  `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${size}\n`;
+/** The SHA-256 of a file, however large. */
+export async function sha256(path: string, signal?: AbortSignal): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const part of createReadStream(path, { signal })) hash.update(part);
+  return hash.digest("hex");
+}
 const fileHashes = (as: Buffer, long: boolean) => [as, withLf(as)].map((data) => hash(data, long));
+const pointerHash = (one: Kept, long: boolean) => hash(Buffer.from(pointerText(one)), long);
+/** Whether a file's hash is this one. */
+export const isBlob = (data: Buffer, name: string) => hash(data, name.length === 64) === name;
 const hash = (data: Buffer, long: boolean) =>
   createHash(long ? "sha256" : "sha1")
     .update(`blob ${data.length}\0`)
@@ -142,8 +160,13 @@ const isLong = (files: Files) => [...files.values()][0]?.length === 64;
 /**
  * Whether everything in a folder is a file of this commit, whatever its name is there, so that nothing
  * is lost with it. A large project can have many files, and the runner goes on with the rest meanwhile.
+ * `kept` says whether the project has a large file that the commit only points to.
  */
-export async function asCommitted(folder: string, files: Files): Promise<boolean> {
+export async function asCommitted(
+  folder: string,
+  files: Files,
+  kept: (one: Kept) => boolean,
+): Promise<boolean> {
   const known = new Set(files.values());
   const long = isLong(files);
   const look = async (path: string, top: boolean): Promise<boolean> => {
@@ -158,11 +181,15 @@ export async function asCommitted(folder: string, files: Files): Promise<boolean
         if (known.has(linkHash(at, long))) continue;
         return false;
       }
-      if (!is.isFile() || is.size > most.bytes) return false;
-      const data = await readFile(at);
-      // It only says where the worktree belonged.
-      if (top && name === ".git" && /^gitdir: .*\s*$/.test(data.toString("latin1"))) continue;
-      if (!fileHashes(data, long).some((one) => known.has(one))) return false;
+      if (!is.isFile()) return false;
+      if (is.size <= most.bytes) {
+        const data = await readFile(at);
+        // It only says where the worktree belonged.
+        if (top && name === ".git" && /^gitdir: .*\s*$/.test(data.toString("latin1"))) continue;
+        if (fileHashes(data, long).some((one) => known.has(one))) continue;
+      }
+      const one = { oid: await sha256(at), size: is.size };
+      if (!known.has(pointerHash(one, long)) || !kept(one)) return false;
     }
     return true;
   };
@@ -229,8 +256,8 @@ export function changedSettings(
     const known = was.filter((hash) => hash !== undefined);
     const found = is(name, known.length > 0);
     if (found ? known.some((hash) => found.includes(hash)) : was.includes(undefined)) continue;
-    // Two hashes are those of a file in a folder.
-    (found?.length === 2 ? unsure : changed).push(name);
+    // Only a file in a folder has more than one.
+    (found && found.length > 1 ? unsure : changed).push(name);
   }
   return { changed, unsure, unread: !!left.unread };
 }

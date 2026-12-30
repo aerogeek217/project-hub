@@ -8,7 +8,7 @@ It is optional. Hub works the same without it, and you can still work by hand or
 
 - Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
-- Git 2.41 or newer, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
+- Git 2.41 or newer, and each project in a Git repository on this computer. One with large files in Git LFS needs [those files on this computer](#large-files-in-git-lfs). A project whose files need another Git filter [can't be used](#what-git-starts).
 - A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
@@ -76,13 +76,23 @@ An agent's own commands don't look in the folder they run in either. So to run a
 
 The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It also takes the project's files as they were committed, whatever [`git replace`](https://git-scm.com/docs/git-replace) puts in their place. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
 
-- **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. So nothing starts there. If only the branch of one item needs a filter, only that item isn't started.
+- **A project whose files need a filter,** other than that of Git LFS, would have wrong files in its worktrees. So nothing starts there. If only the branch of one item needs a filter, only that item isn't started.
 - **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
 - **A partial clone** may lack files, and the runner's Git doesn't fetch them. Then it can't make the worktree. Fetch them yourself first.
 
 Line endings are as your settings say.
 
-**If the runner can't use one of your projects,** it leaves that one out, says why, and starts the others. Besides the two above that is a project whose folder is gone, isn't a Git repository or has no main branch, or one with [too many settings](#settings-that-the-work-changed) in its main branch. Put it right and start the runner again.
+**If the runner can't use one of your projects,** it leaves that one out, says why, and starts the others. Besides the two above that is a project whose folder is gone, isn't a Git repository or has no main branch, one with [too many settings](#settings-that-the-work-changed) in its main branch, or one whose [large files](#large-files-in-git-lfs) aren't on this computer. Put it right and start the runner again.
+
+### Large files in Git LFS
+
+With Git LFS a commit has only a pointer to each large file: its SHA-256 and its size. The file itself is in `.git/lfs/objects` of the project. The runner copies it from there into each worktree and checks that it is the very file that the commit names. It starts no `git-lfs` for that and downloads nothing. That program goes by the project's settings and its `.lfsconfig`, which can name programs and addresses, and an agent can write in both.
+
+- **If a file isn't on this computer,** nobody starts there, and the runner says which one it is. Get it with `git lfs fetch origin main` in the project's folder, or with the name of the item's branch. If you left some files out with `lfs.fetchexclude`, the runner needs those too.
+- **If you moved the files elsewhere** with `lfs.storage` or a link, the runner doesn't find them.
+- **Each worktree has its own copy,** so many large files need time and space on the disk.
+
+An agent's own Git uses Git LFS as always.
 
 ### Settings that the work changed
 
