@@ -206,9 +206,19 @@ export async function controlAI(
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
-  await result.body?.cancel();
+  const no = result.ok ? await result.body?.cancel() : await refusal(result);
   p.authorize();
-  return result.ok ? state(options) : { kind: "error", reason: "provider" };
+  return no ?? state(options);
+}
+
+/**
+ * Why a provider said no. A model it no longer has, or that the key can't use, is a 404 with both
+ * (PH-105), and OpenAI has a code for it as well. Nothing else of what it says is kept or shown.
+ */
+async function refusal(response: Response): Promise<DiscoveryResult> {
+  const said = await metadata(response, 65536).catch(() => undefined);
+  const gone = response.status === 404 || said?.error?.code === "model_not_found";
+  return { kind: "error", reason: gone ? "gone" : "provider" };
 }
 
 export async function ask(
@@ -438,10 +448,7 @@ async function paid(
       },
       body,
     });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      return { kind: "error", reason: "provider" };
-    }
+    if (!response.ok) return await refusal(response);
     result = await metadata(response).catch((error) => {
       if (broken(error)) throw error;
     });

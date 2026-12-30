@@ -41,6 +41,8 @@
 @media(max-width:780px){.attributes{grid-template-columns:minmax(0,1fr)}}
 .rates{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(110px,1fr));gap:10px}
 .providers article{display:grid;gap:12px;margin:0;padding:15px}
+.providers .old-model{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.providers .old-model p{flex:1 1 320px;margin:0;color:#8f4717;font-weight:570}
 .providers .reply{margin:0}
 .providers .reply p{margin:4px 0}
 .providers .gate{padding:5px 10px 5px 0}

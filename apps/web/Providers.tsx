@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import type { AIState, Discovery, Provider } from "../../packages/contracts/discovery";
+import { oldModel } from "../../packages/core/suggest";
 import { aiIs } from "./askedAI";
 import { discover } from "./catalog";
 
 /** Millionths of a dollar as "0.00" or "0.0123": no more digits than it needs. */
 const dollars = (micros: number) =>
   (micros / 1000000).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+
+/** A price as "0.10" or "0.125". */
+const price = (dollars: number) =>
+  dollars.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
 export function Providers() {
   const [state, set] = useState<AIState>();
@@ -36,11 +41,13 @@ export function Providers() {
           ? "Nothing was changed."
           : result.reason === "credential"
             ? "There's no key for this provider on the clipboard. Copy the key, then try again."
-            : result.reason === "provider"
-              ? "The connection doesn't work. Check the model and your API key."
-              : result.reason === "invalid"
-                ? "Check the model names, the prices and the limits."
-                : "That didn't work. Check your connection and that there's enough free disk space, then try again.",
+            : result.reason === "gone"
+              ? "The provider no longer has this model, or your key can't use it. Enter another model and its prices, then save the settings."
+              : result.reason === "provider"
+                ? "The connection doesn't work. Check the model and your API key."
+                : result.reason === "invalid"
+                  ? "Check the model names, the prices and the limits."
+                  : "That didn't work. Check your connection and that there's enough free disk space, then try again.",
       );
     }
     wait(false);
@@ -158,59 +165,86 @@ export function Providers() {
           Enter what the provider charges now, in US dollars for a million tokens. Hub only uses
           this to estimate the cost, so set a limit with the provider as well.
         </small>
-        {(["OpenAI", "Claude"] as const).map((provider) => (
-          <article key={provider}>
-            <div className="row">
-              <b>{provider === "Claude" ? "Anthropic Claude" : "OpenAI"}</b>
-              <small>{stored[provider] ? "Your key is saved" : "No key saved"}</small>
-            </div>
-            <div className="rates">
-              <label>
-                Model
-                <input name={provider} maxLength={100} required defaultValue={s[provider].model} />
-              </label>
-              {(["input", "output"] as const).map((k) => (
-                <label key={k}>
-                  {k === "input" ? "Input token price" : "Output token price"}
+        {(["OpenAI", "Claude"] as const).map((provider) => {
+          const old = oldModel(provider, s[provider]);
+          return (
+            <article key={provider}>
+              <div className="row">
+                <b>{provider === "Claude" ? "Anthropic Claude" : "OpenAI"}</b>
+                <small>{stored[provider] ? "Your key is saved" : "No key saved"}</small>
+              </div>
+              {old && (
+                <div className="old-model">
+                  <p>
+                    {old.says} {old.now.model} costs {price(old.now.input)} US dollars for a million
+                    input tokens and {price(old.now.output)} for a million output tokens.
+                  </p>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      disabled={dirty}
+                      onClick={() =>
+                        run({ action: "saveAI", settings: { ...s, [provider]: old.now } })
+                      }
+                    >
+                      Use {old.now.model}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="rates">
+                <label>
+                  Model
                   <input
-                    type="number"
-                    min={0.001}
-                    max={10000}
-                    step="any"
+                    name={provider}
+                    maxLength={100}
                     required
-                    name={provider + (k === "input" ? "In" : "Out")}
-                    defaultValue={s[provider][k]}
+                    defaultValue={s[provider].model}
                   />
                 </label>
-              ))}
-            </div>
-            <div className="actions">
-              <button
-                type="button"
-                disabled={!secure || dirty}
-                onClick={() => run({ action: "storeKey", provider })}
-              >
-                {stored[provider] ? "Replace key" : "Paste key"}
-              </button>
-              {stored[provider] && (
+                {(["input", "output"] as const).map((k) => (
+                  <label key={k}>
+                    {k === "input" ? "Input token price" : "Output token price"}
+                    <input
+                      type="number"
+                      min={0.001}
+                      max={10000}
+                      step="any"
+                      required
+                      name={provider + (k === "input" ? "In" : "Out")}
+                      defaultValue={s[provider][k]}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="actions">
                 <button
                   type="button"
-                  disabled={dirty}
-                  onClick={() => run({ action: "removeKey", provider })}
+                  disabled={!secure || dirty}
+                  onClick={() => run({ action: "storeKey", provider })}
                 >
-                  Remove key
+                  {stored[provider] ? "Replace key" : "Paste key"}
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={dirty || !s.enabled}
-                onClick={() => run({ action: "testAI", provider })}
-              >
-                Test connection
-              </button>
-            </div>
-          </article>
-        ))}
+                {stored[provider] && (
+                  <button
+                    type="button"
+                    disabled={dirty}
+                    onClick={() => run({ action: "removeKey", provider })}
+                  >
+                    Remove key
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={dirty || !s.enabled}
+                  onClick={() => run({ action: "testAI", provider })}
+                >
+                  Test connection
+                </button>
+              </div>
+            </article>
+          );
+        })}
         <small>
           {secure
             ? "Copy a key before you press Paste key or Replace key, because Hub takes it from the clipboard. Hub keeps your keys encrypted for your user account."
@@ -223,7 +257,7 @@ export function Providers() {
           <small role="status">
             {busy
               ? "Working…"
-              : message || (dirty ? "Save the settings before you change a key." : "")}
+              : message || (dirty ? "Save your changes before you use the other buttons." : "")}
           </small>
           <button className="primary" type="submit">
             Save settings

@@ -19,7 +19,7 @@ import {
   initialAI,
 } from "../packages/contracts/discovery";
 import { classify } from "../packages/core/discovery";
-import { fitted } from "../packages/core/suggest";
+import { fitted, oldModel } from "../packages/core/suggest";
 import { readPreview, scan } from "../packages/platform/discovery";
 import { readme } from "../packages/platform/readme";
 import { openCatalog } from "../packages/sqlite";
@@ -1361,6 +1361,9 @@ test("each kind of suggestion says the same of the same problem, and not that a 
     ["unusable", async () => Response.json(null)],
     ["unusable", async () => new Response("<html>")],
     ["unusable", async () => new Response(null)],
+    ["gone", async () => Response.json({ error: { type: "not_found_error" } }, { status: 404 })],
+    ["gone", async () => new Response("Not found", { status: 404 })],
+    ["gone", async () => Response.json({ error: { code: "model_not_found" } }, { status: 400 })],
     ["provider", async () => Response.json({}, { status: 401 })],
     ["provider", async () => Response.json({}, { status: 529 })],
   ];
@@ -1405,12 +1408,72 @@ test("each kind of suggestion says the same of the same problem, and not that a 
     db.close();
   }
   // Whatever may have to be paid says so, and none of it leads to a folder.
-  for (const reason of ["late", "unreached", "cut", "unusable", "provider"] as const) {
+  for (const reason of ["late", "unreached", "cut", "unusable", "gone", "provider"] as const) {
     const said = failure({ kind: "error", reason }, "Claude");
     expect(said).toBe(noSuggestion("Claude")[reason]);
     expect(said).toMatch(/Claude/);
-    expect(said).toMatch(/[Tt]ry again/);
+    expect(said).toMatch(/[Tt]ry again|Choose another model in Settings, under AI providers/);
     expect(said).not.toMatch(/folder|file/);
-    expect([reason, /still be charged/.test(said)]).toEqual([reason, reason !== "provider"]);
+    const free = reason === "provider" || reason === "gone";
+    expect([reason, /still be charged/.test(said)]).toEqual([reason, !free]);
+  }
+});
+
+test("Hub starts with current models, and says of a saved one that its provider turns it off (PH-105)", async () => {
+  const fresh = initialAI();
+  // Both think first, so Hub asks them to do little of it.
+  const { thinksLittle, saveSetting } = await import("../apps/desktop/housekeeping");
+  for (const provider of ["OpenAI", "Claude"] as const) {
+    expect(oldModel(provider, fresh[provider])).toBeUndefined();
+    expect(thinksLittle(provider, fresh[provider].model)).toBe(true);
+  }
+  expect([fresh.OpenAI, fresh.Claude]).toEqual([
+    { model: "gpt-6-luna", input: 0.1, output: 0.5 },
+    { model: "claude-haiku-5-5", input: 0.1, output: 0.5 },
+  ]);
+  const before = { model: "gpt-4.1-mini", input: 0.4, output: 1.6 };
+  const on = (day: string) => new Date(`${day}T09:00`).getTime();
+  expect(oldModel("OpenAI", before, on("2026-12-29"))).toEqual({
+    says: expect.stringMatching(/^OpenAI turns gpt-4\.1-mini off on .*2027.*\. After that,/),
+    now: fresh.OpenAI,
+  });
+  expect(oldModel("OpenAI", before, on("2027-01-13"))?.says).toContain("turns");
+  expect(oldModel("OpenAI", before, on("2027-01-14"))?.says).toMatch(
+    /^OpenAI turned gpt-4\.1-mini off on .*, so Hub gets no suggestions from it\.$/,
+  );
+  // Anthropic has given no day yet, only one before which it won't be.
+  const sonnet = { model: "claude-sonnet-4-6", input: 3, output: 15 };
+  for (const day of ["2026-12-29", "2027-06-01"])
+    expect(oldModel("Claude", sonnet, on(day))).toEqual({
+      says: expect.stringMatching(/^Anthropic has promised to keep claude-sonnet-4-6 only until /),
+      now: fresh.Claude,
+    });
+  // What the owner chose themselves is theirs.
+  expect(oldModel("Claude", { ...sonnet, model: "claude-opus-5-6" })).toBeUndefined();
+  expect(oldModel("Claude", { ...sonnet, model: "gpt-4.1-mini" })).toBeUndefined();
+
+  // Saved settings stay as they were, and the test of the connection says when the model is gone.
+  const profile = temp();
+  const file = join(profile, "housekeeping.json");
+  const saved = { ...fresh, enabled: true, OpenAI: before, Claude: sonnet };
+  saveSetting(file, saved);
+  const db = await openCatalog(":memory:");
+  let status = 404;
+  const call = discoverySession(
+    db,
+    undefined,
+    async () => Response.json({ error: { message: "No such model" } }, { status }),
+    { profile, key: () => `sk-${"o".repeat(28)}` },
+  );
+  const p = { authorize() {}, choose: async () => undefined, confirm: async () => true };
+  try {
+    expect(await call({ action: "ai" }, p)).toMatchObject({ settings: saved });
+    const check = { action: "testAI", provider: "OpenAI" };
+    expect(await call(check, p)).toEqual({ kind: "error", reason: "gone" });
+    status = 401;
+    expect(await call(check, p)).toEqual({ kind: "error", reason: "provider" });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(saved);
+  } finally {
+    db.close();
   }
 });

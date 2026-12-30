@@ -658,7 +658,7 @@ An issue has its project's priority unless you give it another.
 
 Hub can ask OpenAI or Claude for a title for an issue, for what a project's details could say, for categories, shared tags or a cover pattern. This costs money and is off until you turn it on. It never plans or builds anything.
 
-1. Open **Settings → AI providers**, select **Use AI**, choose a provider, and enter its model and prices. Set the **Daily request limit** and the **Daily budget (US cents)**. Zero allows none.
+1. Open **Settings → AI providers**, select **Use AI**, choose a provider, and enter its model and prices. Hub starts with gpt-6-luna and claude-haiku-5-5, which are cheap, and with what they cost on December 29, 2026. Compare that with the prices of [OpenAI](https://developers.openai.com/api/docs/pricing) and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing). Set the **Daily request limit** and the **Daily budget (US cents)**. Zero allows none.
 2. Choose what it may be used for: categories, tags, covers, titles for issues, a project's details. Then **Save settings**.
 3. Turn off clipboard history and sync, copy your key and choose **Paste key**. Hub keeps it encrypted. **Replace key** and **Remove key** change it here, but you have to revoke it with the provider yourself. **Test connection** checks only the key and the model's name, so it doesn't show whether a suggestion would work. It sends none of your data.
 
@@ -668,9 +668,11 @@ Under Import projects, select up to 25 and expand **Categorize selection with AI
 
 **Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it out, and nothing is saved until you save the project. If you choose another folder for a new project, suggestions about the first one go with it.
 
+Providers turn old models off after a while. If you saved the model Hub started with before, Settings says until when it works. The button beside it, **Use** with the name of a newer model, switches to that one and its prices. Nothing changes until you press it.
+
 Many models think before they answer, and you pay for that too. Hub asks for as little of it as it can and allows up to 4,096 tokens for thinking and answer together. The cost Hub shows you first is for all of them, so most requests cost less. If an answer is cut off there, Hub says so and uses none of it. Try again, or choose another model.
 
-When a suggestion fails, Hub says why: the provider refused it, took longer than a minute, couldn't be reached, or sent something Hub can't use. Each of these counts toward your limits, and unless the provider refused it, you may also be charged for it.
+When a suggestion fails, Hub says why: the provider refused it, no longer has the model, took longer than a minute, couldn't be reached, or sent something Hub can't use. Each of these counts toward your limits. In the last three cases you may also be charged for it.
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 

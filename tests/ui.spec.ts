@@ -1131,12 +1131,35 @@ test("desktop settings manage provider permissions with a synthetic bridge", asy
         },
       });
     },
-    { prefs: defaults(), ai: initialAI() },
+    {
+      prefs: defaults(),
+      // Saved with the model Hub started with before (PH-105).
+      ai: { ...initialAI(), OpenAI: { model: "gpt-4.1-mini", input: 0.4, output: 1.6 } },
+    },
   );
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.setViewportSize({ width: 1340, height: 1080 });
+  await page.clock.setFixedTime("2026-12-29T09:00:00Z");
   await page.goto("/");
   await openSettings(page, "AI providers");
+  // It says that the model goes away and what the new one costs, and changes nothing by itself.
+  const openAI = page.locator(".providers article").first();
+  await expect(openAI).toContainText(
+    "OpenAI turns gpt-4.1-mini off on January 14, 2027. After that, Hub gets no suggestions from it. gpt-6-luna costs 0.10 US dollars for a million input tokens and 0.50 for a million output tokens.",
+  );
+  await expect(openAI.getByLabel("Model")).toHaveValue("gpt-4.1-mini");
+  await openAI.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/providers-old-model.png" });
+  await page.getByLabel("Daily request limit").fill("12");
+  await expect(openAI.getByRole("button", { name: "Use gpt-6-luna" })).toBeDisabled();
+  await expect(page.getByText("Save your changes before you use the other buttons.")).toBeVisible();
+  await click("Save settings");
+  await openAI.getByRole("button", { name: "Use gpt-6-luna" }).click();
+  await expect(openAI.getByLabel("Model")).toHaveValue("gpt-6-luna");
+  await expect(openAI.getByLabel("Input token price")).toHaveValue("0.1");
+  await expect(openAI.getByLabel("Output token price")).toHaveValue("0.5");
+  await expect(openAI).not.toContainText("turns");
+  await expect(page.getByLabel("Daily request limit")).toHaveValue("12");
   await expect(page.getByLabel("Use AI")).not.toBeChecked();
   await page.getByLabel("Use AI").check();
   await page.getByLabel("Suggest covers").uncheck();

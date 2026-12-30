@@ -290,9 +290,11 @@ export const discoveryResult = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("error"),
     reason: z.enum([
-      // Why a provider was asked for a suggestion and none came: it refused, it took too long, nobody
-      // got through to it, or its answer was cut off or nothing Hub can use (PH-119).
+      // Why a provider was asked for a suggestion and none came: it refused, it doesn't have the model
+      // (PH-105), it took too long, nobody got through to it, or its answer was cut off or nothing
+      // Hub can use (PH-119).
       "provider",
+      "gone",
       "late",
       "unreached",
       "cut",

@@ -12,6 +12,7 @@ export const noSuggestion = (from: string): Partial<Record<Reason, string>> => (
   unreached: `Hub has no connection to ${from}. Check your internet connection, then try again. If your request got through, you may still be charged for it.`,
   cut: `${from}'s answer was too long and got cut off. Try again, or choose another model in Settings, under AI providers. ${charged}`,
   unusable: `${from} answered, but Hub can't use the answer. Try again, or choose another model in Settings, under AI providers. ${charged}`,
+  gone: `${from} no longer has this model, or your key can't use it. Choose another model in Settings, under AI providers.`,
   provider: `${from} refused this. Check your key, your balance there and whether the key can use this model. If all of that is fine, try again later.`,
   quota:
     "This could take you past today's limit. It starts again at midnight UTC, or you can raise it in Settings, under AI providers.",
