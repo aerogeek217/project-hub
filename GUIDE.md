@@ -136,6 +136,8 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 - **Agent subtasks** are hidden. Agents split work into small steps, and Hub shows you only a count, such as "Agent subtasks: 2 of 5 done, 1 blocked". Select **Show agent subtasks** to see them. It counts for the whole app, and is off again when Hub starts.
 - **To format text,** use Markdown in descriptions, notes, documents and what you write about a project. Links show their address and never open, and images show as `[image]`.
 
+**To take a project's plan along,** open its **Details** and choose **Export plan…** at the very end. Hub shows the text first: the open issues in full, what came of the finished ones, the decisions and the requirements. **Save as…** starts in the project's folder, and you can pick another place and name. Pictures you kept and attached files go in a folder next to it. Hub doesn't update the file later, so export it again when you need a newer one. Read it before you share it, since it has everything that you and your agents wrote in it. If the project's repository is public, everybody can read the plan once it is added there.
+
 **To remove a project,** open its **Details**, choose **Remove from Hub…** at the very end, and confirm. Neither you nor agents see the project any longer. An agent that had access to this project alone loses it.
 
 - **Your files stay where they are,** and Hub erases nothing. The project stays in Hub's file and in your backups, so removing one isn't a way to get rid of something private.

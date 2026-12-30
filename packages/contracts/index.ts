@@ -8,6 +8,7 @@ import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { PlaceRequest, PlaceResult } from "./places";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
+import type { PlanReply, PlanRequest } from "./plans";
 import { type Preferences, priorityKey, statusKey } from "./preferences";
 import { standing } from "./takenBack";
 import { type WorkCommand, workEvent } from "./work";
@@ -368,6 +369,8 @@ export interface Portfolio {
   cover(id: string, key: string): Promise<string | null>;
   /** Saving a backup, and the folder for them (PH-158); desktop only, not a client method. */
   backups?(input: BackupRequest): Promise<BackupReply>;
+  /** A project's plan as a file (PH-144); desktop only, not a client method. */
+  exportPlan?(input: PlanRequest): Promise<PlanReply>;
   /** Whether the saved states are what the histories give (B160); desktop only, not a client method. */
   states?(input: StateRequest): Promise<StateResult>;
   /** Long notes of a history, whole (B160); desktop only, since agents have reads of their own. */

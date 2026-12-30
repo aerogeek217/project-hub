@@ -64,6 +64,7 @@ import { claudeEntry, localFolders, localReader } from "../../packages/platform/
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
+import { readPicture } from "../../packages/sqlite/pictures";
 import { AgentRules } from "./agentRules";
 import {
   agentName,
@@ -91,6 +92,7 @@ import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { newsTo } from "./news";
 import { placeDesk } from "./places";
+import { planDesk } from "./planExport";
 import { chooseProfile, profileTitle } from "./profile";
 import { programIn, runProgram } from "./programs";
 import { projectsDesk, saveReply } from "./projects";
@@ -903,6 +905,30 @@ app
           return picked.canceled ? undefined : picked.filePaths[0];
         },
       });
+      authorize(event);
+      return reply;
+    });
+    // A project's plan as a file (PH-144, ADR 0206). Renderer only, not a client method.
+    const plans = planDesk({
+      ...{ project: store.get, lists: store.preferences, notes: store.notes },
+      discussions: (id) => store.discussions(id),
+      picture: (key) => readPicture(path, key),
+      documents: app.getPath("documents"),
+      async save(at) {
+        const picked = await dialog.showSaveDialog(win, {
+          title: "Save the plan",
+          defaultPath: at,
+          filters: [{ name: "Text (Markdown)", extensions: ["md"] }],
+          properties: ["showOverwriteConfirmation", "createDirectory", "dontAddToRecent"],
+        });
+        return picked.canceled ? undefined : picked.filePath;
+      },
+      show: shell.showItemInFolder,
+    });
+    ipcMain.handle("portfolio:exportPlan", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || smoke) throw Error("Invalid request");
+      const reply = await plans.request(args[0]);
       authorize(event);
       return reply;
     });

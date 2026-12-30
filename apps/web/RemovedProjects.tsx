@@ -5,6 +5,7 @@ import type { RemovedProject } from "../../packages/contracts/projects";
 import { moment } from "../../packages/core/dates";
 import { hadWords, type Leaves, removalWords } from "../../packages/core/projectRemoval";
 import { askProjects, wholeProjects } from "./catalog";
+import { canExport, ExportPlan } from "./ExportPlan";
 import { Named, Said } from "./Said";
 import { SureDialog } from "./SureDialog";
 import { showDialog } from "./showDialog";
@@ -41,9 +42,16 @@ export function RemoveProject({
   remove: () => void;
 }) {
   const [asks, ask] = useState(false);
+  const [exports, showExport] = useState(false);
   const words = removalWords(project, leaves);
   return (
-    <section className="project-remove" aria-label="Remove this project">
+    <section className="project-remove" aria-label="Export or remove this project">
+      {canExport() && (
+        <button type="button" className="soft" onClick={() => showExport(true)}>
+          Export plan…
+        </button>
+      )}
+      {exports && <ExportPlan project={project} close={() => showExport(false)} />}
       <button type="button" className="soft" onClick={() => ask(true)}>
         Remove from Hub…
       </button>
@@ -58,6 +66,21 @@ export function RemoveProject({
           more={[
             ...[words.what, words.back].map((text): ReactNode => text),
             ...words.agents.map(({ text, names }) => <Named key={text} text={text} name={names} />),
+            ...(canExport()
+              ? [
+                  <button
+                    type="button"
+                    className="soft"
+                    key="export"
+                    onClick={() => {
+                      ask(false);
+                      showExport(true);
+                    }}
+                  >
+                    Export its plan first…
+                  </button>,
+                ]
+              : []),
           ]}
           answer={(sure) => {
             ask(false);
