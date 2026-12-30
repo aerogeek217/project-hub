@@ -9,7 +9,8 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 function inIt({ open, done, decisions, files }: NonNullable<PlanReply["look"]>) {
   const parts = [
     open ? `${count(open, "open issue")} in full` : "",
-    done ? `what came of ${count(done, "finished one")}` : "",
+    done === 1 ? "the result of 1 finished issue" : "",
+    done > 1 ? `the results of ${done} finished issues` : "",
     decisions ? count(decisions, "decision") : "",
   ].filter(Boolean);
   const all =

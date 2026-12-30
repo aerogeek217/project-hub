@@ -47,7 +47,7 @@
 .folder-start .actions .soft{min-height:38px;padding:6px 14px;text-align:left}
 .folder-path{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
 .folder-path svg{flex:none;margin-top:3px}
-.export-plan{width:min(720px,94vw);max-height:92dvh}
+.export-plan{width:min(720px,94vw);max-height:92dvh;padding:22px 26px 20px}
 .export-plan[open]{display:flex;flex-direction:column;gap:10px}
 .export-plan h2,.export-plan p{margin:0}
 .export-plan p{line-height:1.5;overflow-wrap:anywhere}

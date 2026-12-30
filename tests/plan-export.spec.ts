@@ -36,7 +36,7 @@ for (const width of [1280, 390])
     await view(page).getByRole("button", { name: "Export plan…" }).click();
     const dialog = page.getByRole("dialog", { name: "Export plan" });
     await expect(dialog).toContainText(
-      "Hub writes the plan of Radio to a text file that anyone can read. It has 12 open issues in full, what came of 1 finished one and 5 decisions. 3 pictures and files go in a folder next to it.",
+      "Hub writes the plan of Radio to a text file that anyone can read. It has 12 open issues in full, the result of 1 finished issue and 5 decisions. 3 pictures and files go in a folder next to it.",
     );
     await expect(dialog).toContainText("If the repository is public, everyone can read the plan");
     await expect(dialog.locator("pre")).toContainText("with <b>no</b> meaning.");
