@@ -44,6 +44,8 @@ export const keyPattern = /^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/;
 export type View = {
   now: number;
   projects: ReadonlySet<string>;
+  /** Those that can't be used now. */
+  leftOut?: ReadonlySet<string>;
   worker: Service;
   reviewer?: Service;
   /** Items that a run is on now, or that a run has just left. */
@@ -118,6 +120,7 @@ export function candidates(v: View): { can: Candidate[]; not: Refusal[] } {
     // Without a key it can't be named, not even here.
     if (!keyPattern.test(row.key)) return;
     const refuse = (reason: string) => not.push({ key: row.key, why: reason });
+    if (v.leftOut?.has(row.projectId)) return refuse("its project is left out for now");
     if (!v.projects.has(row.projectId)) return refuse("its project isn't in your settings");
     if (v.busy.has(row.id)) return refuse("a run is on it already");
     if (before?.left !== undefined || before?.tell)

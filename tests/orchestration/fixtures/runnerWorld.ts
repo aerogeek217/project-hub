@@ -48,6 +48,8 @@ export type Shown = {
   cwd: string;
   env: Record<string, string>;
 };
+/** What the runner says at its end about the rest, which is only for the tests of that. */
+export const aboutRest = /^The runner (?:found nothing still running|didn't look whether)/;
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** Waits for something that another process does. */
 export async function until<T>(
@@ -210,11 +212,12 @@ export async function world(
   const deps = (change: Partial<System> = {}): Deps => ({
     settings,
     hub,
-    system: { ...system, ...change },
+    // What this computer runs is asked only by the tests of that. It takes a second on Windows.
+    system: { ...system, list: async () => [], ...change },
     trees: worktrees(state),
     now: () => clock,
     env: more.env ?? process.env,
-    say: (line) => void lines.push(line),
+    say: (line) => void (aboutRest.test(line) || lines.push(line)),
     wait: async (ms) => {
       // Time goes by faster here, so that a test needn't wait for the 20 seconds of grace.
       clock += ms;

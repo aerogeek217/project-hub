@@ -69,18 +69,31 @@ const allPrinted = () =>
   Promise.race([printed, new Promise<void>((done) => setTimeout(done, 1000).unref())]);
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** What has to be right before anything starts, in the owner's words. */
-async function wrongWith(settings: Settings, trees: Pick<Worktrees, "wrong">) {
+/**
+ * What has to be right before anything starts, in the owner's words. A project that can't be used is
+ * left out, and the others start. Without any there is nothing to do.
+ */
+async function usable(settings: Settings, trees: Pick<Worktrees, "wrong" | "withoutGit">) {
   for (const [name, { command }] of Object.entries(settings.services)) {
     const { why } = findProgram(command[0] ?? "", process.env, workFolders(settings));
     if (why)
-      return `${why} Put the full path of its .exe in services.${name}.command, or node and the full path of the program's own script.`;
+      throw new SettingsError(
+        `${why} Put the full path of its .exe in services.${name}.command, or node and the full path of the program's own script.`,
+      );
   }
+  const noGit = trees.withoutGit();
+  if (noGit) throw new SettingsError(noGit);
+  const wrong = new Map<Settings["projects"][number], string>();
   for (const project of settings.projects) {
-    const wrong = await trees.wrong(project);
-    if (wrong) return wrong;
+    const why = await trees.wrong(project);
+    if (why) wrong.set(project, why);
   }
-  return undefined;
+  if (!wrong.size) return settings;
+  const projects = settings.projects.filter((one) => !wrong.has(one));
+  if (!projects.length) throw new SettingsError([...wrong.values()].join("\n"));
+  for (const why of wrong.values())
+    say(`Left out: ${why} Once that's right, start the runner again.`);
+  return { ...settings, projects, leftOut: [...wrong.keys()] };
 }
 function introduce(settings: Settings) {
   const names = Object.keys(settings.services) as Service[];
@@ -115,10 +128,9 @@ async function main(argv: string[]): Promise<number> {
   const began = Date.now();
   const end = readLimit(given, began);
   if (given["dry-run"]) {
-    const settings = readSettings(resolve(given.settings));
-    const trees = worktrees(settings.state, false, workFolders(settings));
-    const wrong = await wrongWith(settings, trees);
-    if (wrong) throw new SettingsError(wrong);
+    const all = readSettings(resolve(given.settings));
+    const trees = worktrees(all.state, false, workFolders(all));
+    const settings = await usable(all, trees);
     introduce(settings);
     if (end !== undefined) say(limitLine(end, began, true));
     const state = given.forget ? emptyState() : readState(settings.state);
@@ -155,10 +167,9 @@ const read = (args: string[]) =>
     },
   }).values;
 
-async function run(settings: Settings, given: { once?: boolean; forget?: boolean }, end: number) {
-  const trees = worktrees(settings.state, true, workFolders(settings));
-  const wrong = await wrongWith(settings, trees);
-  if (wrong) throw new SettingsError(wrong);
+async function run(all: Settings, given: { once?: boolean; forget?: boolean }, end: number) {
+  const trees = worktrees(all.state, true, workFolders(all));
+  const settings = await usable(all, trees);
   const clock = { now: Date.now, wait, say };
   const runner = new Runner({
     settings,

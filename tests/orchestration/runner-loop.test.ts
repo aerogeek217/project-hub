@@ -6,7 +6,7 @@ import { preview } from "../../apps/runner/loop";
 import { system } from "../../apps/runner/processes";
 import { branchOf } from "../../apps/runner/programs";
 import { emptyState, lockState } from "../../apps/runner/state";
-import { worktrees } from "../../apps/runner/worktrees";
+import { WorktreeError, worktrees } from "../../apps/runner/worktrees";
 import type { Item } from "../../packages/contracts/work";
 import { dispatchAction, fieldsOf } from "../../packages/core/control";
 import { evil, evilMark, git, unlisted, until, type World, world } from "./fixtures/runnerWorld";
@@ -15,7 +15,7 @@ import { evil, evilMark, git, unlisted, until, type World, world } from "./fixtu
  * The runner's loop with made-up agents, a made-up repository, and Hub's real rules over its real
  * channel (B122, B123). The clock is the test's own, so nothing waits for minutes.
  */
-const slow = 30_000;
+const slow = 60_000;
 const minute = 60_000;
 /** A world that is always cleaned up. */
 const trial = (
@@ -609,53 +609,147 @@ trial("a folder that can't be listed holds up its own item and no other (B212)",
   }
 });
 
-trial("a worktree that was refused isn't made again at every look (B212)", async (w) => {
-  const id = w.add();
-  const settings = join(w.repo, ".claude", "settings.json");
-  mkdirSync(join(w.repo, ".claude"));
-  writeFileSync(settings, "{}\n");
-  const commit = (message: string) => {
-    git(w.repo, "add", "-f", ".");
-    git(w.repo, "commit", "-q", "--allow-empty", "-m", message);
-  };
-  commit("Settings");
-  // Git writes them in another way than they were committed, and the owner hasn't said so.
-  const own = join(w.repo, ".git", "info", "attributes");
-  mkdirSync(join(w.repo, ".git", "info"), { recursive: true });
-  writeFileSync(own, ".claude/* working-tree-encoding=UTF-16LE-BOM\n");
-  const trees = worktrees(w.state);
-  let made = 0;
-  const work: typeof trees.work = (...args) => {
-    made++;
-    return trees.work(...args);
-  };
-  const runner = w.runner({}, { trees: { ...trees, work } });
-  for (let n = 0; n < 5; n++) {
+trial(
+  "a worktree that was refused isn't made again until something is another (PH-176)",
+  async (w) => {
+    const id = w.add();
+    const settings = join(w.repo, ".claude", "settings.json");
+    mkdirSync(join(w.repo, ".claude"));
+    writeFileSync(settings, "{}\n");
+    const commit = (message: string) => {
+      git(w.repo, "add", "-f", ".");
+      git(w.repo, "commit", "-q", "--allow-empty", "-m", message);
+    };
+    commit("Settings");
+    // Git writes them in another way than they were committed, and the owner hasn't said so.
+    const own = join(w.repo, ".git", "info", "attributes");
+    mkdirSync(join(w.repo, ".git", "info"), { recursive: true });
+    writeFileSync(own, ".claude/* working-tree-encoding=UTF-16LE-BOM\n");
+    const trees = worktrees(w.state);
+    let made = 0;
+    const work: typeof trees.work = (...args) => {
+      made++;
+      return trees.work(...args);
+    };
+    const runner = w.runner({}, { trees: { ...trees, work } });
+    for (let n = 0; n < 5; n++) {
+      await runner.pass();
+      w.later(30_000);
+    }
+    expect(made).toBe(1);
+    expect(w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`))).toHaveLength(1);
+    for (let n = 0; n < 5; n++) {
+      w.later(60 * minute);
+      await runner.pass();
+    }
+    expect(made).toBe(1);
+    // The owner may have changed what they wrote there.
+    writeFileSync(own, "# Mine\n.claude/* working-tree-encoding=UTF-16LE-BOM\n");
     await runner.pass();
-    w.later(30_000);
-  }
-  expect(made).toBe(1);
-  expect(w.lines.filter((line) => line.startsWith(`${w.key(id)}: not started.`))).toHaveLength(1);
-  w.later(3 * 60_000);
-  await runner.pass();
-  await runner.pass();
-  expect(made).toBe(2);
-  // A new commit on the main branch or the item's can be the answer, so that isn't waited for.
-  writeFileSync(settings, "{ }\n");
-  commit("Other settings");
-  await runner.pass();
-  await runner.pass();
-  expect(made).toBe(3);
-  git(w.repo, "branch", "-f", branchOf(w.key(id)), "main");
-  await runner.pass();
-  await runner.pass();
-  expect(made).toBe(4);
-  rmSync(own);
-  commit("Nothing else");
-  await runner.pass();
-  expect(runner.running).toBe(1);
-  expect(made).toBe(5);
-});
+    await runner.pass();
+    expect(made).toBe(2);
+    // A new commit on the main branch or the item's can be the answer, so that isn't waited for.
+    writeFileSync(settings, "{ }\n");
+    commit("Other settings");
+    await runner.pass();
+    await runner.pass();
+    expect(made).toBe(3);
+    git(w.repo, "branch", "-f", branchOf(w.key(id)), "main");
+    await runner.pass();
+    await runner.pass();
+    expect(made).toBe(4);
+    rmSync(own);
+    commit("Nothing else");
+    await runner.pass();
+    expect(runner.running).toBe(1);
+    expect(made).toBe(5);
+  },
+);
+
+trial(
+  "a folder that was refused and couldn't be deleted goes later, and then the item starts (PH-176)",
+  async (w) => {
+    const trees = worktrees(w.state);
+    // It cleans up in its first pass, and then every ten minutes.
+    let path = "";
+    let tries = 0;
+    let open = true;
+    const work: typeof trees.work = async (...args) => {
+      tries++;
+      if (!open) return trees.work(...args);
+      // As Git leaves it when a program has something in there open.
+      mkdirSync(path);
+      writeFileSync(join(path, "readme.txt"), "made up\n");
+      const why = new WorktreeError("The runner can't read it.");
+      why.made = true;
+      throw why;
+    };
+    const runner = w.runner({}, { trees: { ...trees, work } });
+    await runner.pass();
+    const id = w.add();
+    path = trees.workPath(w.key(id));
+    await runner.pass();
+    expect(runner.state.worktrees).toMatchObject([{ path, kind: "work" }]);
+    open = false;
+    w.later(4 * minute);
+    await runner.pass();
+    expect([tries, existsSync(path)]).toEqual([1, true]);
+    w.later(7 * minute);
+    await runner.pass();
+    // It was in the way once more, and then it went.
+    expect([tries, existsSync(path)]).toEqual([2, false]);
+    w.later(6 * minute);
+    await runner.pass();
+    expect(tries).toBe(3);
+    await w.agents(1);
+    expect(git(path, "branch", "--show-current")).toBe(branchOf(w.key(id)));
+  },
+);
+
+trial(
+  "a review's folder is noted down before it's made (PH-176)",
+  async (w) => {
+    const id = w.add();
+    const trees = worktrees(w.state);
+    const kept = join(w.state, "runner.json");
+    let noted: unknown[] = [];
+    const check: typeof trees.check = (project, key, run, making) =>
+      trees.check(project, key, run, (at) => {
+        making?.(at);
+        const path = trees.checkPath(key, run);
+        noted = [
+          existsSync(path),
+          JSON.parse(readFileSync(kept, "utf8")).worktrees.at(-1),
+          path,
+          at,
+        ];
+      });
+    const runner = w.runner({}, { trees: { ...trees, check } });
+    await runner.pass();
+    const [worker] = await w.agents(1);
+    if (!worker) throw Error();
+    await w.claims(worker.run, id);
+    await w.reviews(worker.run, id);
+    w.does(worker.run, { exit: 0 });
+    await w.ended(runner);
+    await runner.pass();
+    await w.agents(2);
+    const [there, note, path, at] = noted;
+    expect(there).toBe(false);
+    expect(note).toMatchObject({ path, at, kind: "check", id });
+    expect(runner.state.worktrees.filter((one) => one.path === path)).toHaveLength(1);
+  },
+  {
+    level: "delegated",
+    settings: ({ command, grants }) => ({
+      services: {
+        claude: { command, grantFile: grants.Runner },
+        codex: { command, grantFile: grants.Checker },
+      },
+      roles: { worker: "claude", reviewer: { service: "codex" } },
+    }),
+  },
+);
 
 trial(
   "a coordinator runs when little is ready, one at a time, and not again without a change (B123)",

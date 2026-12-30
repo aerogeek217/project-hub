@@ -506,6 +506,95 @@ describe("no agent starts among settings that the work brought along", () => {
     write(settings, "{}\n", path);
     expect(await again()).toBe(path);
   });
+  test(
+    "a main branch that has too much itself says so, before anything is made",
+    async () => {
+      for (let n = 0; n < 500; n++) write(`.claude/skills/${n}/SKILL.md`, `${n}\n`);
+      commit(repo, "Many skills, each in a folder");
+      const says =
+        "The branch main itself has more than 1,000 files, 20 MB or 20 folders in each other in .claude and the other folders with settings that agents start with, and the runner doesn't compare that many. Move what isn't a setting out of there, such as large files.";
+      expect(await trees.wrong(project())).toBe(`The runner can't work in project p1. ${says}`);
+      const refusal = await again().catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ message: says, made: false, stays: true });
+      expect(git(repo, "branch", "--list", "hub/*")).toBe("");
+      // One folder less is few enough.
+      rmSync(join(repo, ".claude", "skills", "499"), { recursive: true });
+      commit(repo, "Fewer");
+      expect(await trees.wrong(project())).toBeUndefined();
+      const path = await again();
+      expect(await again()).toBe(path);
+      write(".claude/large.bin", Buffer.alloc(21_000_000));
+      commit(repo, "A large one");
+      expect(await trees.wrong(project())).toContain(says);
+      // In a worktree from before it's said in the same way.
+      const own = Buffer.alloc(21_000_000);
+      write(".claude/large.bin", own, path);
+      await expect(again()).rejects.toThrow(says);
+    },
+    slow,
+  );
+  test(
+    "what Git left of a worktree goes, if every file is one of the commit's",
+    async () => {
+      write("sub/deep/b.txt", "one\ntwo\n");
+      commit(repo, "More");
+      const { path, at } = await review();
+      const about = { folder: repo, base: "main", key: "PS-1", id: "1", path, at };
+      const made = { ...about, kind: "check" } as const;
+      // One that is still a worktree, and used, stays.
+      expect(await trees.remove(made, true)).toBe(false);
+      if (process.platform === "win32") {
+        // As it happens: a program works in there. It ends by itself if the test doesn't end it.
+        const wait = "console.log('ready'); setTimeout(() => {}, 60000)";
+        const child = spawn(process.execPath, ["-e", wait], { cwd: join(path, "sub", "deep") });
+        await once(child.stdout, "data");
+        expect(() => git(repo, "worktree", "remove", "--force", path)).toThrow();
+        expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
+        expect(await trees.remove(made, true)).toBe(false);
+        expect(existsSync(path)).toBe(true);
+        child.kill();
+        await once(child, "exit");
+      } else rmSync(join(repo, ".git", "worktrees"), { recursive: true });
+      mkdirSync(join(path, "sub", "deep"), { recursive: true });
+      write("sub/deep/b.txt", "one\r\ntwo\r\n", path);
+      for (const [name, text] of [
+        ["mine.txt", "mine\n"],
+        ["a.txt", "changed\n"],
+        ["sub/.git", "gitdir: x\n"],
+      ] as const) {
+        write(name, text, path);
+        expect([name, await trees.remove(made, true)]).toEqual([name, false]);
+        expect(readFileSync(join(path, name), "utf8")).toBe(text);
+        rmSync(join(path, name));
+      }
+      // Nothing is looked for behind a link, and nothing there is deleted.
+      const elsewhere = join(dir, "elsewhere");
+      write("a.txt", "made up\n", elsewhere);
+      symlinkSync(elsewhere, join(path, "link"), "junction");
+      expect(await trees.remove(made, true)).toBe(false);
+      rmSync(join(path, "link"));
+      expect(await trees.remove({ ...made, path: elsewhere }, true)).toBe(false);
+      expect(readdirSync(elsewhere)).toEqual(["a.txt"]);
+      expect(await trees.remove(made, true)).toBe(true);
+      expect(existsSync(path)).toBe(false);
+      symlinkSync(elsewhere, path, "junction");
+      expect(await trees.remove(made, true)).toBe(false);
+      expect(readdirSync(elsewhere)).toEqual(["a.txt"]);
+      rmSync(path);
+    },
+    slow,
+  );
+  test("settings in another repository inside the worktree count too", async () => {
+    const path = await again();
+    git(dir, "clone", "-q", repo, join(path, "lib"));
+    write("lib/.claude/CLAUDE.md", "Text\n", path);
+    expect(await again()).toBe(path);
+    write("lib/.claude/settings.json", "{}\n", path);
+    await expect(again()).rejects.toThrow(refused("lib/.claude/settings.json"));
+    rmSync(join(path, "lib", ".claude"), { recursive: true });
+    write("lib/.mcp.json", "{}\n", path);
+    await expect(again()).rejects.toThrow(refused("lib/.mcp.json"));
+  });
   /** Commits a file just as it is said here, whatever Git would make of it. */
   const exactly = (name: string, text: string) =>
     git(repo, "update-index", "--add", "--cacheinfo", `100644,${blob(text)},${name}`);
@@ -905,7 +994,7 @@ describe("no agent starts among settings that the work brought along", () => {
       expect([name, isSettings(name)]).toEqual([name, false]);
     const was = new Map([[".mcp.json", "1"]]);
     const other = changedSettings([was], new Map([[".mcp.json", "2"]]));
-    expect(other).toEqual({ changed: [".mcp.json"], unsure: [] });
+    expect(other).toEqual({ changed: [".mcp.json"], unsure: [], unread: false });
     expect(changedSettings([was, new Map()], new Map()).changed).toEqual([]);
   });
 });

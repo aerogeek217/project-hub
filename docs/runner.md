@@ -8,7 +8,7 @@ It is optional. Hub works the same without it, and you can still work by hand or
 
 - Hub, open. When you close it, nothing new starts. See **Keep running in the background** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
-- Git 2.41 or newer, and each project in a Git repository on this computer. A project whose files need a Git filter, such as Git LFS, [can't be used](#what-git-starts).
+- Git 2.41 or newer, and each project in a Git repository on this computer. One with large files in Git LFS needs [those files on this computer](#large-files-in-git-lfs). A project whose files need another Git filter [can't be used](#what-git-starts).
 - A remembered name with full access for the worker, under **Settings → Agents → Manage access**. Give a reviewer another name, because nobody closes work they did. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to review it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session under that name, or in Hub.
 
 ## Set it up
@@ -76,15 +76,29 @@ An agent's own commands don't look in the folder they run in either. So to run a
 
 The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It also takes the project's files as they were committed, whatever [`git replace`](https://git-scm.com/docs/git-replace) puts in their place. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
 
-- **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. The runner says so and doesn't start until you take that project out of its settings. If only the branch of one item needs a filter, only that item isn't started.
+- **A project whose files need a filter,** other than that of Git LFS, would have wrong files in its worktrees. So nothing starts there. If only the branch of one item needs a filter, only that item isn't started.
 - **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
 - **A partial clone** may lack files, and the runner's Git doesn't fetch them. Then it can't make the worktree. Fetch them yourself first.
 
 Line endings are as your settings say.
 
+**If the runner can't use one of your projects,** it leaves that one out, says why, and starts the others. Besides the two above that is a project whose folder is gone, isn't a Git repository or has no main branch, one with [too many settings](#settings-that-the-work-changed) in its main branch, or one whose [large files](#large-files-in-git-lfs) aren't on this computer. Put it right and start the runner again.
+
+### Large files in Git LFS
+
+With Git LFS a commit has only a pointer to each large file: its SHA-256 and its size. The file itself is in `.git/lfs/objects` of the project. The runner copies it from there into each worktree and checks that it is the very file that the commit names. It starts no `git-lfs` for that and downloads nothing. That program goes by the project's settings and its `.lfsconfig`, which can name programs and addresses, and an agent can write in both.
+
+- **If a file isn't on this computer,** nobody starts there, and the runner says which one it is. Get it with `git lfs fetch origin main` in the project's folder, or with the name of the item's branch. If you left some files out with `lfs.fetchexclude`, the runner needs those too.
+- **If you moved the files elsewhere** with `lfs.storage` or a link, the runner doesn't find them.
+- **Each worktree has its own copy,** so many large files need time and space on the disk.
+
+An agent's own Git uses Git LFS as always.
+
 ### Settings that the work changed
 
-Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, and at the top of the project ones that Git ignores. Line endings are no change, whatever your `.gitattributes` say about them. If it made the folder just now and something changed, it removes the folder again. It makes a new one after five minutes, or as soon as the item's branch or your main branch has moved. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` don't count, because they are only text for the agent.
+Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, at the top of the project ones that Git ignores, and at the top of another repository that somebody put in there. Line endings are no change, whatever your `.gitattributes` say about them. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` or `.claude/agent-memory-local` don't count, because they are only text for the agent.
+
+If it made the folder just now and something changed, it removes the folder again. It makes no other until the item's branch, your main branch or the project's Git settings have changed. If it only couldn't read something, it tries again after five minutes.
 
 The runner says which file it is. Look at it first:
 
@@ -97,7 +111,7 @@ A few projects are special here:
 - **Files that Git writes in another way than you committed them,** because of `ident` or `working-tree-encoding` for example, are fine if the `.gitattributes` in your main branch say so. What is in `.git/info/attributes` or in your own Git settings doesn't count, because an agent could have written it. Move it to `.gitattributes`.
 - **With a sparse checkout** the runner's worktrees have these settings too, even if you left them out. Otherwise an agent would start without your limits. Your own folder stays as it is. In cone mode Git can only add whole folders, so for `web/.mcp.json` you get all of `web`, and all settings in there are compared.
 
-A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either.
+A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either. If your main branch itself has that much in there, move what isn't a setting somewhere else, such as large files. Until then the runner leaves the project out.
 
 The settings in your main branch count as yours. If they start scripts of the project, keep those in `.claude` or `.codex` too, because only what is in there is compared.
 
@@ -108,7 +122,7 @@ The runner leaves these out of what an agent gets from your environment, and say
 - API keys and paid providers, unless you set `allowKeys` (see [At a usage limit](#at-a-usage-limit)).
 - Keys, tokens and codes of Hub, Cloudflare and GitHub, such as `PROJECT_HUB_KEY`, `CLOUDFLARE_API_TOKEN` and `GITHUB_TOKEN`. An agent that the runner starts has its own connection to Hub, and it doesn't push or deploy.
 
-It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also in quotes or after `Bearer`. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
+It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also inside of something longer, such as a header or an address. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
 
 ### Choose permissions with care
 
@@ -163,18 +177,30 @@ At the start it says when it will stop, with the date when that isn't today. The
 - A start that was half done isn't made. Its folder is there for the next time.
 - Its last lines name an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
 - They also name an agent that couldn't be ended, with the command to end it yourself. Do that soon, because it may still be working. If the command doesn't help either, restart the computer.
+- The very last one says [whether anything that the agents started still runs](#what-the-agents-leave-running).
 
-**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still be running. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would run past the time.
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still be running. It doesn't look for what else the agents started. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would run past the time.
 
 **When it can't write its file,** such as on a full disk, it stops its runs in the same way and says why. Without that file it couldn't clear up after a crash.
 
-The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended or may still be running, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
+The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended or may still be running, when something that an agent started is still running, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
 
 **If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. If a time comes twice that night, the next one counts. If it is skipped, the moment after it counts.
 
 **Pause all agents** in Hub keeps new runs from starting. Those that run keep running, but can't change anything in Hub.
 
 **Agent runs** in the Overview of **Agents** shows each run and how it ended.
+
+### What the agents leave running
+
+An agent can start programs that go on without it, such as a test server in the background. The runner ends an agent together with what it knows belongs to it, but some programs get away from that. So before it says "Stopped.", it looks at every program on this computer:
+
+- **It found nothing.** Then it says so.
+- **It knows that an agent started a program.** It names it, with the command to end it.
+- **It can't tell.** These programs began while an agent was at work, and what started them has ended. Much of what runs in Git Bash looks like that, and so does a program that you opened yourself through a launcher. The runner names them with their numbers. Look at one in Task Manager before you end it.
+- **The computer didn't answer, or its clock was set back.** Then the runner says that it can't tell. After a restart of the computer nothing is left.
+
+The runner ends none of these programs, because it can't be certain enough that they aren't yours. It also can't see that an agent asked Windows itself to start something, such as a scheduled task or a service.
 
 ## What it does with an item
 
@@ -208,7 +234,7 @@ Sometimes it can't be sure that the session has ended, such as when the computer
 
 What the session had started, such as a test run, ends with it. If the session itself had already ended, the runner can't be sure what is left of it. Then it says that something may still be running, with the command to end it.
 
-On Windows a session ends together with the runner, so usually none is left. A command that the session had started may keep running, such as a long test run. The runner doesn't look for those, so end them yourself.
+On Windows a session ends together with the runner, so usually none is left. A command that the session had started may keep running, such as a long test run. When the next runner ends, it names those that it finds.
 
 Only one runner can use a `state` folder. A second one says so and ends.
 
@@ -222,7 +248,7 @@ Everything is in the `state` folder:
 | `worktrees/` | A folder for each item in work, named by its key |
 | `runner.json` | What runs, what is tried again and when |
 
-The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch.
+The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch. If it couldn't delete all of a worktree, for example because you had a file in there open, it deletes the rest later, as long as that is only what was committed.
 
 A worktree stays if you merged with a squash, because its commits aren't in the main branch then. To remove one yourself, run this in the project's folder:
 
@@ -253,7 +279,7 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
-- **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a separate group keeps running. We don't know yet whether Claude Code or Codex do that.
+- **Commands that an agent starts apart from itself.** Claude Code gives each shell command a separate process group. We don't know yet whether it ends them all when the runner stops it. [The runner's last lines](#what-the-agents-leave-running) show it.
 - **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
 - **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. An agent that says with `progress` how long its work waits isn't stopped before then. Raise `silentMinutes` if it happens to others.
 - **Windows.** A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's program.

@@ -4,6 +4,7 @@ import { uptime } from "node:os";
 import type { Readable } from "node:stream";
 import { command } from "./command";
 import { findProgram, ofWindows, pathOnly } from "./find";
+import type { Listed } from "./rest";
 
 /**
  * Starting, finding and stopping the programs of runs (B122). No shell reads a word of it. Each
@@ -15,10 +16,12 @@ const windows = process.platform === "win32";
 export const logBytes = 20 * 1024 * 1024;
 const lineLength = 1024 * 1024;
 
+/** `at` is when it ended, by the computer's clock. */
+export type Over = { code: number | null; failed?: true; at?: number };
 export type Started = {
   pid?: number;
   /** The program is over. `failed` when it could not be started at all. */
-  over: Promise<{ code: number | null; failed?: true }>;
+  over: Promise<Over>;
   /** Asks it and everything it started to stop, or with `force` ends them. */
   stop: (force: boolean) => Promise<void>;
   /** Why there was nothing to start, as a sentence for the owner. */
@@ -85,9 +88,9 @@ async function hasRest(pid: number, began: number): Promise<boolean> {
   }
 }
 
-/** What the owner types to end a program and everything it started. */
-export const endCommand = (pid: number) =>
-  windows ? `taskkill /F /T /PID ${pid}` : `kill -9 -${pid}`;
+/** What the owner types to end a program and everything it started, or in its group if it leads one. */
+export const endCommand = (pid: number, leads = true) =>
+  windows ? `taskkill /F /T /PID ${pid}` : `kill -9 ${leads ? "-" : ""}${pid}`;
 
 /** Cuts output into lines. Of a line that is too long only the first part is kept. */
 function lines(onLine: (line: string) => void) {
@@ -151,9 +154,9 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife, nev
     read(chunk);
   });
   child.stderr.setEncoding("utf8").on("data", keep);
-  const over = new Promise<{ code: number | null; failed?: true }>((resolve) => {
+  const over = new Promise<Over>((resolve) => {
     let done = false;
-    const end = (result: { code: number | null; failed?: true }) => {
+    const end = (result: Over) => {
       if (done) return;
       done = true;
       // The last line may have no end.
@@ -167,13 +170,14 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife, nev
       if (pid === undefined) end({ code: null, failed: true });
     });
     child.once("exit", (code) => {
+      const at = Date.now();
       // What it left running would go on in a folder that others use next.
       if (pid !== undefined) endRest(pid);
       // Something it started may still hold its output open, so this doesn't wait for long.
-      const timer = setTimeout(() => end({ code }), 1000);
+      const timer = setTimeout(() => end({ code, at }), 1000);
       child.once("close", () => {
         clearTimeout(timer);
-        end({ code });
+        end({ code, at });
       });
     });
   });
@@ -294,8 +298,57 @@ function mayBe(pid: number, began: number | undefined): boolean {
   }
 }
 
+/**
+ * Every program that runs now, but for the one that is asked here. It only looks. One whose start the
+ * system keeps to itself is left out, which are only a few of its own.
+ */
+export async function list(): Promise<Listed[] | Unknown> {
+  const found: Listed[] = [];
+  if (windows) {
+    // The last word shows that nothing before it failed.
+    const { out } = await powershell(
+      `$ErrorActionPreference = 'Stop'; $all = Get-CimInstance Win32_Process; $here = ($all | Where-Object { $_.ProcessId -eq $PID }).SessionId; $all | Where-Object { $_.ProcessId -ne $PID -and $_.ParentProcessId -ne $PID -and $_.CreationDate } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $([int]($_.SessionId -ne $here)) $($_.CreationDate.ToUniversalTime().ToString('o')) $($_.Name)" }; 'all'`,
+    );
+    const listed = out.trim().split(/\r?\n/);
+    if (listed.pop() !== "all") return "unknown";
+    for (const line of listed) {
+      const [, pid, parent, others, at = "", name = ""] =
+        /^(\d+) (\d+) ([01]) (\S+) (.*)$/.exec(line) ?? [];
+      const began = Date.parse(at);
+      if (Number.isNaN(began)) return "unknown";
+      found.push({
+        ...{ pid: Number(pid), parent: Number(parent), began, name },
+        ...(others === "1" ? { others: true } : {}),
+      });
+    }
+    return found;
+  }
+  const { ok, out } = await ask("ps", [
+    ...["-axww", "-o", "pid=,ppid=,pgid=,sess=,uid=,stat=,lstart=,comm="],
+  ]);
+  if (!ok) return "unknown";
+  const me = process.getuid?.();
+  for (const line of out.split("\n")) {
+    const [, pid, parent, group, session, user, state = "", at = "", name = ""] =
+      /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]{8}\s+\d{4})\s+(.*)$/.exec(
+        line,
+      ) ?? [];
+    const began = Date.parse(`${at} UTC`);
+    // One that has ended is listed until the system clears it away. `ps` itself is there too.
+    if (!pid || Number.isNaN(began) || state.startsWith("Z")) continue;
+    if (Number(parent) === process.pid && /(?:^|\/)ps$/.test(name)) continue;
+    found.push({
+      ...{ pid: Number(pid), parent: Number(parent), began, name: name.replace(/^.*\//, "") },
+      ...(/^[1-9]\d*$/.test(session ?? "") ? { session: Number(session) } : {}),
+      ...(group === pid ? { leads: true } : {}),
+      ...(Number(user) !== me ? { others: true } : {}),
+    });
+  }
+  return found.length ? found : "unknown";
+}
+
 /** What the loop needs of the system, so that tests can put something else in its place. */
 export const system = {
-  ...{ start, startedAt, findRun, mayBe, restarted, stopTree, endRest, hasRest },
+  ...{ start, startedAt, findRun, mayBe, restarted, stopTree, endRest, hasRest, list },
 };
 export type System = typeof system;

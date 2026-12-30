@@ -734,9 +734,9 @@ test("a reading that never ends holds up nobody for good (B212)", async () => {
   await h.ask({ type: "publish", projectId: "other" });
   await vi.waitFor(() => expect(h.site.online.has("other")).toBe(true));
   expect(read).toHaveLength(4);
-  // What the owner picks next ends the one before.
+  // What the owner picks next ends the one before. No upload was stopped by that.
   expect((await h.ask(boat)).stopped).toBeUndefined();
-  expect((await first).stopped).toBe("stopped");
+  expect((await first).stopped).toBe("cancelled");
   // One that nobody stops ends by itself, so the others don't hear forever that Hub is busy.
   hangs = true;
   const slow = hub({ ...more, readMs: 50 });

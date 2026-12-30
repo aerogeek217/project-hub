@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  createReadStream,
   type Dir,
   lstatSync,
   opendirSync,
@@ -8,6 +9,7 @@ import {
   readlinkSync,
   type Stats,
 } from "node:fs";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, posix, sep } from "node:path";
 
 /**
@@ -38,12 +40,23 @@ export const filesIn = (out: string): Files =>
 
 /** The most that is looked at in a folder, which takes about a second. */
 const most = { names: 1000, deep: 20, bytes: 20_000_000 };
-/** There is more than that, so the runner can't say that nothing changed. For the owner. */
-export class TooMuch extends Error {
-  override message =
-    "The settings that agents start with are more than 1,000 files, 20 MB or 20 folders in each other, and the runner doesn't compare that many.";
+/** There is more than that, so the runner can't say that nothing changed. */
+export class TooMuch extends Error {}
+/** How much of that is left, and whether something couldn't be read. */
+type Left = { names: number; bytes: number; unread?: boolean };
+/** Whether a commit alone has more than that, counted as in a folder. `bytes` is the size of its settings. */
+export function isTooMuch(files: Files, bytes: number) {
+  const top = new Set<string>();
+  let [names, deep] = [0, 0];
+  for (const name of files.keys()) {
+    if (isSettings(name)) names++;
+    const parts = name.split("/");
+    if (!isSettings(parts[0] ?? "")) continue;
+    deep = Math.max(deep, parts.length - 1);
+    for (let n = 2; n <= parts.length; n++) top.add(parts.slice(0, n).join("/"));
+  }
+  return Math.max(names, top.size) > most.names || deep > most.deep || bytes > most.bytes;
 }
-type Left = { names: number; bytes: number };
 
 /** Goes by each byte, since that is quicker than making text of it. */
 function withLf(data: Buffer) {
@@ -54,8 +67,8 @@ function withLf(data: Buffer) {
   return out.subarray(0, n);
 }
 /**
- * The hashes Git may have for a file: as it is, and with the line ends it has in a commit. A link has
- * only the first, and what is no file has none.
+ * The hashes Git may have for a file: as it is, with the line ends it has in a commit, and as Git LFS
+ * writes it there. A link has only the first, and what is no file has none.
  */
 function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   const link = is.isSymbolicLink();
@@ -63,11 +76,29 @@ function hashes(path: string, is: Stats, long: boolean, left: Left): string[] {
   if (!link && !is.isFile()) return [];
   left.bytes -= is.size;
   if (left.bytes < 0) throw new TooMuch();
-  // Windows writes a link with its own strokes, and Git doesn't.
-  if (link) return [hash(Buffer.from(readlinkSync(path).replaceAll(sep, "/")), long)];
+  if (link) return [linkHash(path, long)];
   const as = readFileSync(path);
-  return [as, withLf(as)].map((data) => hash(data, long));
+  const oid = createHash("sha256").update(as).digest("hex");
+  return [...fileHashes(as, long), pointerHash({ oid, size: as.length }, long)];
 }
+/** Windows writes a link with its own strokes, and Git doesn't. */
+const linkHash = (path: string, long: boolean) =>
+  hash(Buffer.from(readlinkSync(path).replaceAll(sep, "/")), long);
+/** A large file by its SHA-256 and its size, as Git LFS keeps it. */
+export type Kept = { oid: string; size: number };
+/** What a commit has of it instead, letter by letter. Git LFS itself writes nothing else. */
+export const pointerText = ({ oid, size }: Kept) =>
+  `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${size}\n`;
+/** The SHA-256 of a file, however large. */
+export async function sha256(path: string, signal?: AbortSignal): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const part of createReadStream(path, { signal })) hash.update(part);
+  return hash.digest("hex");
+}
+const fileHashes = (as: Buffer, long: boolean) => [as, withLf(as)].map((data) => hash(data, long));
+const pointerHash = (one: Kept, long: boolean) => hash(Buffer.from(pointerText(one)), long);
+/** Whether a file's hash is this one. */
+export const isBlob = (data: Buffer, name: string) => hash(data, name.length === 64) === name;
 const hash = (data: Buffer, long: boolean) =>
   createHash(long ? "sha256" : "sha1")
     .update(`blob ${data.length}\0`)
@@ -117,34 +148,83 @@ function below(folder: string, name: string, left: Left, deep = 1): string[] {
     }
   } catch (error) {
     if (error instanceof TooMuch) throw error;
+    left.unread = true;
     all.push(name);
   } finally {
     dir?.closeSync();
   }
   return all;
 }
+/** Git names files with SHA-1, unless a project was made with the longer kind. */
+const isLong = (files: Files) => [...files.values()][0]?.length === 64;
+/**
+ * Whether everything in a folder is a file of this commit, whatever its name is there, so that nothing
+ * is lost with it. A large project can have many files, and the runner goes on with the rest meanwhile.
+ * `kept` says whether the project has a large file that the commit only points to.
+ */
+export async function asCommitted(
+  folder: string,
+  files: Files,
+  kept: (one: Kept) => boolean,
+): Promise<boolean> {
+  const known = new Set(files.values());
+  const long = isLong(files);
+  const look = async (path: string, top: boolean): Promise<boolean> => {
+    for (const { name } of await readdir(path, { withFileTypes: true })) {
+      const at = join(path, name);
+      const is = await lstat(at);
+      if (is.isDirectory()) {
+        if (await look(at, false)) continue;
+        return false;
+      }
+      if (is.isSymbolicLink()) {
+        if (known.has(linkHash(at, long))) continue;
+        return false;
+      }
+      if (!is.isFile()) return false;
+      if (is.size <= most.bytes) {
+        const data = await readFile(at);
+        // It only says where the worktree belonged.
+        if (top && name === ".git" && /^gitdir: .*\s*$/.test(data.toString("latin1"))) continue;
+        if (fileHashes(data, long).some((one) => known.has(one))) continue;
+      }
+      const one = { oid: await sha256(at), size: is.size };
+      if (!known.has(pointerHash(one, long)) || !kept(one)) return false;
+    }
+    return true;
+  };
+  return look(folder, true);
+}
 
 /**
  * The settings of agents that are different from every one of `were`: in the files of a commit, or in
  * a folder. There Git isn't asked what changed, because it can be told to say nothing, and it leaves
  * out ignored files. `listed` are the names it knows, for the settings further down. `unsure` are
- * files with other bytes than were committed, which Git can have written like that.
+ * files with other bytes than were committed, which Git can have written like that. `unread` says that
+ * something couldn't be read, so that another try may come to something else.
  */
 export function changedSettings(
   were: readonly Files[],
   now: Files | { folder: string; listed: readonly string[] },
-): { changed: string[]; unsure: string[] } {
+): { changed: string[]; unsure: string[]; unread: boolean } {
+  const left: Left = { ...most };
   const names = new Set(were.flatMap((files) => [...files.keys()]).filter(isSettings));
   /** The hashes of what is there, or nothing if it isn't. Only what was `known` is worth reading. */
   let is: (name: string, known: boolean) => readonly string[] | undefined;
   if ("folder" in now) {
     const { folder, listed } = now;
-    const long = were.some((files) => [...files.values()][0]?.length === 64);
-    const left = { ...most };
-    for (const name of readdirSync(folder).filter(isSettings)) {
-      const all = lstatSync(join(folder, name)).isDirectory() ? below(folder, name, left) : [name];
-      for (const one of all.filter(isSettings)) names.add(one);
-    }
+    const long = were.some(isLong);
+    // Git gives only the name of another repository in there, with a stroke behind it.
+    const others = listed.filter(
+      (name) => name.endsWith("/") && inside(folder, name.slice(0, -1))?.isDirectory(),
+    );
+    for (const at of ["", ...others])
+      for (const one of readdirSync(join(folder, at)).filter(isSettings)) {
+        const name = `${at}${one}`;
+        const is = lstatSync(join(folder, name));
+        const all = is.isDirectory() ? below(folder, name, left) : [name];
+        for (const file of all.filter(isSettings)) names.add(file);
+      }
     for (const name of listed.filter(isSettings)) names.add(name);
     if (names.size > most.names) throw new TooMuch();
     is = (name, known) => {
@@ -158,6 +238,7 @@ export function changedSettings(
       } catch (error) {
         if (error instanceof TooMuch) throw error;
         // What can't be read isn't what it was.
+        left.unread = true;
         return [];
       }
     };
@@ -175,8 +256,8 @@ export function changedSettings(
     const known = was.filter((hash) => hash !== undefined);
     const found = is(name, known.length > 0);
     if (found ? known.some((hash) => found.includes(hash)) : was.includes(undefined)) continue;
-    // Two hashes are those of a file in a folder.
-    (found?.length === 2 ? unsure : changed).push(name);
+    // Only a file in a folder has more than one.
+    (found && found.length > 1 ? unsure : changed).push(name);
   }
-  return { changed, unsure };
+  return { changed, unsure, unread: !!left.unread };
 }
