@@ -176,7 +176,7 @@ for (const size of sizes) {
     await box.click();
     await expect(box).not.toBeChecked();
     await expect(part.getByRole("status")).toHaveText(
-      "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
+      "Hub has deleted what it knew about sessions in Antigravity and won't show new ones.",
     );
     await expect(part.locator("pre")).toHaveCount(0);
     await page.keyboard.press("Escape");

@@ -1343,7 +1343,10 @@ test("an agent's own text is only ever text (H27)", async ({ page }) => {
   });
   await expect(agent(page, /^Tester/)).toContainText("<b>Best</b>");
   await openAgent(page, "Tester");
-  await expect(part(page, "Working on").locator(".agents-log p").first()).toHaveText(`“${words}”`);
+  // Without Markdown's marks, and with every word and address (PH-147).
+  await expect(part(page, "Working on").locator(".agents-log p").first()).toHaveText(
+    '“<img src=x onerror="alert(1)"> press (https://example.com) bold”',
+  );
   await expect(pane(page).locator("img,a,strong")).toHaveCount(0);
 });
 
