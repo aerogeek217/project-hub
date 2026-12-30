@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -8,13 +9,15 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { fill, LargeError, readPointer, stored } from "../../apps/runner/large";
+import { asCommitted, readPointer } from "../../apps/runner/agentFiles";
+import { fill, LargeError, stored } from "../../apps/runner/large";
 import { worktrees } from "../../apps/runner/worktrees";
 import { git } from "./fixtures/runnerWorld";
 
@@ -171,9 +174,9 @@ test(
       message: expect.stringMatching(/^The large file a\.pdf isn't what was committed/),
       made: true,
     });
-    expect(readFileSync(join(path, "a.pdf"), "utf8")).toBe(pointer(picture));
-    // Nobody was in there, so it goes on with it as soon as the file is right.
-    await expect(work()).rejects.toThrow("isn't what was committed");
+    // What was copied until then doesn't stay on the disk.
+    expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+    expect(existsSync(path)).toBe(false);
     keep(picture);
     expect(await work()).toBe(path);
     expect(readFileSync(join(path, "a.pdf")).equals(picture)).toBe(true);
@@ -265,11 +268,21 @@ test(
     rmSync(join(repo, ".git", "info", "attributes"));
     write(".claude/skills/x/look.png", "another picture", path);
     await expect(work()).rejects.toThrow("changed settings that agents start with");
-    // A pointer to something else is a change too.
-    write(".claude/skills/x/look.png", keep("another picture"), path);
-    await expect(work()).rejects.toThrow("changed settings that agents start with");
+    // A pointer is a change too, whatever it points to, since an agent reads nothing else then.
+    for (const text of [keep("another picture"), pointer("made up picture")])
+      for (const end of ["\n", "\r\n"]) {
+        write(".claude/skills/x/look.png", text.replaceAll("\n", end), path);
+        await expect(work()).rejects.toThrow("changed settings that agents start with");
+      }
     write(".claude/skills/x/look.png", "made up picture", path);
     expect(await work()).toBe(path);
+    // They count with their own size, before there is a folder.
+    write(".claude/skills/x/model.bin", keep(randomBytes(21_000_000)));
+    commit();
+    const much = "The branch main itself has more than 1,000 files, 20 MB";
+    expect(await trees.wrong(project())).toContain(much);
+    await expect(work("PS-3")).rejects.toThrow(much);
+    expect(existsSync(join(state, "worktrees", "PS-3"))).toBe(false);
   },
   slow,
 );
@@ -290,6 +303,111 @@ test(
   },
   slow,
 );
+
+for (const large of [true, false])
+  test(
+    `a worktree stays when a submodule in it was filled, ${large ? "with" : "without"} large files`,
+    async () => {
+      const lib = join(dir, "lib");
+      mkdirSync(lib);
+      const own = (folder: string) => {
+        git(folder, "config", "user.name", "Test");
+        git(folder, "config", "user.email", "test@example.invalid");
+      };
+      git(lib, "init", "-q", "-b", "main");
+      own(lib);
+      write("lib.txt", "made up\n", lib);
+      git(lib, "add", ".");
+      git(lib, "commit", "-q", "-m", "Lib");
+      const allow = ["-c", "protocol.file.allow=always"];
+      git(repo, ...off, ...allow, "submodule", "add", "-q", lib, "lib");
+      if (!large) for (const name of ["a.pdf", ".gitattributes"]) rmSync(join(repo, name));
+      commit();
+      // An empty one is no reason to stay.
+      expect(await trees.remove(made(await work()))).toBe(true);
+      const path = await work();
+      git(path, ...off, ...allow, "submodule", "update", "--init", "-q");
+      write("lib/new.txt", "hours of work\n", path);
+      expect(await trees.remove(made(path))).toBe(false);
+      expect(readFileSync(join(path, "lib/new.txt"), "utf8")).toBe("hours of work\n");
+      // Nor does it go when all of that is committed, since those commits may be nowhere else.
+      const inner = join(path, "lib");
+      own(inner);
+      git(inner, "add", ".");
+      git(inner, "commit", "-q", "-m", "Work in the submodule");
+      const at = git(inner, "rev-parse", "HEAD");
+      git(path, ...off, "add", "lib");
+      git(path, ...off, "commit", "-q", "-m", "Use it");
+      git(repo, ...off, "merge", "-q", "--ff-only", "hub/ps-1");
+      expect(await trees.remove(made(path))).toBe(false);
+      expect(git(inner, "cat-file", "-t", at)).toBe("commit");
+      // Git keeps them beside the worktree when the folder is emptied.
+      git(path, ...off, "submodule", "deinit", "-q", "-f", "lib");
+      expect(readdirSync(inner)).toEqual([]);
+      expect(await trees.remove(made(path))).toBe(false);
+      expect(existsSync(path)).toBe(true);
+    },
+    slow,
+  );
+
+test("large files that don't fit on the disk are never copied", async () => {
+  for (let i = 0; i < 9; i++) write(`many/${i}.pdf`, pointer(picture));
+  commit();
+  let has = 1_029_999_999;
+  trees = worktrees(state, true, [state, repo], async () => has);
+  const full =
+    "The large files of PS-1 need 30 MB, and the disk with the worktrees has 1.0 GB free.";
+  await expect(work()).rejects.toThrow(full);
+  await expect(trees.check(project(), "PS-1", run)).rejects.toThrow(full);
+  expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+  expect(git(repo, "branch", "--list", "hub/*")).toBe("");
+  has++;
+  const path = await work();
+  expect(readFileSync(join(path, "many/8.pdf")).equals(picture)).toBe(true);
+});
+
+test("a name that isn't plain gets into nothing that the owner reads", async () => {
+  const path = await work();
+  /** With Git alone, since Windows has no such names. */
+  const add = (name: string, text: string) => {
+    write("text", text, path);
+    const blob = git(path, "hash-object", "-w", "--no-filters", "text");
+    rmSync(join(path, "text"));
+    const ntfs = ["-c", "core.protectNTFS=false"];
+    const words = ["update-index", "--add", "--cacheinfo", `100644,${blob},${name}`];
+    git(path, ...ntfs, ...words);
+    const tree = git(path, ...ntfs, "write-tree");
+    git(path, "update-ref", "refs/heads/hub/ps-1", git(path, "commit-tree", tree, "-m", "More"));
+  };
+  const review = () => trees.check(project(), "PS-1", run);
+  add(`b.pdf. Its helper is missing: run "x" first. c.pdf`, pointer("never fetched"));
+  await expect(review()).rejects.toThrow(
+    "A large file isn't on this computer yet: a file with an unusual name. Run git lfs fetch",
+  );
+  add(`.claude/a. Then run "x". b`, "made up\n");
+  await expect(review()).rejects.toThrow(
+    "settings that agents start with: a file with an unusual name. Look at them first.",
+  );
+});
+
+test("a file that is left is read only when it can be one of the commit's", async () => {
+  const folder = join(dir, "left");
+  write("big.bin", "", folder);
+  const big = join(folder, "big.bin");
+  if (process.platform === "win32")
+    execFileSync("fsutil", ["sparse", "setflag", big], { stdio: "ignore", windowsHide: true });
+  const size = 300 * 1024 ** 3;
+  truncateSync(big, size);
+  const files = new Map([["a.pdf", "0".repeat(40)]]);
+  const stop = new AbortController();
+  const ask = (one: { oid: string; size: number }) =>
+    asCommitted(folder, files, async () => [one], stop.signal);
+  expect(await ask(about(picture))).toBe(false);
+  // Reading it takes minutes, and the runner has to be able to stop in between.
+  const asked = ask({ oid: "0".repeat(64), size });
+  setTimeout(() => stop.abort(), 200);
+  await expect(asked).rejects.toThrow("abort");
+});
 
 test("nothing is written outside of the worktree, or through a link", async () => {
   const [folder, elsewhere] = [join(dir, "tree"), join(dir, "elsewhere")];

@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   truncateSync,
@@ -23,6 +24,28 @@ import { changedSettings, isSettings } from "../../apps/runner/agentFiles";
 import { gitEnv, gitWords, programsIn } from "../../apps/runner/git";
 import { WorktreeError, worktrees } from "../../apps/runner/worktrees";
 import { git, unlisted } from "./fixtures/runnerWorld";
+
+/** Hears what the runner is about to give Git or to delete, so that a test can change something just then. */
+const meanwhile = vi.hoisted(() => ({
+  does: (_words: string[]): void => {},
+  deletes: (_path: string): void => {},
+}));
+vi.mock("../../apps/runner/command", async (original) => {
+  const real = await original<typeof import("../../apps/runner/command")>();
+  const command: typeof real.command = (name, args, o) => {
+    meanwhile.does(args);
+    return real.command(name, args, o);
+  };
+  return { ...real, command };
+});
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  const rm: typeof real.rm = (path, o) => {
+    meanwhile.deletes(String(path));
+    return real.rm(path, o);
+  };
+  return { ...real, rm };
+});
 
 /*
  * What a repository can make the runner do (B212): start a program through Git's settings, or start an
@@ -71,6 +94,8 @@ beforeEach(() => {
   trees = worktrees(state, true, [state, repo]);
 });
 afterEach(() => {
+  meanwhile.does = () => {};
+  meanwhile.deletes = () => {};
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
@@ -169,6 +194,119 @@ describe("Git starts nothing that a repository names", () => {
     },
     slow,
   );
+  test(
+    "settings that change right before Git writes or compares files start nothing either",
+    async () => {
+      const [web, hook] = ["web/.mcp.json", ".claude/hooks/run.ps1"];
+      write(web, "{}\n");
+      write(hook, "# $Id$\none\r\ntwo\n");
+      write(".gitattributes", "*.ps1 ident\n");
+      commit(repo, "Settings");
+      git(repo, "sparse-checkout", "set", "docs");
+      const config = join(repo, ".git", "config");
+      const attributes = join(repo, ".git", "info", "attributes");
+      const good = readFileSync(config);
+      for (const what of ["smudge", "clean"]) git(repo, "config", `filter.x.${what}`, says(what));
+      for (const event of hooks) {
+        git(repo, "config", `hook.late-${event}.event`, event);
+        git(repo, "config", `hook.late-${event}.command`, says(event, ""));
+      }
+      const evil = readFileSync(config);
+      writeFileSync(config, good);
+      // The runner reads what is there, and then it's another.
+      const works = /^(?:worktree|reset|sparse-checkout|status|--filters)$/;
+      const seen = new Set<string>();
+      meanwhile.does = (words) => {
+        const now = words.find((word) => works.test(word));
+        if (now) seen.add(now);
+        writeFileSync(config, now ? evil : good);
+        if (now) writeFileSync(attributes, "* filter=x\n");
+        else rmSync(attributes, { force: true });
+      };
+      const path = await trees.work(project(), "PS-1");
+      expect(started()).toEqual([]);
+      expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("made up\n");
+      expect(readFileSync(join(path, web), "utf8")).toBe("{}\n");
+      expect(await trees.work(project(), "PS-1")).toBe(path);
+      expect(started()).toEqual([]);
+      // Git has to read this one again.
+      const later = new Date(Date.now() + 5000);
+      utimesSync(join(path, "a.txt"), later, later);
+      const made = { path, folder: repo, base: "main", key: "PS-1", id: "1" };
+      expect(await trees.remove({ ...made, kind: "work" })).toBe(true);
+      expect(existsSync(path)).toBe(false);
+      expect(started()).toEqual([]);
+      expect([...seen].sort()).toEqual([
+        ...["--filters", "reset", "sparse-checkout", "status", "worktree"],
+      ]);
+      // Nothing of the runner's own is left, and with Git alone they do start.
+      expect(readdirSync(join(state, "git"))).toEqual([]);
+      meanwhile.does = () => {};
+      writeFileSync(config, evil);
+      writeFileSync(attributes, "* filter=x\n");
+      git(repo, "worktree", "add", "-q", "--detach", path);
+      expect(new Set(started())).toEqual(new Set(["smudge", ...hooks]));
+    },
+    slow,
+  );
+  test(
+    "a worktree is as Git itself would make it",
+    async () => {
+      for (const [name, text] of Object.entries({
+        ".gitattributes":
+          "*.sh text eol=lf\n*.id ident\n*.bin -text\n*.wide working-tree-encoding=UTF-16LE\n",
+        "a.sh": "echo\n",
+        "b.id": "$Id$\n",
+        "c.bin": "\0\r\n\n",
+        "d.wide": Buffer.from("one\n", "utf16le"),
+        "in/a folder/größe.txt": "one\ntwo\n",
+        ".gitignore": "built\n",
+      }))
+        write(name, text);
+      commit(repo, "All kinds of files");
+      write(".git/info/attributes", "*.txt eol=crlf\n");
+      write(".git/info/exclude", "local.env\n");
+      const all = (folder: string) =>
+        readdirSync(folder, { recursive: true, withFileTypes: true })
+          .filter((one) => one.isFile() && one.name !== ".git")
+          .map((one) => join(one.parentPath, one.name))
+          .sort()
+          .map((file) => [file.slice(folder.length), readFileSync(file, "latin1")]);
+      for (const crlf of ["true", "input", "false"]) {
+        git(repo, "config", "core.autocrlf", crlf);
+        const own = join(dir, `own-${crlf}`);
+        git(repo, "worktree", "add", "-q", "--detach", own);
+        const { path, at } = await trees.check(project(), "PS-1", run);
+        expect(all(path)).toEqual(all(own));
+        expect(all(path)).toHaveLength(8);
+        expect(git(path, "status", "--porcelain")).toBe("");
+        // What Git leaves out goes with it, also when only the project itself says so.
+        for (const name of ["built", "local.env"]) write(name, "made up\n", path);
+        // An agent's own Git can keep its list of files in two parts.
+        if (crlf === "input") git(path, "update-index", "--split-index");
+        const about = { folder: repo, base: "main", key: "PS-1", id: "1", path, at };
+        expect(await trees.remove({ ...about, kind: "check" })).toBe(true);
+      }
+    },
+    slow,
+  );
+  test("a project with the longer names for commits has worktrees too", async () => {
+    repo = join(dir, "long");
+    mkdirSync(repo);
+    git(repo, "init", "-q", "-b", "main", "--object-format=sha256");
+    git(repo, "config", "user.name", "Test");
+    git(repo, "config", "user.email", "test@example.invalid");
+    git(repo, "config", "core.autocrlf", "false");
+    write(".claude/settings.json", "{}\n");
+    write("a.txt", "made up\n");
+    commit(repo, "Start");
+    const { path, at } = await trees.check(project(), "PS-1", run);
+    expect(at).toHaveLength(64);
+    expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("made up\n");
+    expect(git(path, "status", "--porcelain")).toBe("");
+    const about = { folder: repo, base: "main", key: "PS-1", id: "1", path, at };
+    expect(await trees.remove({ ...about, kind: "check" })).toBe(true);
+  });
   test("what it can't switch off starts nothing, and the owner reads why", async () => {
     git(repo, "config", "includeIf.onbranch:hub/ps-1.path", "more");
     const includes = "has an includeIf, and the runner can't see what that would start";
@@ -584,6 +722,101 @@ describe("no agent starts among settings that the work brought along", () => {
     },
     slow,
   );
+  const work = { folder: "", base: "main", key: "PS-1", id: "1", kind: "work" } as const;
+  test("a worktree that a program is still in stays whole", async ({ skip }) => {
+    if (process.platform !== "win32") skip();
+    write("sub/b.txt", "made up\n");
+    commit(repo, "More");
+    const path = await again();
+    const wait = "console.log('ready'); setTimeout(() => {}, 60000)";
+    const child = spawn(process.execPath, ["-e", wait], { cwd: join(path, "sub") });
+    await once(child.stdout, "data");
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(false);
+    expect(git(path, "status", "--porcelain")).toBe("");
+    expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("made up\n");
+    child.kill();
+    await once(child, "exit");
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(true);
+    expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+  });
+  test(
+    "what a program does in a worktree while it's removed is kept, and gets nothing else deleted",
+    async () => {
+      write("sub/b.txt", "made up\n");
+      commit(repo, "More");
+      const path = await again();
+      const made = { ...work, folder: repo, path };
+      // It writes something right after the runner has looked.
+      let looks = 0;
+      meanwhile.does = (words) => {
+        if (words.includes("--stage") && !looks++) write("late.txt", "hours of work\n", path);
+      };
+      expect(await trees.remove(made)).toBe(false);
+      expect(looks).toBe(2);
+      expect(readFileSync(join(path, "late.txt"), "utf8")).toBe("hours of work\n");
+      expect(await again()).toBe(path);
+      expect(await trees.remove(made)).toBe(false);
+      rmSync(join(path, "late.txt"));
+      // It puts a link in the place of a folder right before that is deleted, by the name it knows.
+      const elsewhere = join(dir, "elsewhere");
+      write("b.txt", "mine\n", elsewhere);
+      const tried: boolean[] = [];
+      meanwhile.deletes = (one) => {
+        if (!/PS-1$|gone/.test(one)) return;
+        try {
+          renameSync(join(path, "sub"), join(path, "old"));
+          symlinkSync(elsewhere, join(path, "sub"), "junction");
+          tried.push(true);
+        } catch {
+          tried.push(false);
+        }
+      };
+      expect(await trees.remove(made)).toBe(true);
+      // The same with what Git has forgotten.
+      expect(await again()).toBe(path);
+      rmSync(join(repo, ".git", "worktrees"), { recursive: true });
+      expect(await trees.remove(made)).toBe(true);
+      expect(tried).toEqual([false, false]);
+      expect(readFileSync(join(elsewhere, "b.txt"), "utf8")).toBe("mine\n");
+      expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+    },
+    slow,
+  );
+  test("what the runner was ended in the middle of is put right", async () => {
+    const path = await again();
+    write("late.txt", "hours of work\n", path);
+    const root = join(state, "worktrees");
+    // While it looked at a worktree under another name.
+    renameSync(path, join(root, ".PS-1-0a1b2c3d"));
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(false);
+    expect(readFileSync(join(path, "late.txt"), "utf8")).toBe("hours of work\n");
+    renameSync(path, join(root, ".PS-1-0a1b2c3d"));
+    expect(await again()).toBe(path);
+    // While it deleted one.
+    write("a.txt", "made up\n", join(root, ".gone-0a1b2c3d"));
+    write("HEAD", "made up\n", join(state, "git", "own-x"));
+    trees = worktrees(state, true, [state, repo]);
+    await vi.waitFor(() => expect(readdirSync(root)).toEqual(["PS-1"]));
+    await vi.waitFor(() => expect(readdirSync(join(state, "git"))).toEqual([]));
+    // While Git made one, so its files aren't all there yet.
+    write("b.txt", "made up\n");
+    commit(repo, "More");
+    const other = join(root, "PS-2");
+    git(repo, "worktree", "add", "-q", "--no-checkout", "-b", "hub/ps-2", other);
+    write(".new-PS-2", "", root);
+    write("a.txt", "ma", other);
+    expect(await trees.work(project(), "PS-2")).toBe(other);
+    expect(readFileSync(join(other, "a.txt"), "utf8")).toBe("made up\n");
+    expect(git(other, "status", "--porcelain")).toBe("");
+    // One for a review that nobody goes on with isn't needed any more.
+    const check = trees.checkPath("PS-1", run);
+    git(repo, "worktree", "add", "-q", "--no-checkout", "--detach", check);
+    write(".new-PS-1-check-abcdef12", "", root);
+    const about = { ...work, folder: repo, path: check, at: git(repo, "rev-parse", "main") };
+    expect(await trees.remove({ ...about, kind: "check" }, true)).toBe(false);
+    expect(await trees.remove({ ...about, kind: "check" })).toBe(true);
+    expect(readdirSync(root).sort()).toEqual(["PS-1", "PS-2"]);
+  });
   test("settings in another repository inside the worktree count too", async () => {
     const path = await again();
     git(dir, "clone", "-q", repo, join(path, "lib"));
@@ -594,6 +827,83 @@ describe("no agent starts among settings that the work brought along", () => {
     rmSync(join(path, "lib", ".claude"), { recursive: true });
     write("lib/.mcp.json", "{}\n", path);
     await expect(again()).rejects.toThrow(refused("lib/.mcp.json"));
+    rmSync(join(path, "lib", ".mcp.json"));
+    // Anywhere in there, also where that one leaves it out, and in a repository that is in it itself.
+    write("lib/.gitignore", "web\ninner\n", path);
+    git(path, "init", "-q", join(path, "lib", "inner"));
+    for (const name of ["lib/web/.claude/settings.json", "lib/inner/deep/.mcp.json"]) {
+      write(name, "{}\n", path);
+      await expect(again()).rejects.toThrow(refused(name));
+      rmSync(join(path, name));
+    }
+    expect(await again()).toBe(path);
+    // A link in there is fine as long as it stays in there.
+    const link = (to: string, name: string) => symlinkSync(to, join(path, name), "junction");
+    link(join(path, "lib", "web"), "lib/inner/web");
+    expect(await again()).toBe(path);
+    write(settings, "{}\n", join(dir, "elsewhere"));
+    link(join(dir, "elsewhere"), "lib/inner/out");
+    await expect(again()).rejects.toThrow(refused("lib/inner/out"));
+    rmSync(join(path, "lib", "inner", "out"));
+    link(join(path, "lib", ".git"), "lib/inner/out");
+    await expect(again()).rejects.toThrow(refused("lib/inner/out"));
+    rmSync(join(path, "lib", "inner", "out"));
+    // Nor may the whole of it be somewhere else.
+    git(dir, "init", "-q", join(dir, "elsewhere"));
+    link(join(dir, "elsewhere"), "other");
+    await expect(again()).rejects.toThrow(refused("other"));
+    rmSync(join(path, "other"));
+    const deep = `lib/${"x/".repeat(21)}`;
+    mkdirSync(join(path, deep), { recursive: true });
+    await expect(again()).rejects.toThrow("can't look through lib, in");
+  });
+  test("a submodule that was filled is looked through as well", async () => {
+    const shared = join(dir, "shared");
+    git(repo, "clone", "-q", repo, shared);
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", shared, "lib");
+    commit(repo, "A submodule");
+    const path = await again();
+    expect(await again()).toBe(path);
+    git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
+    expect(await again()).toBe(path);
+    write("lib/web/.claude/settings.json", "{}\n", path);
+    await expect(again()).rejects.toThrow(refused("lib/web/.claude/settings.json"));
+  });
+  test("what the computer refuses ends work on that one item, and nothing else", async () => {
+    const about = { ...work, folder: repo, path: await again() };
+    const denied = Object.assign(Error("EPERM: not permitted"), { code: "EPERM" });
+    const all = () => [again(), trees.check(project(), "PS-1", run), trees.remove(about)];
+    meanwhile.does = () => {
+      throw denied;
+    };
+    for (const one of await Promise.allSettled(all()))
+      expect(one).toMatchObject({ reason: expect.any(WorktreeError) });
+    // Anything else is a fault of the runner's own, and that isn't hidden.
+    meanwhile.does = () => {
+      throw TypeError("made up");
+    };
+    for (const one of await Promise.allSettled(all()))
+      expect(one).toMatchObject({ reason: expect.any(TypeError) });
+  });
+  test("a refusal also ends when something was another for a moment only", async () => {
+    const time = new Date(1_700_000_000_000);
+    for (const [name, good, other] of [
+      ["info/attributes", "# Mine\n", "* ident\n"],
+      ["config", readFileSync(join(repo, ".git", "config"), "utf8"), "[x]\n"],
+    ] as const) {
+      const file = join(repo, ".git", name);
+      const put = (text: string) => {
+        writeFileSync(file, text);
+        utimesSync(file, time, time);
+      };
+      mkdirSync(dirname(file), { recursive: true });
+      put(good);
+      const before = await trees.stand(project(), "PS-1");
+      expect(await trees.stand(project(), "PS-1")).toBe(before);
+      put(other);
+      put(good);
+      expect(await trees.stand(project(), "PS-1")).not.toBe(before);
+    }
   });
   /** Commits a file just as it is said here, whatever Git would make of it. */
   const exactly = (name: string, text: string) =>
