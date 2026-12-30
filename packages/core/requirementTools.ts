@@ -9,6 +9,7 @@ import {
 import {
   proposalLimits,
   proposeAction,
+  type Requirement,
   requirementLimits,
   requirementText,
 } from "../contracts/requirements";
@@ -26,7 +27,7 @@ import {
   withChange,
 } from "./requirements";
 import { putAway } from "./undo";
-import { workspace } from "./work";
+import { factsOf, workspace } from "./work";
 
 /**
  * What agents read and send of requirements (ADR 0044, B62): always by key, never
@@ -200,6 +201,46 @@ export function wholeRequirement(p: Project, view: RequirementView) {
         }
       : {}),
   };
+}
+
+/**
+ * The owner's answers to what this agent suggested for a project's requirements, once for each
+ * session that was there before the answer (B231). `waiting` has what waited when it was last heard
+ * from, of every project, and is brought up to date.
+ */
+export function suggestedNews(p: Project, name: string, waiting: Set<string>) {
+  const mark = (id: string, revision: number) => `${p.id} ${id} ${revision}`;
+  const views = [...requirements(p).values()];
+  const now = new Set(
+    views.flatMap(({ record, proposal }) =>
+      proposal?.by === name ? [mark(record.id, proposal.revision)] : [],
+    ),
+  );
+  const over = [...waiting].filter((one) => one.startsWith(`${p.id} `) && !now.has(one));
+  for (const one of over) waiting.delete(one);
+  for (const one of now) waiting.add(one);
+  const answers = over.flatMap((one) => {
+    const [, id = "", asked = ""] = one.split(" ");
+    const view = requirements(p).get(id);
+    let before: Requirement | undefined;
+    for (const { revision, work } of view ? p.history : []) {
+      if (work?.type !== "requirement" || work.requirement.id !== id) continue;
+      const { act, requirement: is, note } = work;
+      if (revision > Number(asked) && act !== "verify" && act !== "fail" && view && before) {
+        // A newer suggestion took its place, so nobody has answered this one.
+        if (act === "propose") return [];
+        const same = before.state === is.state && factsOf(before) === factsOf(is);
+        const state = is.state === "accepted" ? (same ? "kept" : "accepted") : is.state;
+        const at = { requirement: requirementKey(p, view), title: is.title };
+        return [{ ...at, state, ...(note ? { note } : {}) }];
+      }
+      before = is;
+    }
+    return [];
+  });
+  if (!answers.length) return undefined;
+  const says = `The owner has answered ${answers.length === 1 ? "a suggestion" : `${answers.length} suggestions`} of yours for the requirements. kept means that the text stays as it was, and note is why, if they said so. You may suggest something better.`;
+  return { says, answers };
 }
 
 /** Characters of requirement text in one `inspect`. */

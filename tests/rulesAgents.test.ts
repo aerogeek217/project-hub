@@ -570,6 +570,72 @@ test("the owner's answer comes with the next reply, once, and wakes an agent tha
   });
 });
 
+test("an agent hears what the owner answered to a requirement it suggested, once and with why (B231)", async () => {
+  await hub(async ({ sessions, store, synth, radio }) => {
+    const { secret } = await sessions.open({ type: "session", name: "Builder" });
+    const other = await sessions.open({ type: "session", name: "Scout" });
+    const at = { projectId: synth };
+    const revision = () => store.get(synth)?.revision ?? 0;
+    const ask = asker(secret);
+    const suggest = async (fields: object) => {
+      const reply = await ask("propose", {
+        ...at,
+        expectedRevision: revision(),
+        why: "Asked",
+        ...fields,
+      });
+      expect(reply.ok, String(reply.why)).toBe(true);
+      const work = store.get(synth)?.history.at(-1)?.work;
+      return work?.type === "requirement" ? work.requirement.id : "";
+    };
+    const answer = (id: string, outcome: string, more: object = {}) => {
+      const last = store
+        .get(synth)
+        ?.history.filter(({ work }) => work?.type === "requirement" && work.requirement.id === id);
+      const read = last?.at(-1)?.revision;
+      const accepts = outcome === "accept" ? { read } : {};
+      const action = { type: "settle", id, proposal: read, outcome, ...accepts, ...more };
+      store.work(
+        { projectId: synth, requestId: uuid(), expectedRevision: revision(), action } as never,
+        "desktop-owner",
+      );
+    };
+    const said = async (run = ask, operation = "list", payload: object = at) =>
+      (await run(operation, payload)).suggested as { says: string; answers: object[] } | undefined;
+    const dropped = await suggest({ title: "Glow in the dark" });
+    const taken = await suggest({ title: "Runs for a week" });
+    expect(await said()).toBeUndefined();
+    answer(dropped, "drop", { note: "Nobody sees it at night" });
+    // Neither another project's reply nor another agent has it.
+    expect(await said(ask, "list", { projectId: radio })).toBeUndefined();
+    expect(await said(asker(other.secret))).toBeUndefined();
+    const first = await said();
+    expect(first?.says).toContain(
+      "The owner has answered a suggestion of yours for the requirements.",
+    );
+    expect(first?.answers).toEqual([
+      {
+        requirement: expect.stringMatching(/^SYN-R\d+$/),
+        ...{ title: "Glow in the dark", state: "dropped", note: "Nobody sees it at night" },
+      },
+    ]);
+    expect(await said()).toBeUndefined();
+    answer(taken, "accept");
+    expect((await said(ask, "queue"))?.answers).toMatchObject([{ state: "accepted" }]);
+    // A change to one: a no keeps the text, and a newer suggestion in its place is no answer.
+    const { requirement } = (await ask("requirements", { ...at, id: taken })) as {
+      requirement: { key: string };
+    };
+    await suggest({ of: requirement.key, title: "Runs for two weeks" });
+    answer(taken, "keep");
+    expect((await said())?.answers).toEqual([
+      { requirement: requirement.key, title: "Runs for a week", state: "kept" },
+    ]);
+    // A session that wasn't there before the answer has nothing to be told.
+    expect(await said(asker(secret, "two"))).toBeUndefined();
+  });
+});
+
 test("each access hears of its own suggestions alone, and has its own room for them (security, B156)", async () => {
   await hub(async (h) => {
     h.save(shared, boatyard);

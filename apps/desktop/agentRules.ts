@@ -16,6 +16,7 @@ import { Conflict, list } from "../../packages/core";
 import { refusalWords } from "../../packages/core/clients";
 import { byFolder } from "../../packages/core/harness";
 import { prefixIn } from "../../packages/core/keys";
+import { suggestedNews } from "../../packages/core/requirementTools";
 import { answersOf, RulesRefused, type RulesView, suggestionsOf } from "../../packages/core/rules";
 import {
   atConnect,
@@ -123,16 +124,20 @@ export class AgentRules {
    * What a reply that went through brings besides: all of the rules the first time a session hears
    * from Hub, or from a project with rules of its own, and what changed since after that. `standard`
    * brings all of them each time, since several agents can work in one session. The runner's own
-   * calls and the command that ends a wait bring none and use nothing up.
+   * calls and the command that ends a wait bring none and use nothing up. What the owner answered to
+   * a suggestion of this access comes the same way, for requirements under `suggested`.
    */
-  with(info: SessionInfo, input: Input, reply: Reply): { rules?: unknown } {
+  with(info: SessionInfo, input: Input, reply: Reply): { rules?: unknown; suggested?: unknown } {
     // `rules` alone gives all of it anyway.
     if (!reply.ok || "rules" in reply || isRunner(input.client) || isCommand(input.client))
       return {};
     const { view, unapproved } = this.rules.read();
-    const reader = this.reader(this.about(info, input, reply));
+    const about = this.about(info, input, reply);
+    const reader = this.reader(about);
     const now = rulesNow(view, reader, unapproved);
     const had = this.of(info, input.session);
+    const project = about === undefined ? undefined : this.db.get(about);
+    const suggested = project && had && suggestedNews(project, info.name, had.asked);
     const rules = had
       ? withAnswers(
           rulesNews(now, reader, had, input.operation === "standard"),
@@ -142,7 +147,7 @@ export class AgentRules {
       : early.has(input.operation)
         ? wholeRules(now)
         : versionsAlone(now);
-    return rules ? { rules } : {};
+    return { ...(rules ? { rules } : {}), ...(suggested ? { suggested } : {}) };
   }
 
   private suggested(info: SessionInfo, view: RulesView) {

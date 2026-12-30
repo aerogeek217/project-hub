@@ -216,9 +216,17 @@ export type GivenRules = {
   opened: Map<number, number>;
   /** Suggestions of this access that waited for the owner when it was last heard from (B231). */
   waiting: Set<string>;
+  /** The same for requirements, each with its project. */
+  asked: Set<string>;
 };
 export const nothingGiven = (): GivenRules => ({
-  ...{ texts: new Map(), again: new Set(), opened: new Map(), waiting: new Set() },
+  ...{
+    texts: new Map(),
+    again: new Set(),
+    opened: new Map(),
+    waiting: new Set(),
+    asked: new Set(),
+  },
 });
 
 /** What a reply has at `rules`, and nowhere else in it is there a rule. */

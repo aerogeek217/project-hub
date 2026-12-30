@@ -808,7 +808,7 @@ function linksReported(
   return linked(p, records, had, add, false);
 }
 /** All the owner says of a requirement, but for its state, to tell a change from none. */
-const factsOf = ({ title, statement, criteria, for: who, capability, ref }: Requirement) =>
+export const factsOf = ({ title, statement, criteria, for: who, capability, ref }: Requirement) =>
   JSON.stringify([title, statement, criteria.map((c) => [c.n, c.text]), who, capability, ref]);
 type RequirementCommand = Extract<
   WorkCommand["action"],

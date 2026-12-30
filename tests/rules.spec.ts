@@ -637,3 +637,39 @@ test("a document an agent suggested opens once the owner adds it (B216, PH-156)"
   await expect(title(page)).toHaveText("Oars");
   await expect(row(page, /^Oars/)).toHaveAttribute("aria-current", "true");
 });
+
+test("a note that was typed before Decline is the reason, also after an Undo (B231)", async ({
+  page,
+}) => {
+  const d = await boats();
+  const why = "New here.";
+  const about = {
+    of: "document",
+    version: 0,
+    title: "Oars",
+    when: "Rowing",
+    body: "Two.",
+  } as const;
+  d.suggests({ ...about, why });
+  await openRules(page, d);
+  const name = /^Builder suggests a new document/;
+  await row(page, name).click();
+  await press(page, "Add a note");
+  const said = "We have engines, and oars are kept elsewhere.";
+  await pane(page).getByLabel("Note for Builder (optional)").fill(said);
+  await press(page, "Decline…");
+  const reason = pane(page).getByLabel("Reason for Builder (optional)");
+  await expect(reason).toHaveValue(said);
+  // Going back loses neither of the two.
+  await reason.fill(`${said} Thanks.`);
+  await press(page, "Cancel");
+  await expect(pane(page).getByLabel("Note for Builder (optional)")).toHaveValue(said);
+  await press(page, "Decline…");
+  await expect(reason).toHaveValue(`${said} Thanks.`);
+  await press(page, "Decline");
+  await expect(bar(page)).toContainText("You declined");
+  expect(d.ruleEntries.at(-1)).toMatchObject({ note: `${said} Thanks.` });
+  await bar(page).getByRole("button", { name: "Undo" }).click();
+  await row(page, name).click();
+  await expect(reason).toHaveValue(`${said} Thanks.`);
+});

@@ -19,7 +19,7 @@ import { ruleWaitId } from "../../packages/core/ruleWaits";
 import { InBar } from "./AnswerForm";
 import { useAnswerDesk, type WentBack } from "./Answers";
 import { StopLine, useAsRead } from "./asRead";
-import { dropNote, forget, keep, noteOf, useKept } from "./DiscussionForm";
+import { dropNote, forget, keep, noteIn, noteOf, useKept } from "./DiscussionForm";
 import { useIsHere } from "./InboxPanes";
 import { firstClick } from "./press";
 import { Decline } from "./Refuse";
@@ -272,7 +272,11 @@ export function SuggestionOpen({
                   data-refuse
                   data-free={(waits && !asRead.newer) || undefined}
                   ref={opener}
-                  onClick={firstClick(() => setDeclining(true))}
+                  onClick={firstClick(() => {
+                    // What they typed already is the reason, unless they wrote another one before.
+                    if (note.trim() && !noteIn(one.id)) keep(noteOf(one.id), note);
+                    setDeclining(true);
+                  })}
                 >
                   {declineWords.opens}
                 </button>
