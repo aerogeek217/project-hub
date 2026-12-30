@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ofWindows } from "../../apps/runner/find";
+import { programEnv } from "../../apps/runner/keys";
 import { endCommand, system } from "../../apps/runner/processes";
 import { emptyState, lockState, writeState } from "../../apps/runner/state";
 import { evilMark, until, type World, world } from "./fixtures/runnerWorld";
@@ -44,7 +45,11 @@ function begin(
   writeFileSync(file, JSON.stringify({ ...w.settings, ...more }));
   const words = [...under, process.execPath, ...node, script, "--settings", file, ...flags];
   const child = spawn(words[0] ?? "", words.slice(1), {
-    env: { ...process.env, OPENAI_API_KEY: "made-up-value", PROJECT_HUB_KEY: "made-up-value" },
+    // Without this computer's own keys, since the runner names each one that it leaves out.
+    env: {
+      ...programEnv(process.env, false).env,
+      ...{ OPENAI_API_KEY: "made-up-value", PROJECT_HUB_KEY: "made-up-value" },
+    },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const said = { out: "", err: "" };
@@ -62,6 +67,7 @@ test(
   "a dry run says what it would do and leaves nothing, and bad settings start nothing (B122)",
   async () => {
     const w = await world();
+    for (const name of ["GH_TOKEN", "GITHUB_TOKEN"]) vi.stubEnv(name, "made-up-value");
     try {
       const id = w.add();
       const state = join(w.dir, "never made");
@@ -85,6 +91,7 @@ test(
       expect(nowhere.said.err).toContain("isn't a Git repository");
       expect(w.reports.runs()).toEqual([]);
     } finally {
+      vi.unstubAllEnvs();
       await w.close();
     }
   },
