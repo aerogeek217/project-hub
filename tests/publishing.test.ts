@@ -739,7 +739,7 @@ test("a reading that never ends holds up nobody for good (B212)", async () => {
   expect((await first).stopped).toBe("cancelled");
   // One that nobody stops ends by itself, so the others don't hear forever that Hub is busy.
   hangs = true;
-  const slow = hub({ ...more, readMs: 50 });
+  const slow = hub({ ...more, readMs: 1_000 });
   slow.picks = at;
   expect((await slow.publish()).stopped).toBe("slow");
   expect(await slow.ask({ type: "look", projectId: "boat" })).toMatchObject({ stopped: "slow" });
