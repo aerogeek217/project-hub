@@ -74,13 +74,15 @@ const hash = (data: Buffer, long: boolean) =>
     .update(data)
     .digest("hex");
 /**
- * What is in a folder under a name, or nothing if the way there goes through a link. A link can lead
- * anywhere, and what is found there isn't the project's.
+ * What is in a folder under a name, nothing if it isn't there, or `null` if the way there goes
+ * through a link. A link can lead anywhere, and what is found there isn't the project's. An agent
+ * would still find it.
  */
-export function inside(folder: string, name: string): Stats | undefined {
+export function inside(folder: string, name: string): Stats | null | undefined {
   let path = folder;
   let is: Stats | undefined;
   for (const part of name.split("/")) {
+    if (is?.isSymbolicLink()) return null;
     if (is && !is.isDirectory()) return undefined;
     path = join(path, part);
     is = lstatSync(path, { throwIfNoEntry: false });
@@ -149,6 +151,7 @@ export function changedSettings(
       const path = join(folder, name);
       try {
         const there = inside(folder, name);
+        if (there === null) return [];
         // Nothing is in there to start with, so it's as if it weren't there. That can be a change too.
         if (!there || (there.isDirectory() && isEmpty(path))) return undefined;
         return known ? hashes(path, there, long, left) : [];

@@ -729,6 +729,12 @@ describe("no agent starts among settings that the work brought along", () => {
       lead(`gitdir: ${slash(other)}\n`);
       const elsewhere = "The worktree of PS-1 doesn't lead to the project any more.";
       await expect(again()).rejects.toThrow(elsewhere);
+      // Only the part that all worktrees share is the project's, and the list of files is another's.
+      const part = join(dir, "part");
+      cpSync(join(repo, ".git", "worktrees", "PS-1"), part, { recursive: true });
+      write("commondir", `${slash(join(repo, ".git"))}\n`, part);
+      lead(`gitdir: ${slash(part)}\n`);
+      await expect(again()).rejects.toThrow(elsewhere);
       const about = { path, folder: repo, base: "main", key: "PS-1", id: "1" };
       expect(await trees.remove({ ...about, kind: "work" })).toBe(false);
       expect(existsSync(path)).toBe(true);
@@ -858,6 +864,27 @@ describe("no agent starts among settings that the work brought along", () => {
     rmSync(hooks, { recursive: true });
     symlinkSync(elsewhere, hooks, "junction");
     await expect(again()).rejects.toThrow(refused(".claude/hooks"));
+  });
+  test("settings further down behind a link count as changed as well", async () => {
+    write(".claude/settings.json", "{}\n", join(dir, "elsewhere"));
+    const path = await again();
+    // A link without any settings behind it is none of the runner's business.
+    mkdirSync(join(dir, "plain"));
+    symlinkSync(join(dir, "plain"), join(path, "plain"), "junction");
+    expect(await again()).toBe(path);
+    // Elsewhere than on Windows Git takes a link for a file, and lists nothing behind it.
+    const windows = process.platform === "win32" ? [["sub"], ["sub", "deep"]] : [];
+    for (const at of [...windows, ["sub", ".claude"]]) {
+      const link = join(path, ...at);
+      mkdirSync(join(link, ".."), { recursive: true });
+      const to = join(dir, "elsewhere", at.at(-1) === ".claude" ? ".claude" : "");
+      symlinkSync(to, link, "junction");
+      await expect(again(), at.join("/")).rejects.toThrow(
+        "changed settings that agents start with: sub",
+      );
+      rmSync(join(path, "sub"), { recursive: true });
+    }
+    expect(await again()).toBe(path);
   });
   test("which files are settings", () => {
     for (const name of [

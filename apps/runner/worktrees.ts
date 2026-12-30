@@ -130,13 +130,16 @@ function says(file: string, what: RegExp) {
   return what.test(readFileSync(file, "utf8"));
 }
 /**
- * Whether Git answers from the project when it's asked in a worktree. A file in there says where the
- * repository is, and an agent can write in it.
+ * Whether Git answers from the project when it's asked in a worktree, with what all of them share and
+ * with the worktree's own part. A file in there says where both are, and an agent can write in it.
  */
 async function leadsTo(git: Git, folder: string, path: string) {
-  const ask = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+  const ask = ["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"];
   const [own, one] = [await git(folder, ask), await git(path, ask)];
-  return own.ok && one.ok && same(one.out.trim(), own.out.trim());
+  const [common = ""] = own.out.trim().split(/\r?\n/);
+  const [to = "", at = ""] = one.out.trim().split(/\r?\n/);
+  // Its own part is in the project as well. Otherwise the list of its files can be anybody's.
+  return own.ok && one.ok && same(to, common) && same(dirname(at), join(common, "worktrees"));
 }
 /** The files of a commit. */
 async function files(git: Git, folder: string, commit: string): Promise<Files> {
@@ -334,7 +337,12 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       );
     }
     const [first, ...more] = changed;
-    if (first && left.includes(first) && typeof now === "string" && !inside(now, first))
+    if (
+      first &&
+      left.includes(first) &&
+      typeof now === "string" &&
+      inside(now, first) === undefined
+    )
       throw leftOut(first, `in ${now}`);
     if (first && typeof now === "string" && modules.has(first))
       if (inside(now, first)?.isDirectory())
