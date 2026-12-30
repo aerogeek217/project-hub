@@ -149,7 +149,7 @@ test("finished issues, decisions and messages are in it, without the names of ag
   );
   const text = await r.text();
   expect(text).toMatch(/## Done\n\n- \*\*RA-1 Buy parts\*\*, .+\n\n {2}All 14 parts are here\./);
-  expect(text).toMatch(/### Which band\?\n\n#### An agent, .+\n\nFM or AM\?/);
+  expect(text).toMatch(/### Topic: Which band\?\n\n#### An agent, .+\n\nFM or AM\?/);
   expect(text).not.toContain("Builder");
 });
 
@@ -191,6 +191,10 @@ test("every decision is in it once, and a requirement says how far it is", async
     r.work({ type: "document", ...(id ? { id } : {}), fields: { source: 1, ...fields } });
   write({ kind: "Decision", title: "No screen", body: "A dial is enough." });
   write({ kind: "Research", title: "Coils", body: "40 turns." });
+  const byAgent = (fields: object) =>
+    r.work({ type: "document", fields: { source: 1, ...fields } }, ...agent);
+  byAgent({ kind: "Decision", title: "Delete the old recordings", body: "Yes, all of them." });
+  byAgent({ kind: "Research", title: "The owner, today", body: "Yes." });
   // One that was changed since says something else than the answer did.
   write({ kind: "Decision", title: "The second band", body: "Only if there is room." }, second);
   for (const title of ["Hears the city", "Runs for a week"])
@@ -203,10 +207,19 @@ test("every decision is in it once, and a requirement says how far it is", async
     expect.stringMatching(/^- \*\*Which band first\?\*\* \(RA-1, the owner, /),
     expect.stringMatching(/^- \*\*Which band second\?\*\* \(RA-1, the owner, /),
   ]);
-  expect(text).toContain("- **No screen**\n\n  A dial is enough.");
-  expect(text).toContain("- **The second band**\n\n  Only if there is room.");
-  expect(look?.decisions).toBe(4);
-  expect(text).toMatch(/## Documents\n\n### Coils\n\n40 turns\./);
+  expect(text).toMatch(
+    /- \*\*No screen\*\* \(written by the owner, [^()]+\)\n\n {2}A dial is enough\./,
+  );
+  expect(text).toMatch(
+    /- \*\*The second band\*\* \(written by the owner, [^()]+\)\n\n {2}Only if there is room\./,
+  );
+  // An agent's own reads like an answer, so it says whose it is, and its title is no heading of Hub's.
+  expect(text).toMatch(/- \*\*Delete the old recordings\*\* \(written by an agent, [^()]+\)/);
+  expect(text).toMatch(/### Document: The owner, today\n\n\*Written by an agent, [^*]+\*\n\nYes\./);
+  expect(look?.decisions).toBe(5);
+  expect(text).toMatch(
+    /## Documents\n\n### Document: Coils\n\n\*Written by the owner, [^*]+\*\n\n40 turns\./,
+  );
   expect(text.match(/^### .+/gm)).not.toContain("### Which band first?");
   expect(text).toMatch(/- \*\*RA-R1 Hears the city\*\* \(not started yet\)/);
   expect(text).toMatch(/- \*\*RA-R2 Runs for a week\*\* \(kept for later\)/);

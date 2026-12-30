@@ -1532,6 +1532,12 @@ test("a project that is taken from a key while it's replaced doesn't come back w
   desk.asked.length = 0;
   const after = await renew();
   expect([after.stop, after.made, desk.asked]).toEqual(["keyMoved", undefined, []]);
+  // The question names the key that stops working, whatever the page calls it.
+  for (const other of [{ name: "Harmless helper" }, { level: "coordinate" }]) {
+    const cmd = { ...making({ projects: ["p-shed"] }), replaces: id, ...other } as ServerRequest;
+    const said = await desk.ask(cmd);
+    expect([said.stop, said.made, desk.asked]).toEqual(["keyMoved", undefined, []]);
+  }
   const { made } = await renew(["p-shed"]);
   expect(enters(made?.key ?? "", "p-shed").ok).toBe(true);
   expect(enters(made?.key ?? "", "p-cabin").ok).toBe(false);
@@ -1632,6 +1638,7 @@ test("one step gives several keys the same project, and each keeps its level", a
   for (const more of [
     { add: ["p-cabin", "p-shed"] },
     { remove: ["p-shed"] },
+    { add: [], remove: ["p-shed"] },
     { keys: [a.id, a.id] },
   ])
     expect(serverRequest.safeParse({ ...cmd, keys: [a.id, c.id], ...more }).success).toBe(false);
