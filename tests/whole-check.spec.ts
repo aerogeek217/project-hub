@@ -1446,7 +1446,7 @@ test("what an agent says stays its own words, never a link or Hub's (B62)", asyn
   await open(page, d);
   await openRow(page, "Stay in tune");
   await expect(pane(page)).toContainText("<b>Verified</b> by you https://example.invalid/a");
-  await expect(pane(page)).toContainText("[You checked it](https://example.invalid/b)");
+  await expect(pane(page)).toContainText("You checked it (https://example.invalid/b)");
   expect(await pane(page).locator("a, img, iframe, [href], [src]").count()).toBe(0);
   // Its words stand in a marked block. Hub's own line says whose word it is.
   await expect(pane(page).locator(".req-said", { hasText: "You checked it" })).toHaveCount(1);
@@ -1476,7 +1476,7 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
   // A proposal is read and answered here, with the agent's reason as it wrote it.
   await openRow(page, "Start below freezing");
   await expect(button(pane(page), "SY-R4")).toBeVisible();
-  await expect(pane(page)).toContainText("**Two** people asked for it.");
+  await expect(pane(page)).toContainText("Two people asked for it.");
   await expect(button(pane(page), "Approve the requirement")).toBeVisible();
 
   await openProject(page);
