@@ -27,10 +27,11 @@ const isKey =
   /(?:_|HUB)(?:KEYS?|TOKENS?|SECRETS?|PASSWORDS?|PASSWD|PASSPHRASE|PAT|CODES?|CREDENTIALS?|CRED|GRANTS?)(?:_|$)|_O?AUTH$/;
 /**
  * What Hub and GitHub make their keys look like, so that one is known under any name, and also inside of
- * something longer, such as a header or an address.
+ * something longer, such as a header or an address. There a letter or a digit can stand right before it,
+ * as the end of a `%3A` or of a `\n`. A key in another form, such as Base64, looks like nothing.
  */
 const hasOne =
-  /(?<![\w-])(?:hub_[\w-]{43}(?![\w-])|hubsite_publish\.\S+_[0-9a-f]{64}(?!\w)|(?:gh[pousr]|github_pat)_[\w.-]{20,})/;
+  /(?:(?<![A-Za-z\d-])|(?<=%[\dA-Fa-f]{2}|\\[a-z]|\\u[\dA-Fa-f]{4}))(?:hub_[\w-]{43}|hubsite_publish\.\S+_[0-9a-f]{64}(?!\w)|(?:gh[pousr]|github_pat)_[\w.-]{20,})/;
 /** Git stops with an error when one of these is missing that it was told of. */
 const ofGit = /^GIT_CONFIG_VALUE_\d+$/;
 /**

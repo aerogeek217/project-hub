@@ -122,7 +122,7 @@ The runner leaves these out of what an agent gets from your environment, and say
 - API keys and paid providers, unless you set `allowKeys` (see [At a usage limit](#at-a-usage-limit)).
 - Keys, tokens and codes of Hub, Cloudflare and GitHub, such as `PROJECT_HUB_KEY`, `CLOUDFLARE_API_TOKEN` and `GITHUB_TOKEN`. An agent that the runner starts has its own connection to Hub, and it doesn't push or deploy.
 
-It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also inside of something longer, such as a header or an address. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
+It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also inside of something longer, such as a header or an address. It doesn't know one that is written in another way, such as in Base64. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
 
 ### Choose permissions with care
 
