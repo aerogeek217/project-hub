@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item, Note } from "../contracts/work";
+import { adviceIn } from "./advice";
 import { ownEntries } from "./assignments";
 import { cutText, rowOf, sinceWords } from "./checks";
 import { type Choice, chosenOnly, type LeftOut, leftOutWords } from "./choice";
@@ -20,6 +21,7 @@ import { holdText, reviewText, waiting } from "./focus";
 import type { SessionRow } from "./harness";
 import { sessionMark } from "./index";
 import { itemKeys } from "./keys";
+import { startOf } from "./notes";
 import { agentsWorking, sessionWork } from "./now";
 import { plainWords } from "./plainWords";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
@@ -596,9 +598,13 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
     case "close":
       return step ? undefined : said("Closed it", note);
     case "answer":
-      return resolve?.[0]?.outcome === "approved"
-        ? said(`Reviewed ${it} and passed it`, note)
-        : said("Answered", note);
+      if (resolve?.[0]?.outcome !== "approved") return said("Answered", note);
+      return adviceIn(startOf(work.note))
+        ? said(
+            `Reviewed ${it} and advised against approving it`,
+            adviceIn(startOf(work.note))?.reason,
+          )
+        : said(`Reviewed ${it} and passed it`, note);
     case "create":
       if (step) return undefined;
       return said(

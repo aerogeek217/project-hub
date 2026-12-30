@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import { besideAdvice } from "../../packages/core/advice";
 import type { CheckText } from "../../packages/core/checks";
 import { handedWords } from "../../packages/core/coordinatorPage";
 import { stepsOf, testsToTell } from "../../packages/core/inboxPane";
@@ -191,9 +192,9 @@ export function CheckShown({
       )}
       <Pulls project={project} items={[r.on]} check now={now} />
       <More>
-        {handed && r.note && (
+        {handed && besideAdvice(r.note) && (
           <Section title={`${by}'s note`}>
-            <PlainText text={r.note} />
+            <PlainText text={besideAdvice(r.note) ?? ""} />
           </Section>
         )}
         {rest.map(([title, words]) => (
@@ -201,9 +202,9 @@ export function CheckShown({
             <PlainText text={words ?? ""} />
           </Section>
         ))}
-        {reviewed?.note && (
+        {reviewed && besideAdvice(reviewed.note) && (
           <Section title={`${reviewed.by === "you" ? "Your" : `${reviewed.by}'s`} note`}>
-            <PlainText text={reviewed.note} />
+            <PlainText text={besideAdvice(reviewed.note) ?? ""} />
           </Section>
         )}
       </More>

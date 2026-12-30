@@ -314,7 +314,7 @@ export function IssueTalk({
         const { text, names } =
           "back" in entry
             ? { text: "You undid this", names: [] }
-            : entrySaid(entry, (one) => nameOf(project, one));
+            : entrySaid(entry, (one) => nameOf(project, one), undefined, project);
         const is = (
           <li key={`step:${revision}`} className="here-step">
             <Named text={text} name={names} />, {agoFrom(Date.parse(when), now)}

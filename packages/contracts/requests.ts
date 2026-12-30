@@ -108,6 +108,8 @@ export const textLimits = {
   expected: 2000,
   build: 500,
   note: 4000,
+  /** Why a reviewer advises against approving some work, in one sentence (PH-80). */
+  against: 200,
   /** An image's label, in `pair` (B61). */
   label: 80,
   /** How an agent knows whether one criterion is met (B62). */

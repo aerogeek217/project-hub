@@ -28,7 +28,7 @@ import { openSession, projectSessions, sessionClock } from "./workSession";
 
 const minute = 60_000;
 /** That some work was handed over, and to whom where that is known. */
-export const handedWords = (to: string | undefined, at: string) =>
+export const handoverWords = (to: string | undefined, at: string) =>
   `Handed over${to ? ` to ${to}` : ""} ${at}, but not picked up yet`;
 /** Where a piece of work stands in the session, in the order the panel lists it. */
 export const boardGroups = [
@@ -285,7 +285,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
         how === "released"
           ? `${who} gave this back ${at}`
           : how === "handedOff"
-            ? handedWords(last.ended?.to, at)
+            ? handoverWords(last.ended?.to, at)
             : how === "reviewed" || how === "returned"
               ? `Sent back ${at}`
               : `${who} was taken off this ${at}`,

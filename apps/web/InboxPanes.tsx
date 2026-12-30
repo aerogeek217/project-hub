@@ -74,6 +74,7 @@ import {
 } from "../../packages/core/whatNext";
 import { mergedFor } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
+import { Against, useAgainst } from "./Against";
 import { AnswerForm, InBar, More, useInSheet } from "./AnswerForm";
 import { type Told as BarLine, lineFor, useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
@@ -650,6 +651,7 @@ export function VerifyOpen({
         <Name text={item.title} />
       </Title>
       <AsksOf project={project} request={r} />
+      <Against project={project} items={[r.on]} />
       <CheckShown
         project={project}
         request={r}
@@ -738,6 +740,7 @@ export function AgentsOpen({
         />
       ) : (
         <>
+          <Against project={project} items={[item.id]} />
           {request && (
             <CheckShown
               project={project}
@@ -749,7 +752,7 @@ export function AgentsOpen({
             />
           )}
           {settle ? (
-            <ReviewOpen row={ownRow(row)} {...settle} />
+            <ReviewOpen row={ownRow(row)} {...settle} told />
           ) : (
             <InBar>
               <div className="req-form">
@@ -799,6 +802,7 @@ function WaitOpen({
         </p>
       )}
       <AsksOf project={project} request={r} />
+      <Against project={project} items={[r.on]} />
       <CheckShown
         project={project}
         request={r}
@@ -1239,7 +1243,17 @@ export const ownRow = ({
   ...{ kind: "review", id, project, item, title: item.title, requester, since, line: "" },
 });
 /** Work in review that no check was asked for: moved there by hand, or from before there were any. */
-export function ReviewOpen({ row, busy, close, back }: { row: OwnerRow } & Settles) {
+export function ReviewOpen({
+  row,
+  busy,
+  close,
+  back,
+  told = false,
+}: {
+  row: OwnerRow;
+  /** What a reviewer advised stands above it already. */
+  told?: boolean;
+} & Settles) {
   const id = useId();
   // It has no request to go by, so what an agent wrote or changed since says that there is more.
   // What the owner did to it here themselves they have seen.
@@ -1255,11 +1269,14 @@ export function ReviewOpen({ row, busy, close, back }: { row: OwnerRow } & Settl
   const { opener } = useOpened(refusing);
   // Nobody approves what is on hold, and Hub would refuse it.
   const held = !!row.item?.hold;
+  const against = useAgainst(row.project, item ? [item.id] : []);
   return (
     <>
       <Title own>
         <Name text={r.title} />
       </Title>
+      {against.asking}
+      {!told && <Against project={row.project} items={item ? [item.id] : []} />}
       {r.line && !r.waits && <Lead text={r.line} />}
       <OpenAsks project={row.project} asked={asked} />
       <InBar>
@@ -1297,7 +1314,9 @@ export function ReviewOpen({ row, busy, close, back }: { row: OwnerRow } & Settl
                   disabled={busy}
                   aria-disabled={!!left}
                   aria-describedby={item && id}
-                  onClick={firstClick((e) => (left ? toQuestion(e.currentTarget) : close()))}
+                  onClick={firstClick((e) =>
+                    left ? toQuestion(e.currentTarget) : against.first(close),
+                  )}
                 >
                   {approveWords()}
                 </button>

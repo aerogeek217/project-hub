@@ -246,7 +246,7 @@ export const waitsSays = {
     "You sent this, so it's with the owner. If a helper of yours did it, review it, then close it with a note and doneBy.",
   /** For an agent that was asked to look first, where the owner chose who closes the work. */
   asked:
-    "You were asked to review this, without claiming it. If it's right, use answer with approved, which passes it on: you can't close it. If it isn't, return it with what to correct.",
+    "You were asked to review this, without claiming it. If it's right, pass it on with answer and approved, or with against if you advise against it. If it isn't, return it with what to correct.",
 } as const;
 /** What the agent the owner chose reads besides, or instead (B138). */
 export const leadSays = {

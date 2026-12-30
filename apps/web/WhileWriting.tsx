@@ -119,7 +119,7 @@ export function WhileWriting({
           </p>
           <ul>
             {shown.map((entry) => {
-              const said = entrySaid(entry, (id) => nameOf(project, id));
+              const said = entrySaid(entry, (id) => nameOf(project, id), undefined, project);
               const text = editSaid(project, entry, words) ?? said.text;
               const note = noteOf({ revision: entry.revision, note: entry.work.note });
               return (

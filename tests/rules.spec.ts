@@ -594,7 +594,9 @@ test("the demo keeps rules in the browser (B156)", async ({ page }) => {
   await expect(pane(page).locator(".rule-text")).toContainText("Never row alone.");
 });
 
-test("a document an agent suggested opens once the owner adds it (B216, PH-156)", async ({ page }) => {
+test("a document an agent suggested opens once the owner adds it (B216, PH-156)", async ({
+  page,
+}) => {
   const d = await boats();
   d.suggests({
     of: "document",

@@ -1664,10 +1664,10 @@ test("the check itself says that it waits for a coordinator", () => {
   const b = delegated();
   const id = b.act(issue("Trim the oscillator"));
   const request = b.deliver(id, worker);
-  expect(settledWords(b.request(request))).toBe("waiting for a coordinator");
+  expect(settledWords(b.request(request))).toBe("waiting for another agent");
   expect(handedWords(b.state.p, b.request(request))).toBeUndefined();
   close(b, id, lead, { request });
-  expect(settledWords(b.request(request))).not.toBe("waiting for a coordinator");
+  expect(settledWords(b.request(request))).not.toBe("waiting for another agent");
 });
 
 /* Through the store, the channel and the files */
