@@ -125,6 +125,8 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
       "None of the computers that joined has that code. Look at the code on the other computer again. If it's the same there, don't go on, because something between the two isn't as it should be.",
     inName:
       "That code, or most of it, is in a name or title that came from your server, so Hub doesn't take it. That can be chance, or somebody got into your server. Read the code on that computer's own screen. If it's the same there, choose Stop waiting or Leave the server on it, then join again. It gets a new code.",
+    tooMuch:
+      "Your server has sent so many names and titles that Hub can't check codes any more. Quit Hub and open it again, then try once more. If you see this again soon, somebody may have got into your server. Then choose Leave the server and set up a new one.",
     before:
       "That computer was removed before. Choose Start again on it, and enter the new code that it shows.",
     many: "Twenty computers have joined, which is the most. Remove one first.",
