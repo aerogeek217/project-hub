@@ -39,7 +39,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
     .getByText(/^Worth a look/)
     .click();
   const row = rows(page).filter({ hasText: "Shorten the address form" });
-  await expect(row).toContainText("Waiting for Planner");
+  await expect(row).toContainText("Waiting for Planner to review it");
   await row.click();
   await expect(is(page)).toHaveText(
     "Planner will review what Builder finished, so there's nothing for you to do.",
@@ -65,7 +65,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await expect(is(page)).toHaveText(
     "Planner will review what Builder finished, so there's nothing for you to do.",
   );
-  await expect(row).toContainText("Waiting for Planner");
+  await expect(row).toContainText("Waiting for Planner to review it");
   await expect(row).toHaveAttribute("aria-current", "true");
   await stays();
 
@@ -171,7 +171,7 @@ test("what comes to the owner as a session ends is in the Inbox that moment, abo
     .getByText(/^Worth a look/)
     .click();
   const row = rows(page).filter({ hasText: "Show the total sooner" });
-  await expect(row).toContainText("Waiting for Planner");
+  await expect(row).toContainText("Waiting for Planner to review it");
   const stays = await restOn(page, "Show the total sooner");
   const line = view(page).getByRole("region", { name: "Work session in Synth" });
   await expect(line).toHaveCount(0);

@@ -1118,7 +1118,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
           );
         }
         const { at, work, revision } = entry;
-        const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
+        const { text, names } = entrySaid(entry, (one) => nameOf(project, one), undefined, project);
         const wrote = noteOf({ revision, note: work.note });
         return (
           <article key={revision}>

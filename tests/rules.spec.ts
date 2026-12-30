@@ -593,3 +593,25 @@ test("the demo keeps rules in the browser (B156)", async ({ page }) => {
   await command(page, "How agents work");
   await expect(pane(page).locator(".rule-text")).toContainText("Never row alone.");
 });
+
+test("a document an agent suggested opens once the owner adds it (B216, PH-156)", async ({
+  page,
+}) => {
+  const d = await boats();
+  d.suggests({
+    of: "document",
+    version: 0,
+    why: "New here.",
+    title: "Oars",
+    when: "Rowing",
+    body: "Two.",
+  });
+  await openRules(page, d);
+  await row(page, /^Builder suggests a new document/).click();
+  await expect(title(page)).toHaveText("Oars");
+  await press(page, "Add the document");
+  await expect(bar(page)).toContainText("You added “Oars”.");
+  // Its own page, and not the rules for every project.
+  await expect(title(page)).toHaveText("Oars");
+  await expect(row(page, /^Oars/)).toHaveAttribute("aria-current", "true");
+});

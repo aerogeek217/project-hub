@@ -5,6 +5,7 @@ import { itemKeys } from "../packages/core/keys";
 import {
   boardLines,
   countdown,
+  handoverWords,
   sessionBoard,
   span,
   startWords,
@@ -285,7 +286,11 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   expect(words(task.id)).toBeNull();
   expect(board().rows).toHaveLength(7);
   expect(words(let_go)).toEqual(["free", "Builder gave this back at 14:05", "Ready to start"]);
-  expect(words(peer)).toEqual(["review", "Builder finished this at 14:05", "In review by Checker"]);
+  expect(words(peer)).toEqual([
+    "review",
+    "Builder finished this at 14:05",
+    "Waiting for Checker to review it",
+  ]);
   expect(words(held)).toEqual([
     "working",
     "Builder has 48 min left of 1 h",
@@ -504,4 +509,11 @@ test("what the owner put in Review themselves isn't called finished (B189)", asy
   write(p, { type: "edit", id, fields: { ...fieldsOf(item), stage: "Review" } });
   expect(words(id)?.join()).toContain("You put this up for review at 14:15");
   expect(words(id)?.join()).not.toContain("finished");
+});
+
+test("a handover says to whom only where that is known (B216, PH-157)", () => {
+  expect(handoverWords("Tester", "at 14:05")).toBe(
+    "Handed over to Tester at 14:05, but not picked up yet",
+  );
+  expect(handoverWords(undefined, "at 14:05")).toBe("Handed over at 14:05, but not picked up yet");
 });

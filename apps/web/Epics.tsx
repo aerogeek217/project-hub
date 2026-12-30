@@ -101,10 +101,14 @@ export function useEpics({
   const { doing, run, undoing } = useSaving<Doing>(desk);
   const [closing, ask] = useState<{ project: string; id: string }>();
   const [sure, sureOf] = useState<MoveAsks>();
-  const yes = (text: string, buttons: Pick<MoveAsks, "yes" | "no">) =>
+  const yes = (
+    asks: string | Pick<MoveAsks, "text" | "more">,
+    buttons: Pick<MoveAsks, "yes" | "no">,
+  ) =>
     new Promise<boolean>((resolve) => {
       sureOf({
-        ...{ text, ...buttons },
+        ...(typeof asks === "string" ? { text: asks } : asks),
+        ...buttons,
         answer(sure) {
           sureOf(undefined);
           resolve(sure);

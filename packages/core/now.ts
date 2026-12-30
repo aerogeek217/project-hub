@@ -362,7 +362,7 @@ export type MovingRow = {
   state: AgentState;
   /**
    * A harness session's own words when its wait sets the state (ADR 0028), else
-   * who a review waits on, or the agent reviewing it: "In review by Coordinator". For an agent
+   * who a review waits on, or the agent reviewing it: "Waiting for Planner to review it". For an agent
    * that keeps its work while it waits, what for and until when (B182).
    */
   text?: string;

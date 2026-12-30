@@ -538,8 +538,8 @@ test("an agent's review stays out of Needs you and says quietly who has it (B58)
   expect(rows.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
     ["Pick knobs", "Builder", "waiting", "Waiting for Alex"],
     ["Wire jack", "Builder", "waiting", "Waiting for you"],
-    ["Paint case", "Coordinator", "review", "In review by Coordinator"],
-    ["Filter sweep", "Builder", "review", "In review by Coordinator"],
+    ["Paint case", "Coordinator", "review", "Waiting for Coordinator to review it"],
+    ["Filter sweep", "Builder", "review", "Waiting for Coordinator to review it"],
   ]);
   expect(workState(b.item(sweep), undefined, ms(600))).toBe("review");
   expect(moving(projects, ms(600)).filter((r) => r.state === "review")).toHaveLength(2);
@@ -548,17 +548,17 @@ test("an agent's review stays out of Needs you and says quietly who has it (B58)
   expect(inHand(b, ms(0))).toEqual([
     ["Pick knobs", "Waiting for Alex", true],
     ["Wire jack", "Waiting for you", true],
-    ["Paint case", "In review by Coordinator", false],
-    ["Filter sweep", "In review by Coordinator", false],
+    ["Paint case", "Waiting for Coordinator to review it", false],
+    ["Filter sweep", "Waiting for Coordinator to review it", false],
   ]);
   expect(standing(b, [jack, knobs, sweep], ms(0))).toEqual([
     ["Wire jack", "waiting", "Waiting for you"],
     ["Pick knobs", "waiting", "Waiting for Alex"],
-    ["Filter sweep", "inWork", "In review by Coordinator"],
+    ["Filter sweep", "inWork", "Waiting for Coordinator to review it"],
   ]);
   const { items } = workspace(b.p);
   expect(chipState(b.item(sweep), items)).toBe("inWork");
-  expect(stageText(b.item(sweep), items)).toBe("In review by Coordinator");
+  expect(stageText(b.item(sweep), items)).toBe("Waiting for Coordinator to review it");
   expect([...items.values()].filter(waiting)).toHaveLength(2);
 
   // On Agents nobody waits for the owner: Builder sent the work, and goes on.
@@ -871,7 +871,7 @@ test("agent reviews stay out of every owner count (B60)", () => {
   expect(needsYou({ projects, now: ms(0) })).toEqual([]);
   expect(waiting(b.item(sweep))).toBe(false);
   const rows = moving(projects, ms(0));
-  const words = "In review by Checker and Tester";
+  const words = "Waiting for Checker and Tester to review it";
   expect(rows.map((r) => [r.agent, r.state, r.text])).toEqual([["Builder", "review", words]]);
   expect(inHand(b, ms(0))).toEqual([["Filter sweep", words, false]]);
   expect(stageText(b.item(sweep), workspace(b.p).items)).toBe(words);

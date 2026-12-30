@@ -933,3 +933,20 @@ test("without Hub's picture folder the owner can still report the bug, and keeps
     text: "Picture 2: Hub can't use this picture: it isn't a whole PNG or JPEG.",
   });
 });
+
+test("why pictures weren't added reads right for one file and for several (B216, PH-157)", () => {
+  const left = (why: "broken" | "unread" | "too-large", ...names: string[]) =>
+    notTakenWords(names.map((name) => ({ why, name })));
+  expect(left("broken", "a.png")).toBe(
+    "“a.png” wasn't added. Hub couldn't open the file. It may be damaged.",
+  );
+  expect(left("broken", "a.png", "b.png")).toBe(
+    "“a.png” and “b.png” weren't added. Hub couldn't open these files. They may be damaged.",
+  );
+  expect(left("unread", "a.png", "b.png")).toBe(
+    "“a.png” and “b.png” weren't added. Hub couldn't read these files. Try adding them again.",
+  );
+  expect(left("too-large", "a.png", "b.png")).toMatch(
+    /^“a\.png” and “b\.png” weren't added\. Pictures can be up to /,
+  );
+});

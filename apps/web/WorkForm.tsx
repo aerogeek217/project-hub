@@ -251,6 +251,8 @@ function otherwise(mine: Waits, now: Waits): Draft["fields"] {
     .map(({ dependency: id, candidate }) => [`${version}${id}`, candidate]);
   return Object.fromEntries([...boxes, ...versions]);
 }
+/** Where what the owner changes in the text and fields of an issue is kept until it is saved. */
+export const editIn = (item: string) => `${item}:form`;
 type Refused = Extract<WorkResult, { ok: false }>["reason"];
 export function WorkForm({
   project,
@@ -273,7 +275,7 @@ export function WorkForm({
   cancel: () => void;
 }) {
   const prefs = useContext(Config);
-  const name = item ? `${item.id}:form` : `${project.id}:new-item`;
+  const name = item ? editIn(item.id) : `${project.id}:new-item`;
   const [draft, setDraft] = useKept<Draft | undefined>(name, undefined);
   const form = useRef<HTMLFormElement>(null);
   const kindOf = (id: string) => prefs.kinds.find((row) => row.id === id)?.semantic;

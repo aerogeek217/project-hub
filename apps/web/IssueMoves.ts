@@ -17,6 +17,8 @@ import { lineOf, onward, type SavingDesk, useSaving } from "./useSaving";
 /** What the owner has to say yes to before a move, and what the two buttons for that say. */
 export type MoveAsks = {
   text: string;
+  /** Why, a paragraph each, such as what a reviewer said against it (PH-80). */
+  more?: readonly string[];
   yes: string;
   no: string;
   answer: (sure: boolean) => void;
@@ -74,10 +76,14 @@ export function useIssueMoves({
   const orders = useRef(new Map<string, { ids: readonly string[]; left: number }>());
   const [said, tell] = useState("");
   const [asks, ask] = useState<IssueMoves["asks"]>();
-  const sureOf = (text: string, buttons: Pick<MoveAsks, "yes" | "no">) =>
+  const sureOf = (
+    asks: string | Pick<MoveAsks, "text" | "more">,
+    buttons: Pick<MoveAsks, "yes" | "no">,
+  ) =>
     new Promise<boolean>((resolve) => {
       ask({
-        ...{ text, ...buttons },
+        ...(typeof asks === "string" ? { text: asks } : asks),
+        ...buttons,
         answer(sure) {
           ask(undefined);
           resolve(sure);

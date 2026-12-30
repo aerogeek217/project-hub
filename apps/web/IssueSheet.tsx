@@ -45,6 +45,7 @@ import { inactiveStatuses } from "../../packages/core/next";
 import { drawnAsIdea, pictureId } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
 import { statusMoves } from "../../packages/core/statusMoves";
+import { talkRows, wroteSince } from "../../packages/core/talkHere";
 import { takenIn, waitsInTriage } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { sentBack } from "../../packages/core/work";
@@ -438,6 +439,22 @@ function Sheet({
     return !!to && !!openRow;
   };
   useWorkNote(project, item, ended ? undefined : row && requestOf(row));
+  /** What somebody wrote since it was handed in, unless that is what they came for. */
+  const talks = topics.talks?.get(project.id);
+  const newer = useMemo(
+    () => wroteSince(project, item, talkRows(project, talks, id)),
+    [project, item, talks, id],
+  );
+  const [toward, setToward] = useState<{ aim: TalkAim; led: number | undefined }>();
+  const aim = toward && toward.led === talk?.turn ? toward.aim : talk;
+  const turns = useRef(0);
+  function toNewer() {
+    if (newer?.is !== "message") return setDetails(true);
+    // Never a turn that something else led here with.
+    turns.current -= 1;
+    const { topic, message } = newer;
+    setToward({ aim: { topic, message, turn: turns.current }, led: talk?.turn });
+  }
   const Icon = sent ? Check : stands.turn === "On hold" ? Pause : icons[stands.tone];
   const facts = <Facts {...about} sheet when={false} openClaim={openClaim} />;
   return (
@@ -592,6 +609,17 @@ function Sheet({
                 <Line is={stands.more} />
               </p>
             )}
+            {newer && pane !== "discuss" && !sent && (
+              <p className="sheet-more" data-newer>
+                <Named
+                  text={`${newer.by} wrote about this ${atTime(newer.at, { now })}, after it was handed in.`}
+                  name={newer.by}
+                />{" "}
+                <button type="button" className="text-link" onClick={toNewer}>
+                  {newer.is === "message" ? "Read the message" : "Open Details"}
+                </button>
+              </p>
+            )}
           </section>
           <div className="ip-scroll sheet-work" ref={scroll} hidden={details}>
             <div className="ip-body">
@@ -702,7 +730,7 @@ function Sheet({
           key={id}
           {...{ project, item, now, topics, openTopic, select, wrote }}
           sheet={{ side, shows: pane === "discuss" ? shows : undefined, inbox: where === "inbox" }}
-          aim={talk}
+          aim={aim}
           told={row?.id}
           lift={() => void send({ type: "unhold", id })}
         />

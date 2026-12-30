@@ -85,8 +85,11 @@ export function SuggestionOpen({
   edit: (one: RuleSuggested, read: number) => void;
   /** To the list of what the owner has yet to confirm. */
   confirm: () => void;
-  /** It was answered. Says what came of it, which the bar does too, with Undo. */
-  done: (text: string) => void;
+  /**
+   * It was answered. Says what came of it, which the bar does too, with Undo, and whether there is
+   * something new by now that wasn't in the list before.
+   */
+  done: (text: string, added: boolean) => void;
 }) {
   const say = useAnswered(send);
   const id = useId();
@@ -124,7 +127,7 @@ export function SuggestionOpen({
     forget(draft);
     const text = answeredWords(approve, words, reply.hidden);
     say({ one, answer, approve, text, note });
-    done(text);
+    done(text, approve && words.isNew);
   }
   return (
     <>

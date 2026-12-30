@@ -133,7 +133,7 @@ test("in Delegated a review waits for any coordinator, and for the owner whereve
   expect(b.item(plain).check).toEqual({ kind: "review", for: [] });
   // Out of Needs you and its counts, and it says so.
   expect([waiting(b.item(plain)), inAgentReview(b.item(plain))]).toEqual([false, true]);
-  expect(reviewText(b.item(plain))).toBe("Waiting for a coordinator");
+  expect(reviewText(b.item(plain))).toBe("Waiting for another agent to review it");
   expect(needsYou({ projects: [b.state.p], now: now.getTime() })).toEqual([]);
   expect(goes({ kind: "Subtask", parent: plain })).toBe("coordinator");
 
@@ -1171,7 +1171,7 @@ test("a hold keeps everyone from closing what waits, and an agent the work names
   // A second look by an agent someone asks for comes first, and the rest of them wait.
   const asked = b.act({ type: "ask", id, kind: "review", for: "Third" } as WorkInput, lead);
   expect(b.item(id).check).toEqual({ kind: "review", for: ["Third"] });
-  expect(reviewText(b.item(id))).toBe("In review by Third");
+  expect(reviewText(b.item(id))).toBe("Waiting for Third to review it");
   expect(row(b, id, lead)).toBeUndefined();
   expect(refusal(() => close(b, id, lead, { request })).why).toBe(
     "A review by Third is still open.",
@@ -1664,10 +1664,10 @@ test("the check itself says that it waits for a coordinator", () => {
   const b = delegated();
   const id = b.act(issue("Trim the oscillator"));
   const request = b.deliver(id, worker);
-  expect(settledWords(b.request(request))).toBe("waiting for a coordinator");
+  expect(settledWords(b.request(request))).toBe("waiting for another agent");
   expect(handedWords(b.state.p, b.request(request))).toBeUndefined();
   close(b, id, lead, { request });
-  expect(settledWords(b.request(request))).not.toBe("waiting for a coordinator");
+  expect(settledWords(b.request(request))).not.toBe("waiting for another agent");
 });
 
 /* Through the store, the channel and the files */

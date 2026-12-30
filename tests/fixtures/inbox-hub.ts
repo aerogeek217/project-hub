@@ -30,6 +30,8 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
   const desks = { synth, shelf, pad, orbit };
   const all = Object.values(desks);
   let changes = 0;
+  /** Those that have left Hub. */
+  const out = new Set<TriageDesk>();
   /** The agents with full access where a test says who they are, and whether they're quiet. */
   let agents:
     | { id: string; name: string; started: number; heard?: []; last?: number }[]
@@ -208,6 +210,11 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
     say,
     shut,
     /** Which agents have full access, and whether Hub has heard from them in the last hours. */
+    /** It is no longer in Hub, as after another window or another computer took it out. */
+    leaves(d: TriageDesk) {
+      out.add(d);
+      changes++;
+    },
     heard(names: Record<string, boolean>) {
       const last = Date.now() - 300 * minute;
       agents = Object.entries(names).map(([name, there]) => ({
@@ -222,7 +229,7 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
     changed: () => void changes++,
     /** What the page asks the desktop for. */
     desktop: {
-      list: () => ({ version: 2, projects: all.map((d) => d.p) }),
+      list: () => ({ version: 2, projects: all.filter((d) => !out.has(d)).map((d) => d.p) }),
       work: (cmd: { projectId: string }) => find(cmd.projectId)?.work(cmd),
       discuss: (cmd: unknown) => discuss(cmd),
       discussionsWaiting: () =>

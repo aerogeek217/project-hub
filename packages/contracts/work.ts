@@ -8,9 +8,11 @@ import {
   check,
   concernList,
   decide,
+  drawsNothing,
   helperNamed,
   image,
   kept,
+  line,
   prose,
   raise,
   requestLimits,
@@ -581,7 +583,8 @@ const action = z.discriminatedUnion("type", [
    * The owner answers or dismisses a Decide; the owner or the named reviewer, or
    * another in its place while that isn't there (B89), approves a Review, which
    * passes the work on to the owner's Verify (B60).
-   * An answer writes the Decision document `decision` names.
+   * An answer writes the Decision document `decision` names. `against` is a reviewer's advice
+   * against approving what it passes on, which core writes into the note (PH-80).
    */
   z.strictObject({
     type: z.literal("answer"),
@@ -594,6 +597,12 @@ const action = z.discriminatedUnion("type", [
       .max(requestLimits.options - 1)
       .optional(),
     note: prose(textLimits.note).optional(),
+    against: line(textLimits.against)
+      .refine((text) => !drawsNothing(text))
+      .optional()
+      .describe(
+        "With approved, when you advise the owner against approving this: the main reason, in one sentence. They see it first.",
+      ),
     decision: z.strictObject({ id, title: title.optional() }).optional(),
   }),
   /**

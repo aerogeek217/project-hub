@@ -241,7 +241,7 @@ export function MessageOpen({
         <Marks yours={!!theirs?.has(m.id)} whom={whomWords(others?.get(m.id))} />
         {m.revision > opened && m.by.kind !== "Owner" && <em>New</em>}
       </p>
-      <PlainText text={m.body} />
+      <PlainText own={m.by.kind === "Owner"} text={m.body} />
       {m === messages.at(-1) && <i ref={end} aria-hidden="true" />}
     </li>
   );
@@ -250,8 +250,8 @@ export function MessageOpen({
       <small>
         {outcomeName(d)} by <bdi>{nameIn(r.by)}</bdi>, {agoFrom(Date.parse(r.at), now)}
       </small>
-      <PlainText text={r.text} />
-      <PlainText text={`Why: ${r.rationale}`} />
+      <PlainText own={r.by.kind === "Owner"} text={r.text} />
+      <PlainText own={r.by.kind === "Owner"} text={`Why: ${r.rationale}`} />
       {at === messages.length && <i ref={end} aria-hidden="true" />}
     </li>
   );
@@ -261,7 +261,7 @@ export function MessageOpen({
         <small>
           Reopened by <bdi>{nameIn(ended.by)}</bdi>, {agoFrom(Date.parse(ended.at), now)}
         </small>
-        <PlainText text={ended.reason ?? ""} />
+        <PlainText own={ended.by.kind === "Owner"} text={ended.reason ?? ""} />
         <PlainText text={`Previous ${outcomeName(d).toLowerCase()}: ${text}`} />
         {at === messages.length && <i ref={end} aria-hidden="true" />}
       </li>

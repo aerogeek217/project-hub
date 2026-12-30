@@ -3779,12 +3779,12 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   const works = agentsPart(page, "Working on");
   await expect(works.getByRole("article")).toHaveText([
     /SY-2 Filter sweep.*Waiting for you/s,
-    /SY-6 Pick knobs.*In review by Coordinator.*20 min.*Ready for Coordinator/s,
+    /SY-6 Pick knobs.*Waiting for Coordinator to review it.*20 min.*Ready for Coordinator/s,
     /SY-3 Tune resonance.*Agent subtasks: 0 of 2 done/s,
   ]);
   const amber = "rgb(138, 75, 0)";
   await expect(works.getByText("Waiting for you")).toHaveCSS("color", amber);
-  const review = works.getByText("In review by Coordinator");
+  const review = works.getByText("Waiting for Coordinator to review it");
   await expect(review).not.toHaveAttribute("data-tone", "wait");
   await expect(review).not.toHaveCSS("color", amber);
 
@@ -3825,6 +3825,6 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   await page.setViewportSize({ width: 360, height: 740 });
   await goTo(page, "Agents");
   await expect(opened(page)).toHaveText("Builder");
-  await expect(works.getByText("In review by Coordinator")).toBeVisible();
+  await expect(works.getByText("Waiting for Coordinator to review it")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });

@@ -323,7 +323,7 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
 
   await view(page).getByText("Worth a look (1)").click();
   const waits = rows(page).filter({ hasText: "Shorten the address form" });
-  await expect(waits).toContainText("Waiting for Planner");
+  await expect(waits).toContainText("Waiting for Planner to review it");
   await waits.click();
   await expect(is(page)).toHaveText(
     "Planner will review what Builder finished, so there's nothing for you to do.",
@@ -480,14 +480,16 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   await meanwhile(page, () => d.who({ Scout: true, Flight: true }));
   await expectNeedYou(page, 1);
   await view(page).getByText("Worth a look (39)").click();
-  await expect(rows(page).filter({ hasText: "Flight is reviewing this" })).toHaveCount(39);
+  await expect(rows(page).filter({ hasText: "Waiting for Flight to review it" })).toHaveCount(39);
   // Where agents check each other's work, another has them while Flight is away.
   await meanwhile(page, () => {
     d.who({ Scout: true });
     d.act({ type: "level", level: "delegated" }, 1);
   });
   await expectNeedYou(page, 1);
-  await expect(rows(page).filter({ hasText: "Waiting for a coordinator" })).toHaveCount(39);
+  await expect(
+    rows(page).filter({ hasText: "Waiting for another agent to review it" }),
+  ).toHaveCount(39);
 });
 
 test("the Inbox names the clock of a session that ended on another one than this computer's (B138)", async ({

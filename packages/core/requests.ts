@@ -129,8 +129,12 @@ const byItem = perProject((p) => {
 });
 type Entry = Project["history"][number];
 type ItemEntry = Entry & { work: Extract<Entry["work"], { item: unknown }> };
-const requestsOn = (p: Project, id: string) => byItem(p).get(id)?.asked ?? [];
-const entriesOf = (p: Project, id: string) => byItem(p).get(id)?.entries ?? [];
+/** Every request on some work, in the order raised. */
+export const requestsOn = (p: Project, id: string): readonly Request[] =>
+  byItem(p).get(id)?.asked ?? [];
+/** What was written on it, oldest first, without what the owner took back. */
+export const entriesOf = (p: Project, id: string): readonly ItemEntry[] =>
+  byItem(p).get(id)?.entries ?? [];
 
 /**
  * The open requests on an item, oldest first. A spot check is none of them: they

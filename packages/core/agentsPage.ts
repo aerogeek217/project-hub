@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item, Note } from "../contracts/work";
+import { adviceIn } from "./advice";
 import { ownEntries } from "./assignments";
 import { cutText, rowOf, sinceWords } from "./checks";
 import { type Choice, chosenOnly, type LeftOut, leftOutWords } from "./choice";
@@ -20,7 +21,9 @@ import { holdText, reviewText, waiting } from "./focus";
 import type { SessionRow } from "./harness";
 import { sessionMark } from "./index";
 import { itemKeys } from "./keys";
+import { startOf } from "./notes";
 import { agentsWorking, sessionWork } from "./now";
+import { plainWords } from "./plainWords";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
 import { facts, tasksOf } from "./rollup";
 import { perProject } from "./tiers";
@@ -530,7 +533,9 @@ const reportMost = 280;
 /** Someone's own text, cut short. The marks around it are Hub's, so nothing in it closes them. */
 function quoteOf(note: Note | undefined): Pick<Report, "quote"> {
   const [has, more] = typeof note === "object" ? [note.start, true] : [note, false];
-  const text = has?.trim().replace(/[\u201c\u201d]/g, '"');
+  const text = plainWords(has ?? "")
+    .trim()
+    .replace(/[\u201c\u201d]/g, '"');
   return text ? { quote: cutText(text, reportMost, 4, more) ?? text } : {};
 }
 const said = (says: string, note?: Note, names: string[] = []): Words => ({
@@ -593,9 +598,13 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
     case "close":
       return step ? undefined : said("Closed it", note);
     case "answer":
-      return resolve?.[0]?.outcome === "approved"
-        ? said(`Reviewed ${it} and passed it`, note)
-        : said("Answered", note);
+      if (resolve?.[0]?.outcome !== "approved") return said("Answered", note);
+      return adviceIn(startOf(work.note))
+        ? said(
+            `Reviewed ${it} and advised against approving it`,
+            adviceIn(startOf(work.note))?.reason,
+          )
+        : said(`Reviewed ${it} and passed it`, note);
     case "create":
       if (step) return undefined;
       return said(

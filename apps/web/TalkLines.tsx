@@ -8,12 +8,13 @@ import { quoted } from "../../packages/core/requests";
 import { nameList } from "../../packages/core/runningWork";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
-import { noteIn } from "./DiscussionForm";
-import { useUnsentIn } from "./IssueTalk";
+import { forget, noteIn, textIn, useFromInbox } from "./DiscussionForm";
+import { shutIn, useUnsentIn } from "./IssueTalk";
 import { useTypedAt } from "./ownReply";
 import { requestOf } from "./RowOpen";
 import type { Topics } from "./useTopics";
-import { WentTo } from "./WentTo";
+import { placeOf, WentTo } from "./WentTo";
+import { editIn } from "./WorkForm";
 
 /**
  * What the Inbox can't show as a row of its messages (B150), below the list, where it stays in
@@ -26,6 +27,7 @@ export function TalkLines({
   topics,
   rows,
   shows,
+  edit,
 }: {
   /** Those the page shows. */
   projects: readonly Project[];
@@ -34,10 +36,14 @@ export function TalkLines({
   rows: readonly InboxRow[];
   /** The issue whose page is open here, with the box in it. */
   shows: string | undefined;
+  /** Opens the form that changes an issue. */
+  edit: (p: Project, item: string) => void;
 }) {
   const answers = useAnswerDesk();
   const typed = useTypedAt("inbox");
   const unsent = useUnsentIn();
+  const shut = useFromInbox((form) => form.endsWith(shutIn("")));
+  const edited = useFromInbox((form) => form.endsWith(editIn("")));
   const asks = new Set(rows.map(({ itemId }) => itemId));
   /** Several new bugs can be in one row, and that is about none of them alone. */
   const waiting = (id: string) => id === shows || asks.has(id) || rowsOf(rows, id).length > 0;
@@ -61,6 +67,19 @@ export function TalkLines({
   const left = topics.rows.filter(
     ({ id, project }) =>
       typed.has(id) && !waits.has(id) && projects.some((one) => one.id === project.id),
+  );
+  /** Why they were closing a topic, where that is off the page as well (PH-172). */
+  const reasons = topics.rows.filter(
+    ({ id, project, on }) =>
+      shut.has(shutIn(id)) &&
+      !waiting(on?.spot.item.id ?? "") &&
+      !waits.has(id) &&
+      projects.some((one) => one.id === project.id),
+  );
+  const edits = projects.flatMap((project) =>
+    [...workspace(project).items.values()]
+      .filter((item) => edited.has(editIn(item.id)) && !waiting(item.id))
+      .map((item) => ({ project, item })),
   );
   const missed = projects.filter(({ id }) => topics.missed.includes(id));
   return (
@@ -86,14 +105,33 @@ export function TalkLines({
       {wrote.map(({ project, item }) => (
         <p key={item.id}>
           Your draft on{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => answers.open(project.id, { item: item.id, label: "Open" })}
-          >
-            {itemKeys(project).get(item.id)} <bdi>{item.title}</bdi>
-          </button>{" "}
+          <Issue
+            {...{ project, item }}
+            open={() => answers.open(project.id, { item: item.id, label: "Open" })}
+          />{" "}
           hasn't been sent yet.
+        </p>
+      ))}
+      {edits.map(({ project, item }) => (
+        <p key={editIn(item.id)}>
+          Your changes to <Issue {...{ project, item }} open={() => edit(project, item.id)} />{" "}
+          aren't saved yet. <Discard form={editIn(item.id)} />
+        </p>
+      ))}
+      {reasons.map(({ id, d, project, on }) => (
+        <p key={shutIn(id)}>
+          Your reason to close <bdi>{quoted(d.subject, 80)}</bdi>
+          {on && (
+            <>
+              {" on "}
+              <Issue
+                {...{ project, item: on.spot.item }}
+                open={() => answers.open(project.id, placeOf(d, on.spot.item))}
+              />
+            </>
+          )}{" "}
+          hasn't been sent: <bdi>{quoted(textIn(shutIn(id)), 120)}</bdi>.{" "}
+          <Discard form={shutIn(id)} />
         </p>
       ))}
       {left.map(({ id, d, project, on }) => (
@@ -102,3 +140,18 @@ export function TalkLines({
     </div>
   );
 }
+
+/** The way to an issue that a line is about. */
+function Issue({ project, item, open }: { project: Project; item: Item; open: () => void }) {
+  return (
+    <button type="button" className="text-link" onClick={open}>
+      {itemKeys(project).get(item.id)} <bdi>{item.title}</bdi>
+    </button>
+  );
+}
+/** Takes away what they typed there. */
+const Discard = ({ form }: { form: string }) => (
+  <button type="button" className="text-link" onClick={() => forget(form)}>
+    Discard
+  </button>
+);

@@ -1,4 +1,5 @@
 import type { GithubKey, GithubStop, PullsResult } from "../contracts/pulls";
+import { fullDay, timeOf } from "./dates";
 import { problemWords, pullWords, quotable } from "./pulls";
 
 /**
@@ -95,11 +96,9 @@ export const removePrompt = (account: string): Prompt => ({
   yes: "Remove key",
 });
 
-const dayOf = (at: number) => new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(at);
-const timeOf = (at: number) => new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(at);
 /** One line about a key. */
 export function keyWords({ account, state, endsAt }: GithubKey) {
-  const day = endsAt === undefined ? "soon" : `on ${dayOf(endsAt)}`;
+  const day = endsAt === undefined ? "soon" : `on ${fullDay(endsAt)}`;
   const again = "Make a new one and save it.";
   switch (state) {
     case "missing":
@@ -140,7 +139,7 @@ export function keyState({ state, endsAt }: GithubKey) {
   if (state === "missing") return "Can't be read";
   if (state === "ended") return "Has ended";
   if (state === "refused") return "Refused by GitHub";
-  return endsAt === undefined ? "Saved" : `Saved, ends ${dayOf(endsAt)}`;
+  return endsAt === undefined ? "Saved" : `Saved, ends ${fullDay(endsAt)}`;
 }
 /** Where setting up a private repository goes on after something stopped it. */
 export function setupStep(stopped: GithubStop): "key" | "link" | "public" | "none" {

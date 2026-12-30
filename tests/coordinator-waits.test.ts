@@ -75,7 +75,7 @@ function inbox(b: Bench, id: string) {
         const { row: r, waits } = opens;
         const note = waits
           ? ownersWhy({ ...r, waits }, goes.standard).note
-          : reviewerNote(r.item, r.reviewer);
+          : reviewerNote(r.reviewer);
         return { pane, look, says, note };
       }),
   };
@@ -217,7 +217,7 @@ test("work moved to Review by hand is the coordinator's while it is there", () =
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Waiting for Planner" },
+        ...{ pane: "agents", look: true, note: "Waiting for Planner to review it" },
         says: "Finished work from Builder. Planner will review it.",
       },
     ],
@@ -246,7 +246,7 @@ test("work moved to Review by hand is the coordinator's while it is there", () =
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Flight is reviewing this" },
+        ...{ pane: "agents", look: true, note: "Waiting for Flight to review it" },
         says: "Finished work from Builder. Flight will review it, and then it comes to you.",
       },
     ],
@@ -276,7 +276,10 @@ test("work moved to Review by hand for an agent that isn't there is the owner's,
   for (const level of ["checkpoints", "delegated"] as const) {
     b.act(choose("Planner", level));
     b.state.there = here("Planner", "Third");
-    expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for Planner" }] });
+    expect(inbox(b, id)).toMatchObject({
+      count: 0,
+      rows: [{ note: "Waiting for Planner to review it" }],
+    });
     b.state.there = here("Third");
     expect(inbox(b, id)).toEqual(away);
   }
@@ -317,7 +320,7 @@ test("without a chosen coordinator, another agent that may finish it has it, or 
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Flight is reviewing this" },
+        ...{ pane: "agents", look: true, note: "Waiting for Flight to review it" },
         says: "Finished work from Builder. You can look, but you don't have to.",
       },
     ],
@@ -328,7 +331,10 @@ test("without a chosen coordinator, another agent that may finish it has it, or 
   b.state.there = undefined;
   expect(inbox(b, id)).toEqual(checking);
   b.state.there = here("Third");
-  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for a coordinator" }] });
+  expect(inbox(b, id)).toMatchObject({
+    count: 0,
+    rows: [{ note: "Waiting for another agent to review it" }],
+  });
   // The owner chose who checks it, so Third leaves its name there (B155).
   expect(says(b, id, third)).toBe(waitsSays.unaskedTheirs);
   // The one that did it has nothing to check.
@@ -353,7 +359,10 @@ test("what a session left with the owner stays theirs, also when it was moved by
   b.act(session([id], "checkpoints", "Planner"));
   b.state.there = here("Planner");
   byHand(b, id, "Flight");
-  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for Planner" }] });
+  expect(inbox(b, id)).toMatchObject({
+    count: 0,
+    rows: [{ note: "Waiting for Planner to review it" }],
+  });
   b.state.there = here("Third");
   expect(inbox(b, id)).toMatchObject({ count: 1, rows: [{ note: "Flight isn't connected" }] });
   b.state.now = later(5);
@@ -404,7 +413,7 @@ test("a review by an agent that isn't there goes to another that may finish the 
   send(b, id);
   const request = checksOn(b, id).get("Flight") ?? "";
   const third2 = () => close(b, id, third, { request });
-  const checking = { count: 0, rows: [{ look: true, note: "Flight is reviewing this" }] };
+  const checking = { count: 0, rows: [{ look: true, note: "Waiting for Flight to review it" }] };
   const flights = () => {
     expect(inbox(b, id)).toMatchObject(checking);
     expect(row(b, id, flight)?.review).toMatchObject({ request });
@@ -434,7 +443,7 @@ test("a review by an agent that isn't there goes to another that may finish the 
   expect(waitsFeed(b, id)).toEqual([null]);
   expect(inbox(b, id)).toMatchObject({
     count: 0,
-    rows: [{ look: true, note: "Waiting for a coordinator" }],
+    rows: [{ look: true, note: "Waiting for another agent to review it" }],
   });
   // The one that did the work has nothing to check, whatever it says.
   expect(says(b, id, kim)).toBeUndefined();
@@ -515,7 +524,9 @@ test("a review by an agent that isn't there is the owner's when no other may fin
     const one = sent("checkpoints", name);
     one.b.state.there = here("Third", "Planner");
     if (name) {
-      expect(inbox(one.b, one.id)).toMatchObject({ rows: [{ note: "Waiting for Planner" }] });
+      expect(inbox(one.b, one.id)).toMatchObject({
+        rows: [{ note: "Waiting for Planner to review it" }],
+      });
       expect(says(one.b, one.id, planner)).toContain(waitsSays.small);
       one.b.state.there = here("Third");
       expect(inbox(one.b, one.id)).toMatchObject({

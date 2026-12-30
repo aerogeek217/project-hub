@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { ownEntries } from "./assignments";
 import { type Discussion, isOver } from "./discussions";
 import { overWith, type Spot, spotOf, standsOn } from "./issueTalk";
 import { isPlan } from "./plans";
@@ -256,4 +257,46 @@ export function foldedIn(lines: readonly Line[], fresh: readonly string[]): stri
   const from = isNew < 0 ? last : Math.max(Math.min(isNew, last), replies.length - shownNew);
   // One alone takes no more room than the line that would say so.
   return from > 1 ? replies.slice(0, from) : [];
+}
+
+/** Who wrote about finished work after it was handed in, and what leads to it. */
+export type WroteSince = { by: string; at: string } & (
+  | { is: "message"; topic: string; message: string }
+  /** A note stands in its history. */
+  | { is: "note" }
+);
+/**
+ * The last that somebody wrote about work since it was handed in for a check, which the owner would
+ * otherwise only find further down (PH-118). It is no check, so nothing here says that the work passed.
+ */
+export function wroteSince(
+  p: Project,
+  item: Item,
+  rows: readonly TalkRow[],
+): WroteSince | undefined {
+  if (item.stage !== "Review") return undefined;
+  const own = ownEntries(p, item.id);
+  let from = -1;
+  for (const [i, { work }] of own.entries())
+    if (
+      work.item.stage === "Review" &&
+      (work.type === "review" || own[i - 1]?.work.item.stage !== "Review")
+    )
+      from = i;
+  const handed = own[from];
+  if (!handed) return undefined;
+  const notes = own.slice(from + 1).flatMap(({ actor, agent, at, work }): WroteSince[] => {
+    const wrote = actor === "Agent" && work.type === "progress" && work.note;
+    return wrote ? [{ is: "note", by: agentName(agent ?? "An agent"), at }] : [];
+  });
+  const said = rows.flatMap((row): WroteSince[] =>
+    row.is !== "topic"
+      ? []
+      : linesIn(row.at).flatMap(({ id, by, at }) =>
+          isOwner(by) || at <= handed.at
+            ? []
+            : [{ is: "message", by: nameIn(by), at, topic: row.id, message: id }],
+        ),
+  );
+  return [...notes, ...said].sort((a, b) => a.at.localeCompare(b.at)).at(-1);
 }
