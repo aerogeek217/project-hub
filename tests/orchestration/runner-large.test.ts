@@ -165,6 +165,62 @@ test(
 );
 
 test(
+  "to any other Git nothing has changed in a new worktree, so it can rebase and merge",
+  async () => {
+    // As Git LFS does it: the pointer goes into a commit, whichever of the two is in the folder.
+    const clean = `const b = require("fs").readFileSync(0);
+      const oid = require("crypto").createHash("sha256").update(b).digest("hex");
+      const text = "version https://git-lfs.github.com/spec/v1\\noid sha256:" + oid + "\\nsize " + b.length + "\\n";
+      process.stdout.write(b.length < 1024 && b.toString().startsWith("version ") ? b : text);`;
+    write("clean.cjs", clean, dir);
+    git(repo, "config", "filter.lfs.clean", `node "${slash(join(dir, "clean.cjs"))}"`);
+    git(repo, "config", "filter.lfs.smudge", "cat");
+    git(repo, "config", "--unset", "filter.lfs.process");
+    // This computer may have a real one in its own settings.
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    vi.stubEnv("GIT_CONFIG_GLOBAL", join(dir, "none"));
+    write("left/out.pdf", keep("left out"));
+    commit();
+    git(repo, "sparse-checkout", "set", "--no-cone", "/*", "!/left/");
+    const path = await work();
+    const review = await trees.check(project(), "PS-1", run);
+    for (const folder of [path, review.path]) {
+      expect(readFileSync(join(folder, "a.pdf")).equals(picture)).toBe(true);
+      expect(git(folder, "status", "--porcelain")).toBe("");
+      expect(git(folder, "ls-files", "-t", "left")).toBe("S left/out.pdf");
+    }
+    write("b.txt", "made up\n", path);
+    git(path, "add", "b.txt");
+    git(path, "commit", "-q", "-m", "Work");
+    write("c.txt", "made up\n");
+    git(repo, "add", "c.txt");
+    git(repo, "commit", "-q", "-m", "More");
+    git(path, "rebase", "-q", "main");
+    expect(git(path, "log", "--format=%s", "-3").split("\n")).toEqual(["Work", "More", "More"]);
+    git(path, "merge", "-q", "main");
+    expect(git(path, "status", "--porcelain")).toBe("");
+    expect(await trees.remove(made(path))).toBe(false);
+    git(repo, "merge", "-q", "hub/ps-1");
+    // That Git has noted the large files as they are now. They are still only here if the project's go.
+    rmSync(objectOf(picture));
+    const about = { ...made(review.path), kind: "check", at: review.at } as const;
+    expect(await trees.remove(made(path))).toBe(false);
+    expect(await trees.remove(about)).toBe(false);
+    expect(readFileSync(join(path, "a.pdf")).equals(picture)).toBe(true);
+    // Of a pointer nothing would be lost.
+    rmSync(join(review.path, "a.pdf"));
+    git(review.path, "checkout", "--", "a.pdf");
+    expect(readFileSync(join(review.path, "a.pdf"), "utf8")).toBe(pointer(picture));
+    expect(await trees.remove(about)).toBe(true);
+    keep(picture);
+    expect(await trees.remove(made(path))).toBe(true);
+    expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+    expect(started()).toEqual([]);
+  },
+  slow,
+);
+
+test(
   "only the very file that the commit names gets into a worktree",
   async () => {
     const wrong = randomBytes(picture.length);

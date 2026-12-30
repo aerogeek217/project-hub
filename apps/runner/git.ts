@@ -36,12 +36,12 @@ export function gitEnv(): NodeJS.ProcessEnv {
 /**
  * Asks for the filters, and for the hooks that Git 2.54 can only switch off one by one. Their names
  * can be anything. The settings can also include a file on a condition, such as on one branch, and
- * then this doesn't show what counts elsewhere. The answer always has the folder of hooks from above,
- * so an empty one is an error.
+ * then this doesn't show what counts elsewhere. With `attr.tree` Git goes by other .gitattributes than
+ * those of the commit. The answer always has the folder of hooks from above, so an empty one is an error.
  */
 export const askPrograms = [
   ...["config", "--show-scope", "--name-only", "-z", "--get-regexp"],
-  "^(filter|hook|includeif)\\.|^core\\.hookspath$",
+  "^(filter|hook|includeif)\\.|^core\\.hookspath$|^attr\\.tree$",
 ];
 export type Programs = {
   /** The filters that change files. */
@@ -61,6 +61,9 @@ export function programsIn(out: string): Programs {
     if (key.startsWith("includeif.") && /^(?:local|worktree)$/.test(scope))
       why ??=
         "The project's .git/config has an includeIf, and the runner can't see what that would start. Take it out of there first.";
+    if (key === "attr.tree")
+      why ??=
+        "Git's settings have an attr.tree here, and the runner can't write files as Git does with that. Take it out of there first.";
     const [, kind, name, what] = /^(filter|hook)\.(.*)\.([^.]*)$/s.exec(key) ?? [];
     if (name === undefined) continue;
     // `-c` takes what comes after the first of these as the value.

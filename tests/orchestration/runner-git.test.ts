@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -25,26 +25,34 @@ import { gitEnv, gitWords, programsIn } from "../../apps/runner/git";
 import { WorktreeError, worktrees } from "../../apps/runner/worktrees";
 import { git, unlisted } from "./fixtures/runnerWorld";
 
-/** Hears what the runner is about to give Git or to delete, so that a test can change something just then. */
+/** Hears what the runner is about to give Git, to list or to delete, so that a test can do something just then. */
 const meanwhile = vi.hoisted(() => ({
   does: (_words: string[]): void => {},
+  /** What Git warns of besides, wherever the runner asks for that. */
+  warns: "",
+  lists: (_path: string): void => {},
   deletes: (_path: string): void => {},
 }));
 vi.mock("../../apps/runner/command", async (original) => {
   const real = await original<typeof import("../../apps/runner/command")>();
-  const command: typeof real.command = (name, args, o) => {
+  const command: typeof real.command = async (name, args, o) => {
     meanwhile.does(args);
-    return real.command(name, args, o);
+    const reply = await real.command(name, args, o);
+    return o.warns ? { ...reply, said: `${reply.said}${meanwhile.warns}` } : reply;
   };
   return { ...real, command };
 });
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
-  const rm: typeof real.rm = (path, o) => {
+  const unlink: typeof real.unlink = (path) => {
     meanwhile.deletes(String(path));
-    return real.rm(path, o);
+    return real.unlink(path);
   };
-  return { ...real, rm };
+  const readdir = (path: string, o: { withFileTypes: true }) => {
+    meanwhile.lists(path);
+    return real.readdir(path, o);
+  };
+  return { ...real, unlink, readdir };
 });
 
 /*
@@ -95,6 +103,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   meanwhile.does = () => {};
+  meanwhile.warns = "";
+  meanwhile.lists = () => {};
   meanwhile.deletes = () => {};
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -315,6 +325,11 @@ describe("Git starts nothing that a repository names", () => {
     git(repo, "config", "--unset", "includeIf.onbranch:hub/ps-1.path");
     git(repo, "config", "filter.a=b.smudge", says("smudge"));
     await expect(trees.work(project(), "PS-1")).rejects.toThrow("can't switch off “a=b”");
+    git(repo, "config", "--unset", "filter.a=b.smudge");
+    // Git would take .gitattributes from there, and write files in another way than the runner.
+    git(repo, "config", "attr.tree", "main");
+    await expect(trees.work(project(), "PS-1")).rejects.toThrow("settings have an attr.tree here");
+    expect(await trees.wrong(project())).toContain("settings have an attr.tree here");
     expect(existsSync(join(state, "worktrees", "PS-1"))).toBe(false);
     // An includeIf of the owner's own is theirs. For Git 2.54, each hook is switched off by name.
     const out = ["global", "includeif.gitdir:~/x/.path", "local", "hook.mine.command", ""];
@@ -761,8 +776,7 @@ describe("no agent starts among settings that the work brought along", () => {
       const elsewhere = join(dir, "elsewhere");
       write("b.txt", "mine\n", elsewhere);
       const tried: boolean[] = [];
-      meanwhile.deletes = (one) => {
-        if (!/PS-1$|gone/.test(one)) return;
+      meanwhile.deletes = () => {
         try {
           renameSync(join(path, "sub"), join(path, "old"));
           symlinkSync(elsewhere, join(path, "sub"), "junction");
@@ -772,11 +786,12 @@ describe("no agent starts among settings that the work brought along", () => {
         }
       };
       expect(await trees.remove(made)).toBe(true);
+      expect(new Set(tried.splice(0))).toEqual(new Set([false]));
       // The same with what Git has forgotten.
       expect(await again()).toBe(path);
       rmSync(join(repo, ".git", "worktrees"), { recursive: true });
       expect(await trees.remove(made)).toBe(true);
-      expect(tried).toEqual([false, false]);
+      expect(new Set(tried)).toEqual(new Set([false]));
       expect(readFileSync(join(elsewhere, "b.txt"), "utf8")).toBe("mine\n");
       expect(readdirSync(join(state, "worktrees"))).toEqual([]);
     },
@@ -816,6 +831,171 @@ describe("no agent starts among settings that the work brought along", () => {
     expect(await trees.remove({ ...about, kind: "check" }, true)).toBe(false);
     expect(await trees.remove({ ...about, kind: "check" })).toBe(true);
     expect(readdirSync(root).sort()).toEqual(["PS-1", "PS-2"]);
+  });
+  test("a worktree that the owner locked stays until it's unlocked", async () => {
+    write(".gitignore", "*.env\n");
+    commit(repo, "More");
+    const path = await again();
+    write("mine.env", "only here\n", path);
+    for (const reason of [[], ["--reason", "Mine"]]) {
+      git(repo, "worktree", "lock", ...reason, path);
+      expect(await trees.remove({ ...work, folder: repo, path })).toBe(false);
+      expect(readFileSync(join(path, "mine.env"), "utf8")).toBe("only here\n");
+      git(repo, "worktree", "unlock", path);
+    }
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(true);
+    expect(existsSync(path)).toBe(false);
+  });
+  test("a folder that can't be listed may hold work or settings, so nothing goes and nobody starts", async () => {
+    const path = await again();
+    write("mine/work.txt", "hours of work\n", path);
+    const made = { ...work, folder: repo, path };
+    const open = unlisted(join(path, "mine"));
+    try {
+      expect(git(path, "status", "--porcelain")).toBe("");
+      expect(await trees.remove(made)).toBe(false);
+      await expect(again()).rejects.toThrow(
+        `Git can't look into everything in the worktree of PS-1, so agents could start with settings that the runner doesn't see. Run git status in ${path} to read what it says.`,
+      );
+    } finally {
+      open();
+    }
+    expect(await again()).toBe(path);
+    expect(await trees.remove(made)).toBe(false);
+    rmSync(join(path, "mine"), { recursive: true });
+    expect(await trees.remove(made)).toBe(true);
+  });
+  test("what Git says about a line in a list of patterns or attributes is no reason to stop", async () => {
+    write(".gitattributes", "*.txt text # a comment that is none\n!a.txt text\n[attr]mine text\n");
+    write("sub/.gitattributes", "[attr]other text\n");
+    commit(repo, "Attributes");
+    const path = await again();
+    // Changed and put back, so that Git reads the file and its attributes.
+    write("a.txt", "changed\n", path);
+    write("a.txt", "made up\n", path);
+    const { stderr } = spawnSync("git", ["-C", path, "status"], { encoding: "utf8" });
+    expect(stderr).toContain("is not a valid attribute name");
+    expect(stderr).toContain("not allowed: sub/.gitattributes:1");
+    expect(await again()).toBe(path);
+    const made = { ...work, folder: repo, path };
+    const [no, cone] = [": Permission denied", "warning: disabling cone pattern matching\n"];
+    // A folder can have any name, and Git may warn of something that nobody here knows.
+    for (const other of [
+      `warning: could not open directory 'x/'${no}`,
+      `warning: could not open directory 'x is not a valid attribute name: a:1'`,
+      `warning: could not open directory 'x\n${cone}/'${no}`,
+      "error: made up",
+      "made up",
+    ]) {
+      meanwhile.warns = `${cone}${other}\n`;
+      await expect(again(), other).rejects.toThrow("Git can't look into everything in");
+      expect([other, await trees.remove(made)]).toEqual([other, false]);
+    }
+    meanwhile.warns = `warning: unrecognized pattern: 'x*y'\r\n${cone}warning: ignoring overly long attributes line 1\n`;
+    expect(await again()).toBe(path);
+    expect(await trees.remove(made)).toBe(true);
+  });
+  test("a short list of files, one with a memory and long names hold no worktree up", async () => {
+    write("sub/a.txt", "made up\n");
+    commit(repo, "A folder");
+    const ways: Record<string, (path: string) => void> = {
+      // Git gives advice about it.
+      short: (path) => git(path, "sparse-checkout", "set", "--cone", "--sparse-index", "sub"),
+      // Git finds that it remembers the files of a folder with another name.
+      memory: (path) => {
+        git(path, "update-index", "--force-untracked-cache");
+        expect(git(path, "status", "--porcelain")).toBe("");
+      },
+      // It fits, but not while the runner has the folder under a longer name to look at it.
+      long: (path) => {
+        const long = 255 - path.length - 1;
+        const file = `${"d".repeat(24)}/`
+          .repeat(9)
+          .slice(0, long - 20)
+          .replace(/\/$/, "d");
+        write(`${file}/`.padEnd(long, "f"), "made up\n", path);
+        commit(path, "A long name");
+        git(repo, "merge", "-q", "hub/ps-1");
+      },
+    };
+    for (const [how, change] of Object.entries(ways)) {
+      const path = await again();
+      change(path);
+      expect([how, await again().catch(String)]).toEqual([how, path]);
+      expect([how, await trees.remove({ ...work, folder: repo, path })]).toEqual([how, true]);
+    }
+  });
+  test("a folder that was made again beside the worktree is named, and nothing is lost", async () => {
+    const path = await again();
+    write("late.txt", "hours of work\n", path);
+    const aside = join(state, "worktrees", ".PS-1-0a1b2c3d");
+    renameSync(path, aside);
+    write("other.txt", "made up\n", path);
+    const both = `There are two folders for PS-1. Its worktree is ${aside},`;
+    await expect(again()).rejects.toThrow(both);
+    await expect(again()).rejects.toThrow(`Another program made ${path} meanwhile.`);
+    await expect(trees.remove({ ...work, folder: repo, path })).rejects.toThrow(both);
+    expect(readdirSync(path)).toEqual(["other.txt"]);
+    // What the message says to do is enough.
+    rmSync(path, { recursive: true });
+    expect(await again()).toBe(path);
+    expect(readFileSync(join(path, "late.txt"), "utf8")).toBe("hours of work\n");
+  });
+  test("when the runner stops while it looks at what is left, that is no fault of its own", async () => {
+    const path = await again();
+    rmSync(join(repo, ".git", "worktrees"), { recursive: true });
+    meanwhile.lists = () => trees.stop();
+    await expect(trees.remove({ ...work, folder: repo, path })).rejects.toThrow(WorktreeError);
+    expect(readFileSync(join(path, "a.txt"), "utf8")).toBe("made up\n");
+  });
+  test("Git forgets a worktree too when the runner was ended before it said so", async () => {
+    const root = join(state, "worktrees");
+    const known = () => git(repo, "worktree", "list", "--porcelain").includes("/PS-1\n");
+    /** As it is after a crash: the worktree is on its way out already, and Git doesn't know. */
+    const crash = async () => {
+      const path = await again();
+      renameSync(path, join(root, ".gone-0a1b2c3d"));
+      trees = worktrees(state, true, [state, repo]);
+      await vi.waitFor(() => expect(readdirSync(root)).toEqual([]));
+      expect(known()).toBe(true);
+      return { ...work, folder: repo, path };
+    };
+    expect(await trees.remove(await crash())).toBe(true);
+    expect(known()).toBe(false);
+    git(repo, "branch", "-d", "hub/ps-1");
+    // Not one that the owner locked, and not when a commit or a submodule may be nowhere else.
+    const made = await crash();
+    git(repo, "worktree", "lock", made.path);
+    expect(await trees.remove(made)).toBe(true);
+    expect(known()).toBe(true);
+    git(repo, "worktree", "unlock", made.path);
+    const modules = join(repo, ".git", "worktrees", "PS-1", "modules");
+    mkdirSync(modules);
+    expect(await trees.remove(made)).toBe(true);
+    expect(known()).toBe(true);
+    rmSync(modules, { recursive: true });
+    const more = git(repo, "commit-tree", "-p", "main", "-m", "Only here", "main^{tree}");
+    git(repo, "update-ref", "refs/heads/hub/ps-1", more);
+    expect(await trees.remove(made)).toBe(true);
+    expect(known()).toBe(true);
+    git(repo, "update-ref", "refs/heads/hub/ps-1", "main");
+    expect(await trees.remove(made)).toBe(true);
+    expect(known()).toBe(false);
+  });
+  test("a coordinator's folder goes in the same way, unless something was put in it", async () => {
+    const deleted: string[] = [];
+    meanwhile.deletes = (path) => deleted.push(path);
+    const path = await trees.empty(run, true);
+    write("mine.txt", "mine\n", path);
+    await trees.leave(run);
+    expect(readdirSync(path).sort()).toEqual([".git", "mine.txt"]);
+    rmSync(join(path, "mine.txt"));
+    expect(deleted).toEqual([]);
+    // Also while the runner stops, since nobody would do it later.
+    trees.stop();
+    await trees.leave(run);
+    expect(existsSync(path)).toBe(false);
+    expect(deleted.length).toBeGreaterThan(0);
   });
   test("settings in another repository inside the worktree count too", async () => {
     const path = await again();
@@ -858,16 +1038,34 @@ describe("no agent starts among settings that the work brought along", () => {
     await expect(again()).rejects.toThrow("can't look through lib, in");
   });
   test("a submodule that was filled is looked through as well", async () => {
-    const shared = join(dir, "shared");
-    git(repo, "clone", "-q", repo, shared);
-    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", shared, "lib");
-    commit(repo, "A submodule");
+    const allow = ["-c", "protocol.file.allow=always"];
+    for (const name of ["lib", "tools"]) {
+      const shared = join(dir, name);
+      git(repo, "clone", "-q", repo, shared);
+      git(shared, "config", "user.name", "Test");
+      git(shared, "config", "user.email", "test@example.invalid");
+      write(name === "tools" ? settings : "shared.txt", "{}\n", shared);
+      commit(shared, "Shared");
+      git(repo, ...allow, "submodule", "add", "-q", shared, name);
+    }
+    commit(repo, "Two submodules");
     const path = await again();
     expect(await again()).toBe(path);
-    git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
+    git(path, ...allow, "submodule", "update", "--init", "-q", "lib");
     expect(await again()).toBe(path);
     write("lib/web/.claude/settings.json", "{}\n", path);
-    await expect(again()).rejects.toThrow(refused("lib/web/.claude/settings.json"));
+    await expect(again()).rejects.toThrow(
+      `Somebody filled the submodule lib, in ${path}, and it has settings that agents start with: lib/web/.claude/settings.json. Empty that submodule first, with git submodule deinit lib.`,
+    );
+    // Git does that only with -f when something in there is nowhere else, and says so.
+    expect(() => git(path, "submodule", "deinit", "lib")).toThrow("use '-f' to discard them");
+    git(path, "submodule", "deinit", "-f", "lib");
+    expect(await again()).toBe(path);
+    // One that has settings of its own is refused as it is, and there the command is enough.
+    git(path, ...allow, "submodule", "update", "--init", "-q", "tools");
+    await expect(again()).rejects.toThrow("with git submodule deinit tools.");
+    git(path, "submodule", "deinit", "tools");
+    expect(await again()).toBe(path);
   });
   test("what the computer refuses ends work on that one item, and nothing else", async () => {
     const about = { ...work, folder: repo, path: await again() };

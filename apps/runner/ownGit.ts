@@ -13,7 +13,7 @@ import { askPrograms, gitEnv, gitWords, type Programs, programsIn } from "./git"
 
 /**
  * Git said no, or a folder is not what it should be. Its message is for the owner. One that `stays` is
- * the same at the next try, until one of the things in `stand` is another.
+ * most likely the same at the next try, until one of the things in `stand` is another.
  */
 export class WorktreeError extends Error {
   /** A worktree was made for this and removed again, so it isn't worth another try at once. */
@@ -29,7 +29,13 @@ export class WorktreeError extends Error {
 export type Git = (
   folder: string,
   args: string[],
-  o?: { whole?: boolean; input?: string; bytes?: boolean; env?: NodeJS.ProcessEnv },
+  o?: {
+    whole?: boolean;
+    input?: string;
+    bytes?: boolean;
+    warns?: boolean;
+    env?: NodeJS.ProcessEnv;
+  },
 ) => Promise<Reply>;
 /** Git itself is never taken from a folder in `never`. */
 export const gitWithout =
@@ -114,7 +120,9 @@ export async function ownGit(
   const [part = "", index = "", objects = "", ...info] = places.out.split(/\r?\n/);
   if (!places.ok || !found.ok || ![part, index, objects].every((one) => one && isNear(one)))
     throw no();
+  // A list of files can also remember which new ones there were, and whoever works there can write that.
   const words = ["-c", "core.splitIndex=false", "-c", "index.sparse=false"];
+  words.push("-c", "core.untrackedCache=false");
   for (const one of found.out.split("\0")) {
     const [key = "", value] = one.split(/\n(.*)/s);
     const name = key.slice("core.".length);

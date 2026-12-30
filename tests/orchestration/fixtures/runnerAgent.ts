@@ -66,6 +66,8 @@ const all = join(plans, "all.do");
 if (existsSync(all)) follow(JSON.parse(readFileSync(all, "utf8")) as Steps);
 const mine = join(plans, `${run}.do`);
 setInterval(() => {
+  // The test is over.
+  if (!existsSync(plans)) process.exit();
   if (!existsSync(mine)) return;
   const steps = JSON.parse(readFileSync(mine, "utf8")) as Steps;
   rmSync(mine);
