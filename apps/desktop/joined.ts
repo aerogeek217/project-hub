@@ -284,11 +284,12 @@ export function joinedDesk(o: JoinedOptions) {
       letters += name.length;
     }
   }
-  /** Whether the server could have put a code in front of the owner, who should read it over there. */
-  function isGiven(code: string, { computers, agents, name, key }: JoinedFile): boolean {
+  /** Stops where the server could have put a code in front of the owner, who should read it over there. */
+  function notGiven(code: string, { computers, agents, name, key }: JoinedFile) {
+    if (letters >= givenMost) throw new Stopped("tooMuch");
     const known = o.trust?.()?.view(name, key)?.computers ?? [];
     const names = [...given, ...[...computers, ...agents, ...known].map((one) => one.name)];
-    return letters >= givenMost || holdCode(names, code);
+    if (holdCode(names, code)) throw new Stopped("inName");
   }
   const freshAgents = ({ agents, seenAgents }: JoinedFile) =>
     agents.filter(({ id }) => !seenAgents.includes(id));
@@ -390,7 +391,7 @@ export function joinedDesk(o: JoinedOptions) {
       const file = joinedNow();
       const code = readCode(typed);
       if (!code) throw new Stopped("code");
-      if (isGiven(code, file)) throw new Stopped("inName");
+      notGiven(code, file);
       const to = `/v1/computers/waiting?code=${code}`;
       const { computer } = await send(file, "GET", to, waitingAnswer);
       // The code is made from the key, so a server can't pass off another one.
@@ -434,7 +435,7 @@ export function joinedDesk(o: JoinedOptions) {
       const has = ({ computers }: JoinedFile) =>
         computers.find(({ key, removed }) => removed === undefined && codeFor(key) === code);
       if (!has(file)) file = await who(file);
-      if (isGiven(code, file)) throw new Stopped("inName");
+      notGiven(code, file);
       const one = has(file);
       if (!one) throw new Stopped("noneHas");
       if (await confirm(confirmPrompt(one.name, code))) await trust.lets(one.key, one.name);

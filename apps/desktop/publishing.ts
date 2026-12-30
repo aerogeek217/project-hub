@@ -48,6 +48,8 @@ import type { PlaceToRead } from "./readApart";
 export const keyFileName = "publishing-key.sealed.json";
 export const placesFileName = "publishing.sealed.json";
 const fileMost = 1024 * 1024;
+/** The longest a reading takes. A disk on the network that is away would never answer. */
+const readMs = 10 * 60_000;
 
 export type PublishingOptions = {
   profile: string;
@@ -64,6 +66,8 @@ export type PublishingOptions = {
   now?: () => number;
   /** How long an agent's call waits for an upload before it hears that it still goes on. */
   agentWaitMs?: number;
+  /** How long a reading may take. */
+  readMs?: number;
   site?: Pick<SiteOptions, "waitMs" | "withinMs">;
 };
 export type PublishingAsks = {
@@ -195,16 +199,30 @@ export function publishingDesk(o: PublishingOptions) {
 
   /** The last reading of each project. It can take long, so the next one waits until it's over. */
   const reading = new Map<string, Promise<unknown>>();
-  function reads(projectId: string, place: PlaceToRead, signal?: AbortSignal): Promise<ReadFiles> {
-    const next = (reading.get(projectId) ?? Promise.resolve()).then(() => {
-      if (signal?.aborted) throw new PublishError("stopped");
-      return o.read(place, signal);
+  /** Ends with the signal, whether it reads by then or still waits, and also when it takes too long. */
+  function reads(projectId: string, place: PlaceToRead, signal: AbortSignal): Promise<ReadFiles> {
+    const before = reading.get(projectId);
+    const end = new AbortController();
+    const ended = new Promise<never>((_, reject) => {
+      end.signal.addEventListener("abort", () => reject(end.signal.reason), { once: true });
     });
-    reading.set(
-      projectId,
-      next.catch(() => {}),
-    );
-    return next;
+    const stop = () => end.abort(new PublishError("stopped"));
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    let timer: NodeJS.Timeout | undefined;
+    const run = async () => {
+      await before;
+      end.signal.throwIfAborted();
+      const late = () => end.abort(new PublishError("slow"));
+      timer = setTimeout(late, o.readMs ?? readMs);
+      return o.read(place, end.signal);
+    };
+    const mine = Promise.race([ended, run()]).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+    });
+    reading.set(projectId, Promise.allSettled([before, mine]));
+    return mine;
   }
   /** Reads what the owner picked. Pages that became installers, or the other way around, are theirs to pick again. */
   async function picked(projectId: string, place: PublishedPlace, signal: AbortSignal) {
@@ -213,6 +231,8 @@ export function publishingDesk(o: PublishingOptions) {
     return read;
   }
 
+  /** What the owner picked last for each project, while it's read. */
+  const choices = new Map<string, AbortController>();
   const looks = new Map<string, { done: Promise<void>; end: AbortController }>();
   /** All who ask how a project stands get one look. An upload that is under way says it already. */
   async function look(projectId: string) {
@@ -307,7 +327,10 @@ export function publishingDesk(o: PublishingOptions) {
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
     endLook(projectId);
-    const { digest, files, installers } = await reads(projectId, { kind, path });
+    choices.get(projectId)?.abort();
+    const end = new AbortController();
+    choices.set(projectId, end);
+    const { digest, files, installers } = await reads(projectId, { kind, path }, end.signal);
     const place = { domain, name, kind, path, ...(installers ? { installers } : {}) };
     const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
     asks.authorize();

@@ -710,6 +710,43 @@ test("a project's files are read once at a time, however many ask (B212)", async
   expect([now, most, all - before]).toEqual([0, 1, 3]);
 });
 
+test("a reading that never ends holds up nobody for good (B212)", async () => {
+  const other = { type: "choose", projectId: "other", kind: "folder", name: "other" } as const;
+  const boat = { type: "choose", projectId: "boat", kind: "folder", name: "boat" } as const;
+  const read: string[] = [];
+  let hangs = false;
+  const more = {
+    read: (place: { kind: "folder" | "file"; path: string }) => {
+      read.push(place.path);
+      return hangs ? new Promise<never>(() => {}) : readPlace(place);
+    },
+  };
+  const h = hub(more);
+  const at = await h.ready();
+  expect((await h.ask(other)).stopped).toBeUndefined();
+  hangs = true;
+  const first = h.ask(boat);
+  await vi.waitFor(() => expect(read).toHaveLength(3));
+  // An upload waits for that, and ends when the owner stops it. Then other projects have their turn.
+  expect((await h.ask({ type: "publish", projectId: "boat" })).sending).toBeDefined();
+  expect((await h.ask({ type: "stop", projectId: "boat" })).stopped).toBe("stopped");
+  hangs = false;
+  await h.ask({ type: "publish", projectId: "other" });
+  await vi.waitFor(() => expect(h.site.online.has("other")).toBe(true));
+  expect(read).toHaveLength(4);
+  // What the owner picks next ends the one before.
+  expect((await h.ask(boat)).stopped).toBeUndefined();
+  expect((await first).stopped).toBe("stopped");
+  // One that nobody stops ends by itself, so the others don't hear forever that Hub is busy.
+  hangs = true;
+  const slow = hub({ ...more, readMs: 50 });
+  slow.picks = at;
+  expect((await slow.publish()).stopped).toBe("slow");
+  expect(await slow.ask({ type: "look", projectId: "boat" })).toMatchObject({ stopped: "slow" });
+  hangs = false;
+  expect((await slow.publish()).stopped).toBeUndefined();
+});
+
 test("a project that is online says so when its files stop working under its address", async () => {
   const h = hub();
   const at = await h.ready({ "index.html": '<script src="app.js"></script>', "app.js": "x" });

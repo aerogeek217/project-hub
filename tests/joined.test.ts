@@ -418,15 +418,17 @@ test("the names that people give their computers don't keep a code from being ta
   );
   expect(codes.filter((one) => holdCode(heard, one))).toEqual([]);
 });
+/** Whom a computer trusts, as far as entering codes needs that. `lets` gets each code that counted. */
+const trusting = (lets: string[] = []) => ({
+  ...{ view: () => undefined, read: () => {}, removedBy: () => undefined },
+  ...{ joins: async () => {}, removes: async () => {} },
+  lets: async (key: string) => void lets.push(codeFor(key)),
+  only: async () => ({ moved: [], unnamed: 0, lone: [] }),
+});
 test("a code that is in a name isn't taken, since the owner reads it over there", async () => {
   const lets: string[] = [];
   let isHidden = false;
-  const trust = {
-    ...{ view: () => undefined, read: () => {}, removedBy: () => undefined },
-    ...{ joins: async () => {}, removes: async () => {} },
-    lets: async (key: string) => void lets.push(codeFor(key)),
-    only: async () => ({ moved: [], unnamed: 0, lone: [] }),
-  };
+  const trust = trusting(lets);
   /** The server doesn't name the kitchen in this answer. */
   const without: typeof fetch = async (to, init) => {
     const reply = await fetch(to, init);
@@ -471,7 +473,7 @@ test("a code that is in a name isn't taken, since the owner reads it over there"
   expect((await desk.ask({ type: "approve", code: third })).stop).toBeUndefined();
 });
 test("a code isn't taken from the title of a project, however much the server gives after it", async () => {
-  const desk = await first();
+  const desk = await first("Desk", { trust: () => trusting() });
   const its = waiting(await hub("Tower").join()).code;
   const other = waiting(await hub("Laptop").join()).code;
   desk.heard([`The code of Tower is ${its}`]);
@@ -481,7 +483,13 @@ test("a code isn't taken from the title of a project, however much the server gi
   // No honest server gives so many, and Hub doesn't begin to forget the first ones.
   desk.heard(Array.from({ length: 1_300 }, (_, n) => `Boat ${n}`.padEnd(400, " to")));
   for (const code of [its, other])
-    expect(await desk.ask({ type: "approve", code })).toMatchObject({ stop: "inName" });
+    for (const type of ["approve", "confirm"] as const)
+      expect(await desk.ask({ type, code })).toMatchObject({ stop: "tooMuch" });
+  // Another code wouldn't help then, and the text says what does.
+  expect(serverWords("tooMuch")).toMatch(/Quit Hub and open it again/);
+  expect(serverWords("tooMuch")).not.toMatch(/new code|join again/);
+  desk.again();
+  expect((await desk.ask({ type: "approve", code: other })).stop).toBeUndefined();
 });
 
 test("a step is said in words for somebody who hears the page", async () => {
