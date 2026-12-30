@@ -247,7 +247,6 @@ export async function world(
     const file = join(plans, `${run}.json`);
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Shown) : undefined;
   };
-  const pids = new Set<number>();
   const runners: Runner[] = [];
   return {
     ...{
@@ -329,7 +328,6 @@ export async function world(
     async agents(count: number) {
       const runs = () => reports.runs().flatMap((r) => shown(r.run) ?? []);
       const all = await until(() => runs().length >= count && runs(), `${count} agents`);
-      for (const { pid } of all) pids.add(pid);
       // The newest first, as Hub keeps them.
       return all;
     },
@@ -354,14 +352,11 @@ export async function world(
     async close() {
       for (const runner of runners) runner.kill();
       await until(() => runners.every((r) => !r.running), "every program to end");
-      for (const pid of pids)
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // It has ended.
-        }
       sessions.close();
       db.close();
+      // An agent that is still there ends once this is gone. Nothing is killed by its number, since
+      // Windows soon gives that of one that has ended to any other program.
+      rmSync(plans, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };

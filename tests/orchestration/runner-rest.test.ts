@@ -161,14 +161,15 @@ for (const [how, steps] of [
         const { runner, agent, key, mine, lines } = await real(w);
         w.does(agent.run, steps);
         const [own, lost] = await apart(w, agent.run);
-        all.push(own, lost);
+        // By force the first ends before the test does, and then its number may be another program's.
+        all.push(...(how === "in time" ? [own] : []), lost);
         // Somebody else's program, which also lost what started it.
         const start = `const { pid } = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore", detached: true, windowsHide: true }); console.log(pid); process.exit()`;
         const other = Number(
           spawnSync(process.execPath, ["-e", start], { encoding: "utf8" }).stdout,
         );
         all.push(other);
-        for (const pid of all) mine.add(pid);
+        for (const pid of [own, ...all]) mine.add(pid);
         if (how === "in time") await until(() => !runner.running, "its end");
         else runner.hurry(1500);
         await runner.stop("owner");
