@@ -319,6 +319,24 @@ test("what is typed on Edit stays wherever the owner looks, until they save or d
   expect(d.p.brief).toBe("");
 });
 
+test("a picture Hub can't use is said without a word of what was saved before (B235)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await projectLink(page, "Edit");
+  const form = editing(page);
+  await form.getByLabel("Next action").fill("Order the caps");
+  await button(form, "Save changes").click();
+  await expect(saveLine(page)).toHaveText("Saved");
+  await form.getByLabel("Project cover").setInputFiles({
+    ...{ name: "cover.png", mimeType: "image/png", buffer: Buffer.from("<svg></svg>") },
+  });
+  await expect(form.getByRole("alert")).toContainText("Hub can't use this picture.");
+  await expect(saveLine(page)).toBeEmpty();
+});
+
 test("what is typed while Edit saves is still the owner's afterwards (B235)", async ({ page }) => {
   const d = await desk();
   await open(page, d);

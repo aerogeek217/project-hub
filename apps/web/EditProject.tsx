@@ -215,7 +215,11 @@ export function EditProject({
         busy={busy}
         wait={setBusy}
         choose={choose}
-        problem={setError}
+        problem={(text) => {
+          setError(text);
+          // "Saved" beside it would be about what was there before.
+          setDone(false);
+        }}
       />
       <div className="edit-end">
         {error && <p role="alert">{error}</p>}
