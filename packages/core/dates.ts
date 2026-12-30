@@ -49,6 +49,9 @@ const timed = { hour: "numeric", minute: "2-digit" } as const;
 export const moment = (at: Moment, o: In = {}) => written(at, { ...dated(at, o), ...timed });
 /** "December 21". */
 export const dayOf = (at: Moment, o: In = {}) => written(at, dated(at, o));
+/** "December 21, 2026", with its year always, for what can be a year away. */
+export const fullDay = (at: Moment) =>
+  written(at, { month: "long", day: "numeric", year: "numeric" });
 /** The day as a chat has it between messages: "Today", "Yesterday" or "December 21". */
 export function daySaid(at: Moment, now: Moment = Date.now()) {
   const before = new Date(now);

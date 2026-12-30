@@ -8,6 +8,7 @@ import {
   sessionBoard,
   span,
   startWords,
+  handedWords,
 } from "../packages/core/sessionBoard";
 import { workspace } from "../packages/core/work";
 import { instantAt, localTime } from "../packages/core/workSession";
@@ -508,4 +509,11 @@ test("what the owner put in Review themselves isn't called finished (B189)", asy
   write(p, { type: "edit", id, fields: { ...fieldsOf(item), stage: "Review" } });
   expect(words(id)?.join()).toContain("You put this up for review at 14:15");
   expect(words(id)?.join()).not.toContain("finished");
+});
+
+test("a handover says to whom only where that is known (B216, PH-157)", () => {
+  expect(handedWords("Tester", "at 14:05")).toBe(
+    "Handed over to Tester at 14:05, but not picked up yet",
+  );
+  expect(handedWords(undefined, "at 14:05")).toBe("Handed over at 14:05, but not picked up yet");
 });
