@@ -232,7 +232,7 @@ function Joined({
       {at.trust && <TrustFirst {...o} rows={rowsOf(at)} trouble={trouble} />}
       <p>
         This computer has joined the server at {at.address}.
-        {at.asked !== undefined && ` The list was last updated ${atTime(at.asked)}.`}
+        {at.asked !== undefined && ` The list was last checked ${atTime(at.asked)}.`}
       </p>
       {at.trust ? (
         <TrustedComputers {...o} rows={rowsOf(at)} trouble={trouble} />

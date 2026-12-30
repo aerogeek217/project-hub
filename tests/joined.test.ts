@@ -1647,7 +1647,7 @@ test("one step gives several keys the same project, and each keeps its level", a
     ...{ titles: ["Shed"], others: 1 },
   });
   expect(less).toMatchObject({
-    message: "Remove 2 projects from what “Night shift” can access?",
+    message: "Stop “Night shift” from accessing 2 projects?",
     detail: expect.stringMatching(
       /^It loses access to “Shed” and one project that isn't on this computer right away/,
     ),

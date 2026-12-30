@@ -33,7 +33,16 @@ export type Plan = {
 /** What Markdown would take for more than text. Bold and inline code stay, as Hub shows them too. */
 const special = /[\\[\]>&|~`$]|!(?=\[)|_/g;
 /** A web address takes what stands right behind it with it, a backslash too, but never a `<`. */
-const plain = (text: string) => text.replace(special, "\\$&").replaceAll("<", "&lt;");
+const escaped = (text: string, signs: RegExp) =>
+  text.replace(signs, "\\$&").replaceAll("<", "&lt;");
+/** In an address a `_`, a `&` and one `~` do no harm, and a backslash before them would break it. */
+const address = /((?:https?:\/\/|www\.)[^\s<]*)/i;
+const inAddress = /[\\[\]>|`$]|~(?=~)|(?<=~)~/g;
+const plain = (text: string) =>
+  text
+    .split(address)
+    .map((part, i) => escaped(part, i % 2 ? inAddress : special))
+    .join("");
 /** Code ends only at as many backticks as it began with, and what is in it stays as it is. */
 const code = /(?<!`)(`+)(?!`).*?[^`]\1(?!`)/g;
 /** One line of somebody's text. */

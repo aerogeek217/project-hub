@@ -593,8 +593,18 @@ test("an agent hears what the owner answered to a requirement it suggested, once
         .get(synth)
         ?.history.filter(({ work }) => work?.type === "requirement" && work.requirement.id === id);
       const read = last?.at(-1)?.revision;
+      const asked = last
+        ?.filter(({ work }) => work?.type === "requirement" && work.act === "propose")
+        .at(-1);
       const accepts = outcome === "accept" ? { read } : {};
-      const action = { type: "settle", id, proposal: read, outcome, ...accepts, ...more };
+      const action = {
+        type: "settle",
+        id,
+        proposal: asked?.revision,
+        outcome,
+        ...accepts,
+        ...more,
+      };
       store.work(
         { projectId: synth, requestId: uuid(), expectedRevision: revision(), action } as never,
         "desktop-owner",
@@ -631,6 +641,26 @@ test("an agent hears what the owner answered to a requirement it suggested, once
     expect((await said())?.answers).toEqual([
       { requirement: requirement.key, title: "Runs for a week", state: "kept" },
     ]);
+    // What the owner writes while it waits answers nothing. Only their answer does.
+    const write = (more: object) =>
+      store.work(
+        {
+          ...{ projectId: synth, requestId: uuid(), expectedRevision: revision() },
+          action: { type: "requirement", id: taken, ...more },
+        } as never,
+        "desktop-owner",
+      );
+    await suggest({ of: requirement.key, title: "Runs for three weeks" });
+    write({ fields: { statement: "On one battery." } });
+    write({ state: "deferred" });
+    write({ state: "accepted" });
+    expect(await said()).toBeUndefined();
+    answer(taken, "keep", { note: "A week is enough" });
+    expect((await said())?.answers).toMatchObject([{ state: "kept", note: "A week is enough" }]);
+    // One that is dropped takes the suggestion along.
+    await suggest({ of: requirement.key, title: "Runs for a month" });
+    write({ state: "dropped" });
+    expect((await said())?.answers).toMatchObject([{ state: "dropped" }]);
     // A session that wasn't there before the answer has nothing to be told.
     expect(await said(asker(secret, "two"))).toBeUndefined();
   });
