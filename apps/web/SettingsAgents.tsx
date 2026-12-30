@@ -78,7 +78,7 @@ function Sources() {
           name="Answer permission requests in the Inbox"
           help={{
             label: "About permission requests",
-            text: "What an agent asks you to allow also comes to your Inbox. While Hub is open, you can answer here or in the app, and the first answer counts. Before Hub allows a command, it shows you the command in a separate window. A request waits for nine minutes at most. Hub can only do this for the apps in this list.",
+            text: "When an agent asks for your permission, the request also shows up in your Inbox. While Hub is open, you can answer it in Hub or in the app, and the first answer counts. Before Hub allows a command, it shows you the command in a separate window. A request waits for nine minutes at most. This only works for the apps in this list.",
           }}
         >
           <Answering answering={state.answering} />
@@ -111,7 +111,7 @@ function App({ app, source }: { app: SessionApp; source: HarnessSource | undefin
           setup
             ? enabled
               ? `Now add the lines below to ${name}'s settings.`
-              : `Hub has deleted what it knew about sessions in ${name}. It won't show new ones.`
+              : `Hub has deleted what it knew about sessions in ${name} and won't show new ones.`
             : enabled
               ? `Hub shows sessions from ${name} now.`
               : `Hub has stopped reading sessions from ${name}.`,
@@ -125,9 +125,9 @@ function App({ app, source }: { app: SessionApp; source: HarnessSource | undefin
             <details open={fresh}>
               <summary>Set up {name}</summary>
               <p>
-                Do this once. Add these lines to <code>{setup.file}</code>, then restart {name}. If
-                there is no such file, make one. If it has other hooks, keep them and add only the
-                project-hub part. Hub never changes that file itself.
+                You only have to do this once. Add these lines to <code>{setup.file}</code>, then
+                restart {name}. If the file doesn't exist, create it. If it already has other hooks,
+                keep them and add only the project-hub part. Hub never changes that file itself.
               </p>
               <figure className="commands" aria-label={`Lines for ${name}'s settings`}>
                 <pre>{setup.lines}</pre>
@@ -149,7 +149,7 @@ function App({ app, source }: { app: SessionApp; source: HarnessSource | undefin
             </details>
             <details>
               <summary>Remove from {name}</summary>
-              <p>Clear the checkbox above, and take the project-hub part out of that file again.</p>
+              <p>Clear the checkbox above, then remove the project-hub part from that file.</p>
             </details>
           </>
         )}
@@ -174,7 +174,7 @@ function Lookout({ state }: { state: HarnessState }) {
       name="Agent Lookout"
       says={
         !state.enabled ? (
-          "Another program, also for other computers."
+          "A separate program that can also show sessions on other computers."
         ) : state.state === "ok" ? (
           `Agent Lookout${state.version ? ` ${state.version}` : ""} answers on port ${state.port}. Hub last read from it at ${clock(state.checkedAt ?? Date.now())}.`
         ) : (
@@ -185,7 +185,7 @@ function Lookout({ state }: { state: HarnessState }) {
       }
       help={{
         label: "About Agent Lookout",
-        text: "Agent Lookout is another program. It can tell Hub about sessions in other programs and on other computers. It also reads what other programs write into its folder, so other agents can show up too. Hub saves nothing it reads from it.",
+        text: "Agent Lookout is a separate program that can tell Hub about sessions in other programs and on other computers. It also reads what other programs write to its folder, so other agents can show up too. Hub doesn't save anything it reads from Agent Lookout.",
       }}
       on={state.enabled}
       disabled={busy}
@@ -201,7 +201,7 @@ function Lookout({ state }: { state: HarnessState }) {
         {state.enabled && (
           <>
             {!good && (
-              <p className="harness-state invalid">A port is a number from 1024 to 65535.</p>
+              <p className="harness-state invalid">Enter a port number from 1024 to 65535.</p>
             )}
             <form
               className="setting-form"
@@ -260,7 +260,7 @@ function Answering({ answering }: { answering: AnsweringState }) {
           { type: "answering", enabled },
           enabled
             ? `Permission requests from ${app} now come to your Inbox.`
-            : `They no longer come to your Inbox. ${app} asks you as usual.`,
+            : `Permission requests from ${app} no longer come to your Inbox. ${app} asks you itself, as usual.`,
         );
       }}
     >
@@ -272,8 +272,8 @@ function Answering({ answering }: { answering: AnsweringState }) {
             <details open={fresh}>
               <summary>Install the plugin</summary>
               <p>
-                Do this once. Copy these commands and run them in a terminal, since Hub never does
-                that for you.
+                You only have to do this once. Copy these commands and run them in a terminal
+                yourself, because Hub never runs them for you.
               </p>
               <figure className="commands" aria-label="Commands that install the plugin">
                 <pre>{answering.install.join("\n")}</pre>

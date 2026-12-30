@@ -438,7 +438,7 @@ test("a computer that has nothing of a project isn't told that it has more than 
   await pairs(server, desk, tower);
   const text = textOf(await tower.asks(bring(id)));
   expect(tower.mode(id)).toBeUndefined();
-  expect(text).not.toContain("Your server has less of it than this computer");
+  expect(text).not.toContain("Your server has less of this project than this computer");
 });
 
 test("half a copy of a computer that is gone doesn't keep the one that has the project from syncing", async () => {

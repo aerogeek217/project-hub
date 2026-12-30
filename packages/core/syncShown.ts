@@ -59,7 +59,7 @@ export type SyncLine = {
 };
 /** What the owner can do where no connection will ever come back. */
 export const goneForGood =
-  "If that server is gone for good, leave it under Settings, Sync. Then you can turn off Sync here, and the project goes on here by itself.";
+  "If that server is gone for good, open Settings, then Sync, and choose Leave the server. Then you can turn off Sync here, and the project continues on this computer only.";
 export type SyncWords = {
   /** Whether the switch is on. */
   on: boolean;
@@ -78,7 +78,7 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
           line: {
             tone: "calm",
             title: "Your server still has this project.",
-            text: "Here it's on this computer only now. Hub deletes it from your server as soon as it can.",
+            text: "You've kept it on this computer only, so Hub will delete it from your server as soon as it can.",
           },
         };
       if (state.failed === undefined) return { on: false, can: true };
@@ -104,8 +104,8 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
         ...{ on: true, can: false, beside: "Sync paused" },
         line: {
           tone: "wait",
-          title: "Today's free limit on Cloudflare is used up.",
-          text: `Syncing goes on ${atTime(state.until, { now })}. Nothing is lost.`,
+          title: "You've reached today's free limit on Cloudflare.",
+          text: `Syncing continues ${atTime(state.until, { now })}. Nothing is lost.`,
         },
       };
     case "closed":
@@ -119,7 +119,7 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
         line: {
           tone: "wait",
           title: "Hub stopped syncing this project.",
-          text: `${state.text} You can read it, but not change it until you've decided what to do.`,
+          text: `${state.text} You can read this project, but not change it until you've decided what to do.`,
           button: { does: "settle", text: "Decide what to do…" },
         },
       };
@@ -129,7 +129,7 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
         line: {
           tone: "calm",
           title: `This project is on ${state.computer} for now.`,
-          text: `Here you can only read it. To change it here too, start syncing on ${state.computer}.`,
+          text: `You can only read it here. To change it here too, start syncing it on ${state.computer}.`,
           button: { does: "takeBack", text: "I no longer have it…" },
         },
       };
@@ -167,11 +167,11 @@ export const sentWords = ({ issues, messages, pictures }: SyncOffer) =>
   ]);
 /** What goes along that nobody would think of when they read that. */
 export const alongWords = ({ pictures }: Pick<SyncOffer, "pictures">) =>
-  `What your texts said before goes too, and so do all your lists in Settings${
+  `Older versions of your texts are sent too, and so are all your lists in Settings${
     pictures ? " and anything hidden in older pictures, such as where a photo was taken" : ""
   }.`;
 export const staysWords =
-  "your files, your code, where your folders are and pictures that you haven't kept";
+  "your files, your code, the location of your folders and any pictures you haven't kept";
 /** People write in their own words, so these go along. The owner may want to look first (S04). */
 export const placesWords = ({ places }: SyncOffer) =>
   places

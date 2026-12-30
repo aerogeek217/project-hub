@@ -120,9 +120,9 @@ export function CloudKeys({
     <h3 ref={heading} tabIndex={-1}>
       Agents in the cloud{" "}
       <Help label="About agents in the cloud">
-        An agent in the cloud works through your server, also while your computers are off. It needs
-        a key, for the projects you choose. No key can change your settings, your rules or who
-        approves finished work, make another key or read another project.
+        An agent in the cloud works through your server, even while your computers are off. It needs
+        a key for the projects you choose. No key can change your settings, your rules or who
+        approves finished work, and no key can make another key or read any other project.
       </Help>
     </h3>
   );
@@ -280,13 +280,11 @@ export function CloudKeys({
       )}
       {over.length > 0 && (
         <details open={over.some(({ id }) => isNew(id)) || undefined}>
-          <summary>Revoked or ended ({over.length})</summary>
+          <summary>Revoked or expired ({over.length})</summary>
           <ul className="server-computers">{over.map(row)}</ul>
         </details>
       )}
-      {at.asked !== undefined && (
-        <small>Hub asked the server for this list {atTime(at.asked)}.</small>
-      )}
+      {at.asked !== undefined && <small>Last updated {atTime(at.asked)}.</small>}
       <NewKey
         projects={onServer}
         taken={[...names, ...good.map(({ name }) => name)]}
@@ -385,9 +383,9 @@ function MadeKey(o: {
         The key for <bdi>{o.name}</bdi>
       </h4>
       <p>
-        Copy it now. Hub keeps no copy, so it can't show it again. Whoever has the key can use it,
-        so don't put it in a chat or in a file that others see. If your computer keeps a clipboard
-        history, as Windows can, delete the key from there too.
+        Copy the key now. Hub doesn't keep it, so it can't show it to you again. Anyone who has the
+        key can use it, so don't put it in a chat or in a file that others can see. If your computer
+        keeps a clipboard history, as Windows can, delete the key from there too.
       </p>
       <CopyText text={o.made.key} label="the key" />
       <Setup name={o.name} address={o.address} runtime={o.runtime} secret={o.made.key} />
@@ -457,11 +455,11 @@ function Setup(o: { name: string; address: string; runtime: string | undefined; 
             </>
           )}
           <dt>How to check that it works</dt>
-          <dd>{host.check} Then the key's line here says when it was last used.</dd>
+          <dd>{host.check} After that, the list here shows when the key was last used.</dd>
           <dt>How to replace it</dt>
           <dd>
-            Choose Replace… beside the key. The one it has now stops working at once, and you get a
-            new one. {host.replace}
+            Choose Replace… beside the key. The old one stops working right away, and you get a new
+            one. {host.replace}
           </dd>
         </dl>
       )}
@@ -486,7 +484,7 @@ function NewKey(o: {
   const [connector, only] = useState(false);
   if (!o.projects.length)
     return (
-      <p>None of your projects is on the server yet, so there's nothing a key could be for.</p>
+      <p>None of your projects are on the server yet, so there's nothing to make a key for.</p>
     );
   // One project needs no choice.
   const [first, ...others] = o.projects;
@@ -555,7 +553,7 @@ function NewKey(o: {
         </fieldset>
       ) : (
         <p>
-          In the project <bdi>{first?.title}</bdi>, the only one that's on the server.
+          The key works in <bdi>{first?.title}</bdi>, the only project on the server.
         </p>
       )}
       <label>
@@ -576,9 +574,8 @@ function NewKey(o: {
           onChange={(event) => only(event.target.checked)}
         />
         <span>
-          <b>Only from Claude's connectors</b> The key is then refused from anywhere but the
-          addresses that Anthropic publishes for connectors on claude.ai. Leave this off for every
-          other app.
+          <b>Only from Claude's connectors</b> The key then only works from the addresses that
+          Anthropic publishes for connectors on claude.ai. Leave this off for any other app.
         </span>
       </label>
       <button

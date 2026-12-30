@@ -281,7 +281,7 @@ It's also a conversation you can come back to, under **Conversation** when you o
 
 ## Working on issues
 
-**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever someone wrote it. The page stays as it is. An issue you open from there replaces it, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there. What agents wrote for each other under a heading "For agents" is folded away at the bottom of the text.
+**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever someone wrote it. The page stays as it is. An issue you open from there replaces it, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there. What agents wrote for each other under a heading "For agents" is collapsed at the bottom of the text.
 
 - **It looks the same wherever you open it,** also from the Inbox. The Inbox is the list of what waits for you.
 - **The colored strip at the top** says where the issue stands: its status, whose turn it is, and one sentence about it, such as "Builder finished this, and you have to review it." Yellow is your turn, blue is an agent's, gray hasn't started, green is done, and red is stuck. If you have nothing to do, it says so.
@@ -642,7 +642,7 @@ If you no longer have one of them, press **Remove…** beside its name. If it le
 
 **If this computer leaves your server,** or you connect it to another one, you can only read the projects that synced with it. Turn off Sync on the page of each, and it goes on here by itself. To sync it with the new server, turn Sync on again after that. On your other computers that are connected to the new server too, use **Get a copy** on the page Projects.
 
-**If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or go on here without syncing. Hub makes a backup before it replaces anything here. This computer's version counts on your other computers too. If one of them has something else, it stops there and asks you.
+**If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or continue without syncing. Hub makes a backup before it replaces anything here. This computer's version counts on your other computers too. If one of them has something else, it stops there and asks you.
 
 **If your server keeps something back,** such as that you removed a computer on another one, Hub says so in a line under the project's menu and takes nothing from the server until it's there. If that takes longer than a few minutes, someone may have got into your server. Then make the same change on this computer too, or turn off Sync for its projects.
 

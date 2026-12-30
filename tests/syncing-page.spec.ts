@@ -167,7 +167,7 @@ test("a project that just began to sync is offered to the keys that are there (P
   await isNow("current");
   await openProject(page, "Radio");
   const offer = view(page).locator(".key-offer");
-  const give = offer.getByRole("button", { name: "Give access…" });
+  const give = offer.getByRole("button", { name: "Allow access…" });
   // One that has synced for long isn't offered.
   await expect(toggle).toBeChecked();
   await expect(offer).toHaveCount(0);
@@ -245,9 +245,9 @@ test("what stopped a project is said on its page, with the way on", async ({ pag
 });
 
 test("the owner gets a project that only another computer has", async ({ page }) => {
-  const here = "It's on this computer too, where it doesn't sync now.";
+  const here = "It's on this computer too, but it isn't syncing here.";
   const changed =
-    "It was changed on this computer too, so Hub doesn't replace what is here before you say so. Press Get a copy to choose.";
+    "It was changed on this computer too, so Hub won't replace what's here until you say so. Press Get a copy to choose.";
   const others = [
     { id: "p2", title: "Garden shed", key: "GS" },
     { id: "p3", title: "Kite workshop", key: "KW", computer: "Office PC" },
@@ -261,7 +261,7 @@ test("the owner gets a project that only another computer has", async ({ page })
   const list = page.getByRole("region", { name: "On your other computers" });
   await expect(list.getByRole("listitem")).toHaveCount(4);
   await expect(list.getByRole("listitem").nth(2)).toContainText(here);
-  await expect(list).toContainText("Only on Office PC for now, so here you could only read it");
+  await expect(list).toContainText("Only on Office PC for now, so you could only read it here.");
   await shot(page, "others");
   await list.getByRole("button", { name: "Get a copy of Garden shed" }).click();
   await expect(list.getByRole("alert")).toHaveText(text);
@@ -354,13 +354,13 @@ test("Hub says on every page when the owner has to choose the lists, or was take
 }) => {
   const { desk } = await open(page, { differs: true });
   const note = page.locator(".may-be-old");
-  await expect(note).toContainText("other lists than your server");
+  await expect(note).toContainText("different from the ones on your server");
   await shot(page, "lists");
   await note.getByRole("button", { name: "Choose the lists…" }).click();
   expect(desk.asked).toEqual([{ type: "lists" }]);
   desk.status = { ...desk.status, differs: false, out: true };
   await news(page);
-  await expect(note).toContainText("isn't connected to your server any more");
+  await expect(note).toContainText("no longer connected to your server");
   await note.getByRole("button", { name: "Open Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 });
@@ -399,8 +399,8 @@ test("Hub says on every page that the server can't be reached, once that has las
   await shot(page, "unanswered-narrow");
   // The limit of the day is over at a time that Hub knows, so it says that at once.
   await stands({ is: "limit", until: new Date(Date.now() + 3_600_000).toISOString() });
-  await expect(note).toContainText("Today's free limit on Cloudflare is used up.");
-  await expect(note).toContainText("Syncing goes on");
+  await expect(note).toContainText("You've reached today's free limit on Cloudflare.");
+  await expect(note).toContainText("Syncing continues");
   await stands({ is: "current" });
   await expect(note).toBeHidden();
 });
@@ -469,29 +469,31 @@ test("Hub says on every page whom a pause doesn't reach, and which code is missi
   const { desk } = await open(page, { unreached: ["Kitchen"] });
   const note = page.locator(".may-be-old");
   await expect(note.locator("p")).toHaveText(
-    "“Kitchen” doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on “Kitchen”, in Settings under Sync, or remove “Kitchen” if you don't use it any more.",
+    "You haven't confirmed this computer on “Kitchen” yet, so pausing here won't stop the agents there. Enter this computer's code there, in Settings under Sync, or remove “Kitchen” if you no longer use it.",
   );
   await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
   await shot(page, "unreached");
   // On that computer itself.
   desk.status = { ...desk.status, unreached: undefined, unconfirmed: ["Laptop", "Desk"] };
   await news(page);
-  await expect(note).toContainText("This computer doesn't know “Laptop” and “Desk” yet");
+  await expect(note).toContainText(
+    "You haven't confirmed “Laptop” and “Desk” on this computer yet",
+  );
   await shot(page, "unconfirmed");
   await page.setViewportSize({ width: 600, height: 800 });
   await shot(page, "unconfirmed-narrow");
   // Both at once have one button.
   desk.status = { ...desk.status, unreached: ["Kitchen"], unconfirmed: ["Tower"] };
   await news(page);
-  await expect(note).toContainText("This computer doesn't know “Tower” yet");
+  await expect(note).toContainText("You haven't confirmed “Tower” on this computer yet");
   await expect(note.locator("p")).toHaveCount(2);
   await expect(note.getByRole("button", { name: "Open Settings" })).toHaveCount(1);
   await shot(page, "unheard-both");
   // One sentence is enough while a pause doesn't get anywhere at all.
   desk.status = { ...desk.status, unconfirmed: undefined, unreached: ["Kitchen"], unsent: "alone" };
   await news(page);
-  await expect(note).toContainText("Your other computers don't know this one yet");
-  await expect(note).not.toContainText("“Kitchen” doesn't know this computer");
+  await expect(note).toContainText("You haven't confirmed this computer on your other ones yet");
+  await expect(note).not.toContainText("confirmed this computer on “Kitchen”");
   desk.status = {
     ...desk.status,
     unreached: undefined,
@@ -499,7 +501,7 @@ test("Hub says on every page whom a pause doesn't reach, and which code is missi
     unconfirmed: ["Laptop"],
   };
   await news(page);
-  await expect(note).toContainText("This computer doesn't know “Laptop” yet");
+  await expect(note).toContainText("You haven't confirmed “Laptop” on this computer yet");
   await note.getByRole("button", { name: "Open Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 });
@@ -519,6 +521,6 @@ test("an idea says before it goes into a project that syncs that it leaves the c
   await expect(says).toContainText("including every message. You can't take it back out.");
   desk.status = { ...desk.status, ...sync(hub) };
   await news(page);
-  await expect(says).toContainText("This project syncs, so it all goes to your server too");
+  await expect(says).toContainText("This project syncs, so all of this also goes to your server");
   await shot(page, "idea");
 });

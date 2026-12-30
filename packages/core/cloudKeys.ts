@@ -17,10 +17,10 @@ export const keyLevels: Record<Level, string> = {
   coordinate: "Coordinate",
 };
 export const keyLevelSays: Record<Level, string> = {
-  read: "Finds and reads issues, messages and requirements. It changes nothing.",
-  work: "Also takes issues, reports on them, hands them in for review, files new ones and writes messages.",
+  read: "Can find and read issues, messages and requirements, but can't change anything.",
+  work: "Can also take on issues, report on them, hand them in for review, file new ones and write messages.",
   coordinate:
-    "Also gives work to others, sends it back, and closes it where your review setting lets an agent.",
+    "Can also give work to others, send it back, and close it where you let an agent approve finished work.",
 };
 /** What such an agent can do, within a sentence. */
 const can: Record<Level, string> = {
@@ -67,7 +67,11 @@ type Asked = {
 };
 const inProjects = (titles: readonly string[], others: number, most = 12) => {
   const more = others
-    ? [others === 1 ? "one project that isn't here" : `${others} projects that aren't here`]
+    ? [
+        others === 1
+          ? "one project that isn't on this computer"
+          : `${others} projects that aren't on this computer`,
+      ]
     : [];
   return nameList([...titles.map(quoted), ...more], most);
 };
@@ -76,18 +80,18 @@ export const keyPrompt = (o: Asked) => ({
   detail: [
     ...(o.replaces
       ? [
-          "The key it has now stops working at once. If it's working on an issue, it can take that again with the new key once its claim has run out, or at once if you take the work back.",
+          "The key it has now stops working right away. If the agent is working on an issue, it can pick that up again with the new key when its time on it runs out, or right away if you stop its work there.",
         ]
       : []),
-    `Whoever has the new key can ${can[o.level]} in ${inProjects(o.titles, o.others)}, until the end of ${lastDay(o)}. It works ${o.connector ? "only from the addresses of Claude's connectors" : "from anywhere"}, also while your computers are off.`,
-    "Hub shows it to you once. Only give it to an agent that you trust. What the agent reads may go to its AI model.",
+    `Whoever has the new key can ${can[o.level]} in ${inProjects(o.titles, o.others)}, until the end of ${lastDay(o)}. It works ${o.connector ? "only from the addresses of Claude's connectors" : "from anywhere"}, even while your computers are off.`,
+    "Hub shows you the key only once. Only give it to an agent you trust. Anything the agent reads may be sent to its AI model.",
   ].join("\n\n"),
   yes: o.replaces ? "Replace the key" : "Make the key",
 });
 export const revokePrompt = (name: string) => ({
   message: `Revoke the key of ${named(name)}?`,
   detail:
-    "Its next call is refused. What it wrote stays. If it's working on an issue, someone else can take that once its claim has run out, or at once if you take the work back.",
+    "The key stops working right away, but everything the agent wrote stays. If it's working on an issue, someone else can take that over when its time on it runs out, or right away if you stop its work there.",
   yes: "Revoke",
 });
 
@@ -112,7 +116,7 @@ export function accessPrompt(
     message: `Change which projects ${who} has access to?`,
     yes: "Change access",
   };
-  const more = { message: `Give ${who} access to ${what(add)}?`, yes: "Give access" };
+  const more = { message: `Give ${who} access to ${what(add)}?`, yes: "Allow access" };
   const less = { message: `Remove the access of ${who} to ${what(remove)}?`, yes: "Remove access" };
   const reads = others.length
     ? "What they read there may go to their AI models."
@@ -149,7 +153,7 @@ function computerOf(key: string | undefined, { mine, computers }: Made): string 
   if (key === mine) return "this computer";
   const one = computers.find((computer) => computer.key === key);
   if (!one) return "another computer";
-  return `${named(one.name)}${one.removed === undefined ? "" : ", which was removed since"}`;
+  return `${named(one.name)}${one.removed === undefined ? "" : ", which has since been removed"}`;
 }
 const onlyFrom = ({ addresses }: AgentKey) => {
   if (!addresses) return "";
@@ -169,8 +173,8 @@ export function aboutKey(
     key.ended !== undefined
       ? `Revoked on ${dayOf(key.ended, { now })} on ${computerOf(key.endedBy, made)}.`
       : key.ends > now
-        ? `Until ${lastDay(key)}${onlyFrom(key)}.`
-        : `Ended on ${lastDay(key)}.`;
+        ? `Valid until ${lastDay(key)}${onlyFrom(key)}.`
+        : `Expired on ${lastDay(key)}.`;
   return [
     `${keyLevels[key.level]}, in ${where}.`,
     over,
@@ -198,7 +202,7 @@ function changesOf(
   }
   return news.map((one) => {
     const title = titles.get(one.project);
-    const what = title === undefined ? "a project that isn't here" : quoted(title);
+    const what = title === undefined ? "a project that isn't on this computer" : quoted(title);
     const how = howOf(one, projects);
     if (how === "got") return `It got access to ${what}${at(one.added ?? one.removed)}.`;
     if (how === "lost") return `It lost access to ${what}${at(one.removed)}.`;
@@ -291,7 +295,7 @@ export function newKeysText(news: readonly AgentKey[], now: number): string {
     ...say(
       news.filter((one) => !isGood(one, now)),
       (one) =>
-        `had ${one ? "a key" : "keys"} for agents in the cloud, and no longer ${one ? "does" : "do"}. If that wasn't you, look under Agent access at which computer made ${one ? "it" : "them"}, and remove that computer.`,
+        `had ${one ? "a key" : "keys"} for agents in the cloud, but no longer ${one ? "does" : "do"}. If that wasn't you, check under Agent access which computer made ${one ? "it" : "them"}, and remove that computer.`,
     ),
   ].join(" ");
 }
@@ -301,7 +305,7 @@ export const keyGap = "PUT-THE-KEY-HERE";
 const variable = "PROJECT_HUB_KEY";
 /** Said above the steps, since a session with both would find everything twice (B105). */
 export const oneOfTwo =
-  "An agent needs only one of the two: Hub on its computer, or a key. Those on this computer have Hub, so they need no key.";
+  "An agent needs either Hub on its computer or a key, not both. The agents on this computer already have Hub, so they don't need a key.";
 export type CloudHost = {
   id: string;
   label: string;
@@ -335,11 +339,11 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
     ? "%USERPROFILE%\\.claude\\settings.json"
     : "~/.claude/settings.json";
   const untried = (whose: string) =>
-    `Nobody has tried these steps yet. They come from ${whose} documentation of 27 December 2026.`;
+    `Nobody has tried these steps yet. They come from ${whose} documentation as of December 27, 2026.`;
   const withoutHub =
-    "This is for a computer without Hub. Where Hub is installed, connect the agent to that instead.";
+    "This is for a computer that doesn't have Hub. If Hub is installed there, connect the agent to Hub instead.";
   const shared =
-    "Everything that uses it is one agent for Hub, so none of it can review work that another part did. For a second agent, make another key";
+    "Hub treats everything that uses it as one agent, so one session can't review what another session did. If you want a second agent, make another key";
   return [
     {
       id: "environment",
@@ -365,19 +369,19 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       id: "connector",
       label: "Claude (connector)",
       tried:
-        "Adding a connector was last tried on 26 December 2026, with a test server and a Claude Code session in the cloud. Nobody has tried it in a chat yet, or switched it off in sessions on a computer. Those steps come from Claude's documentation of 27 December 2026.",
+        "Adding a connector was last tried on December 26, 2026, with a test server and a Claude Code session in the cloud. Nobody has tried it in a chat yet, or tried turning it off in sessions on a computer. Those steps come from Claude's documentation as of December 27, 2026.",
       steps: [
         "On claude.ai, open Settings, then Connectors, and choose Add custom connector.",
-        `Enter the address below, and ${cloudServerName} as the name. If Claude has filled in another name, change it, so that nobody takes it for Hub on your computer.`,
+        `Enter the address below, and ${cloudServerName} as the name. If Claude has filled in a different name, change it, so nobody mistakes it for Hub on your computer.`,
         "For the sign-in, choose API key and enter the key. If that isn't offered, choose No sign-in and add the request header Authorization, with the word Bearer, a space and the key as its value.",
       ],
       setup: { label: "The address", text: url },
       away: {
         steps: [
-          "A connector belongs to your Claude account, so it can also show up in sessions on your computer. Those have Hub there, so switch it off in them.",
+          "A connector belongs to your Claude account, so it can also show up in sessions on your computer. Those sessions already have Hub, so switch it off there.",
           `In Claude Code in a terminal or an editor, type /mcp in the project's folder and switch ${cloudServerName} off. Or put the text below in ${settings}. If other settings are in there, add only its middle line, right after the first {, with a comma at its end. That switches off all connectors from claude.ai there, in every folder. Sessions in the cloud keep them.`,
-          "The Claude app doesn't go by that file. In a chat there, choose +, then Connectors, and switch it off.",
-          "Claude Code sessions inside the Claude app get the connector too, and only an organization's settings can stop that. Such a session has both, and each of them tells it to use Hub on your computer.",
+          "The Claude app doesn't use that file. In a chat there, choose +, then Connectors, and switch it off.",
+          "Claude Code sessions inside the Claude app get the connector too, and only an organization's settings can prevent that. Those sessions have both, and both tell the agent to use Hub on your computer.",
         ],
         setup: {
           label: "For settings.json",
@@ -388,14 +392,14 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
         "Start a new chat or a Claude Code session in the cloud with this connector on, and ask Claude which projects it finds in Hub.",
       replace:
         "Remove the connector on claude.ai and add it again with the new key. Its sign-in can't be changed.",
-      note: `One connector counts for your whole Claude account. ${shared} and another connector.`,
+      note: `A connector applies to your whole Claude account. ${shared} and another connector.`,
     },
     {
       id: "claude-code",
       label: "Claude Code (computer without Hub)",
       tried: untried("Claude's"),
       steps: [
-        `On that computer, open the file .claude/settings.json in your home folder in a text editor, and add "env": { "${variable}": "the key" } with the key in place of those two words. If the file is new or empty, put { and } around it. If it has an env part, add only the inner part there. Claude Code reads it from there however it was started, and no terminal remembers it.`,
+        `On that computer, open the file .claude/settings.json in your home folder in a text editor, and add "env": { "${variable}": "the key" } with the key in place of those two words. If the file is new or empty, put { and } around it. If it has an env part, add only the inner part there. Claude Code reads it from there no matter how you start it, and the key doesn't end up in a terminal's history.`,
         "Run the command below once in a terminal there. On Windows, use PowerShell. The key isn't in it, because Claude Code takes it from that variable each time.",
         "Restart Claude Code.",
       ],
@@ -404,7 +408,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
         // Single quotes, so that the shell leaves the variable to Claude Code.
         text: `claude mcp add --transport http --scope user ${cloudServerName} ${url} --header 'Authorization: Bearer \${${variable}}'`,
       },
-      check: `Run claude mcp list there. Beside ${cloudServerName} it says Connected. If it says that ${variable} is missing, look at the first step again. If it says Needs authentication or Failed to connect, the key or the address is wrong, or the key has ended.`,
+      check: `Run claude mcp list there. It should say Connected beside ${cloudServerName}. If it says that ${variable} is missing, go back to the first step. If it says Needs authentication or Failed to connect, the key or the address is wrong, or the key has expired.`,
       replace: "Put the new key in that file in place of the old one, and restart Claude Code.",
       note: withoutHub,
     },
@@ -414,7 +418,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       tried: untried("OpenAI's"),
       steps: [
         "Add the text below to ~/.codex/config.toml.",
-        `Set the environment variable ${variable} to the key. On a Mac, open the file .zshenv in your home folder in a text editor and add the line export ${variable}='the key' with the key in place of those two words. On Linux that file is .profile, and you have to sign in again. On Windows, search for environment variables in the Start menu and add it there for your account. Don't type it in a terminal, which would remember it.`,
+        `Set the environment variable ${variable} to the key. On a Mac, open the file .zshenv in your home folder in a text editor and add the line export ${variable}='the key' with the key in place of those two words. On Linux that file is .profile, and you have to sign in again. On Windows, search for environment variables in the Start menu and add it there for your account. Don't type the key in a terminal, because it would stay in the history there.`,
         "Start Codex from a new terminal. OpenAI's documentation doesn't say whether its app sees the variable when you open it from the Dock or the Start menu.",
       ],
       setup: {
@@ -450,7 +454,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       label: "Another app",
       tried: "Nobody has tried this with another app yet.",
       steps: [
-        `Add a server for tools (MCP) over HTTP with the address below, and call it ${cloudServerName}.`,
+        `In the app, add an MCP server that uses HTTP. Enter the address below, and name it ${cloudServerName}.`,
         "Have the app send the header Authorization with each call: the word Bearer, a space and the key.",
       ],
       setup: { label: "The address", text: url },

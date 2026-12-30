@@ -192,7 +192,7 @@ describe("the words for a project that doesn't go on", () => {
     await looks(desk, laptop);
     const text = stoppedWords({ doubt: "former" }, "Desk");
     expect(await desk.shows(id)).toEqual({ is: "stopped", text });
-    expect(text).toContain("remove it under Settings, Sync");
+    expect(text).toContain("remove it in Settings under Sync");
     good(await server.signed("POST", "/v1/computers/remove", { key: old }, desk.me));
     await desk.knows();
     await looks(desk);
@@ -221,7 +221,7 @@ describe("the words for a project that doesn't go on", () => {
       await looks(laptop);
       expect([desk.mode(id), laptop.why(id)?.doubt]).toEqual(["on", "taken"]);
       const text = await laptop.shows(id);
-      expect(text).toMatchObject({ text: expect.stringContaining("Another of your computers") });
+      expect(text).toMatchObject({ text: expect.stringContaining("another of your computers") });
     },
   );
 
@@ -298,6 +298,6 @@ describe("the words for a project that doesn't go on", () => {
       ...{ address: "https://hub.example", cloudWork: false },
       offer: offer as never,
     });
-    expect(detail).toContain("or from this one before you put back a backup");
+    expect(detail).toContain("or from this one before you restored a backup");
   });
 });

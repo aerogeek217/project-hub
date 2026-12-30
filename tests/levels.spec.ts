@@ -699,7 +699,7 @@ test("Settings saves the default with the other definitions, and says how it wen
   d.settings({ ...d.prefs, statuses });
   await save();
   await expect(box.getByRole("alert")).toHaveText(
-    "Your settings were changed in another window, so yours weren't saved. Press Cancel, then open Settings again to see how they are now.",
+    "Your settings were changed in another window, so the changes you made here weren't saved. Press Cancel, then open Settings again to see the current ones.",
   );
   expect(d.prefs.priorities[0]?.name).toBe("Now");
   await button(box, "Cancel").click();

@@ -53,9 +53,9 @@ export function cloudWaits(p: Project): string | undefined {
 /** What keeps projects from being the same everywhere until the owner does something about it. */
 export function syncNote({ out, differs }: SyncStatus): string | undefined {
   if (out)
-    return "This computer isn't connected to your server any more, so the projects that sync can only be read here.";
+    return "This computer is no longer connected to your server, so you can only read your synced projects here.";
   return differs
-    ? "This computer has other lists than your server, such as statuses or stages. Until you've chosen which ones to use, no other project can start syncing here."
+    ? "Some lists on this computer, such as statuses or priorities, are different from the ones on your server. Until you choose which ones to use, you can't start syncing another project here."
     : undefined;
 }
 /** Whether the server can't be reached or only answers with errors, which can be over in a moment. */
@@ -67,7 +67,7 @@ export function unansweredNote({ projects }: SyncStatus, now = Date.now()): stri
   for (const { state } of projects) {
     if (state.is === "offline") return `Hub can't reach your server. ${can}`;
     if (state.is === "limit")
-      return `Today's free limit on Cloudflare is used up. ${can} Syncing goes on ${atTime(state.until, { now })}.`;
+      return `You've reached today's free limit on Cloudflare. ${can} Syncing continues ${atTime(state.until, { now })}.`;
     if (state.is === "closed" && state.failing)
       return "Your server answers with errors right now, so changes from your other computers and the cloud may be missing here. If you paused all agents on another computer, the ones here may still be running. Hub keeps trying.";
   }
@@ -78,13 +78,13 @@ export function unsentNote({ unsent, held }: SyncStatus): string | undefined {
   const later = "Hub tells your server as soon as it can.";
   switch (unsent) {
     case "paused":
-      return `Your agents are only paused on this computer so far. The ones in the cloud and on your other computers go on. ${later}`;
+      return `Your agents are only paused on this computer so far. The ones in the cloud and on your other computers can keep working. ${later}`;
     case "resumed":
       return `Your agents are only running again on this computer so far. Everywhere else they're still paused. ${later}`;
     case "lists":
-      return "Your server hasn't taken your latest changes to your lists or limits, so your other computers still have the older ones. If you've only just added this computer, confirm it on the others too. Otherwise Hub keeps trying.";
+      return "Your latest changes to your lists or limits haven't been saved on your server yet, so your other computers still have the older ones. If you've only just added this computer, confirm it on the others too. Otherwise Hub keeps trying.";
     case "alone":
-      return "Your other computers don't know this one yet, so what you change here, such as Pause all agents, doesn't reach them. Enter this computer's code on one of them, under Settings, Sync.";
+      return "You haven't confirmed this computer on your other ones yet, so changes you make here, such as Pause all agents, don't reach them. Enter this computer's code on one of them, in Settings under Sync.";
     case "large":
       return "Your lists have become too long for your server, so your other computers still have the older ones. Remove some entries that you don't need, such as old tags.";
     default:
@@ -99,8 +99,8 @@ export function unreachedNote({ unsent, unreached = [] }: SyncStatus): string | 
   const names = nameList(unreached.map(named));
   // It doesn't say that agents are working there: they may be paused by the owner or another computer.
   return unreached.length === 1
-    ? `${names} doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on ${names}, in Settings under Sync, or remove ${names} if you don't use it any more.`
-    : `${names} don't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on each of them, in Settings under Sync, or remove any you don't use any more.`;
+    ? `You haven't confirmed this computer on ${names} yet, so pausing here won't stop the agents there. Enter this computer's code there, in Settings under Sync, or remove ${names} if you no longer use it.`
+    : `You haven't confirmed this computer on ${names} yet, so pausing here won't stop the agents there. Enter this computer's code on each of them, in Settings under Sync, or remove any you no longer use.`;
 }
 /** A code that stands anywhere else can come from somebody who got into the server. */
 const onItsScreen = "Read each code on the screen of the computer it belongs to.";
@@ -109,8 +109,8 @@ export function unconfirmedNote({ unconfirmed = [] }: SyncStatus): string | unde
   if (!unconfirmed.length) return undefined;
   const names = nameList(unconfirmed.map(named));
   return unconfirmed.length === 1
-    ? `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the other. Enter each one's code on the other, in Settings under Sync, or remove ${names} if you don't use it any more. ${onItsScreen}`
-    : `This computer doesn't know ${names} yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more. ${onItsScreen}`;
+    ? `You haven't confirmed ${names} on this computer yet, so pausing agents on one may not stop them on the other. Enter each computer's code on the other one, in Settings under Sync, or remove ${names} if you no longer use it. ${onItsScreen}`
+    : `You haven't confirmed ${names} on this computer yet, so pausing agents on one may not stop them on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you no longer use. ${onItsScreen}`;
 }
 /** In which projects something wasn't saved, whose texts are at the top of each. */
 export function unsavedNote({ unsaved = [] }: SyncStatus): string | undefined {
@@ -127,9 +127,9 @@ export type Elsewhere = SyncStatus["others"][number];
 /** Beside a project that is on the owner's other computers and doesn't go on with them here. */
 export const elsewhereWords = ({ computer, text }: Elsewhere) =>
   [
-    ...(computer ? [`Only on ${computer} for now, so here you could only read it.`] : []),
+    ...(computer ? [`Only on ${computer} for now, so you could only read it here.`] : []),
     ...(text ? [text] : []),
   ].join(" ") || undefined;
 /** Before an idea is put in a project that syncs. Until then it's on this computer alone (H38). */
 export const leavesWords =
-  "This project syncs, so it all goes to your server too, to your other computers that have the project, and to agents in the cloud.";
+  "This project syncs, so all of this also goes to your server, to your other computers that have the project, and to agents in the cloud.";

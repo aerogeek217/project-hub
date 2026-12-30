@@ -262,9 +262,9 @@ function SyncDialog({
         {offer && (
           <>
             <dl>
-              <dt>Gets sent</dt>
+              <dt>What gets sent</dt>
               <dd>{sentWords(offer)}</dd>
-              <dt>Stays here</dt>
+              <dt>What stays here</dt>
               <dd>{staysWords}</dd>
             </dl>
             <p>{alongWords(offer)}</p>
@@ -292,7 +292,7 @@ function SyncDialog({
               ))}
             </fieldset>
             <fieldset>
-              <legend>May agents here do work that comes from the cloud?</legend>
+              <legend>Can agents on this computer do work that comes from the cloud?</legend>
               {[false, true].map((yes) => (
                 <label key={`${yes}`}>
                   <input

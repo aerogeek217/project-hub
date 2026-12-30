@@ -94,14 +94,14 @@ test("a computer asks to join, shows its code, and is in by itself once it was l
   });
   await toSection(page);
   const where = section(page).getByLabel("The server's address");
-  const name = section(page).getByLabel("What to call this computer");
+  const name = section(page).getByLabel("Name of this computer");
   const join = section(page).getByRole("button", { name: "Join…" });
   await expect(name).toHaveValue("Desk");
   await expect(join).toBeDisabled();
   await where.fill("my server");
   await join.click();
   await expect(section(page).getByRole("alert")).toHaveText(
-    "That isn't the address of a server. It looks like https://hub.example.com.",
+    "That isn't a server address. It should look like https://hub.example.com.",
   );
   // What is typed stays, to be put right.
   await expect(where).toHaveValue("my server");
@@ -225,7 +225,7 @@ test("without a safe way to keep a key it only says so, and a wrong clock says h
 }) => {
   const desk = await open(page, none({ secure: false }));
   await toSection(page);
-  await expect(section(page)).toContainText("no safe way here to keep its key");
+  await expect(section(page)).toContainText("no safe way to store its key here");
   await expect(section(page).getByRole("textbox")).toHaveCount(0);
   desk.state = joined();
   await page.reload();

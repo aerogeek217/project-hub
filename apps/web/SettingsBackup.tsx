@@ -35,8 +35,9 @@ function SavedStates() {
     <>
       <h3>Saved state</h3>
       <p>
-        Hub saves the current state of each project beside its history, so that it opens fast. It
-        compares the two after each start and with each backup. You can also do that here.
+        To open projects quickly, Hub saves the current state of each one along with its history. It
+        checks that the two match after each start and with each backup. You can also check them
+        here.
       </p>
       <div className="actions">
         <button type="button" disabled={state === "busy" || busy} onClick={() => void check()}>

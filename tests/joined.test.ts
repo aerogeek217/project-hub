@@ -265,7 +265,7 @@ test("one that joins, reads and leaves between two looks is news too", async () 
   await desk.look();
   const state = await desk.ask({ type: "status" });
   expect(newComputersText(newComputers(state))).toBe(
-    "“No other computer” joined your server and was removed again. If that wasn't you, look in Settings at who let it in, and remove that computer.",
+    "“No other computer” joined your server and was removed again. If that wasn't you, check in Settings which computer let it in, and remove that computer.",
   );
   const { computers, key } = joined(state);
   const lie = hub("Desk", {
@@ -490,7 +490,7 @@ test("a code isn't taken from the title of a project, however much the server gi
     for (const type of ["approve", "confirm"] as const)
       expect(await desk.ask({ type, code })).toMatchObject({ stop: "tooMuch" });
   // Another code wouldn't help then, and the text says what does.
-  expect(serverWords("tooMuch")).toMatch(/Quit Hub and open it again/);
+  expect(serverWords("tooMuch")).toMatch(/Quit Hub, open it again/);
   expect(serverWords("tooMuch")).not.toMatch(/new code|join again/);
   desk.again();
   expect((await desk.ask({ type: "approve", code: other })).stop).toBeUndefined();
@@ -911,7 +911,7 @@ test("a key is made after Hub's own question, is in one answer, and works on the
   expect(desk.asked[1]).toEqual({
     message: "Make a key for “Night shift”?",
     detail: expect.stringContaining(
-      "read everything, work on issues, give work to others and close it in “Shed” and one project that isn't here, until the end of ",
+      "read everything, work on issues, give work to others and close it in “Shed” and one project that isn't on this computer, until the end of ",
     ),
     yes: "Make the key",
   });
@@ -992,7 +992,7 @@ test("a key replaces another one in a single step, with the same name", async ()
   const next = await desk.ask(making({ replaces: old?.id }));
   expect(desk.asked[0]).toMatchObject({
     message: "Replace the key of “Night shift”?",
-    detail: expect.stringContaining("The key it has now stops working at once."),
+    detail: expect.stringContaining("The key it has now stops working right away."),
   });
   expect(enters(old?.key ?? "")).toMatchObject({ ok: false, status: 401 });
   expect(enters(next.made?.key ?? "")).toMatchObject({ ok: true });
@@ -1050,7 +1050,7 @@ test("a key that another computer made is new here until the owner says so", asy
   await laptop.ask({ type: "revokeKey", id: made?.id ?? "" });
   const over = await desk.ask({ type: "check" });
   expect(newKeysText(newKeys(over), Date.now())).toBe(
-    "“Later” had a key for agents in the cloud, and no longer does. If that wasn't you, look under Agent access at which computer made it, and remove that computer.",
+    "“Later” had a key for agents in the cloud, but no longer does. If that wasn't you, check under Agent access which computer made it, and remove that computer.",
   );
   await desk.ask({ type: "seen", keys: [], agents: [made?.id ?? ""] });
   desk.again();
@@ -1066,35 +1066,37 @@ test("removing a computer says that the keys it made go on, and they do", async 
   const other = at.computers.find(({ name }) => name === "Laptop")?.key ?? "";
   const after = joined(await desk.ask({ type: "remove", key: other }));
   expect(desk.asked[0]?.detail).toContain(
-    "A key for an agent that was made on it goes on working. If you don't trust that computer any more, revoke it under Agent access.",
+    "An agent key that was made on it will keep working. If you no longer trust that computer, revoke that key under Agent access.",
   );
   expect(removePrompt("Laptop", 2).detail).toContain(
-    "2 keys for agents that were made on it go on",
+    "2 agent keys that were made on it will keep working",
   );
   expect(removePrompt("Laptop").detail).not.toContain("key");
   // It left by itself, so only this computer still has to know (PH-174).
   const left = removePrompt("Laptop", 1, undefined, true);
   expect(left.message).toBe("Remove “Laptop” from your computers?");
-  expect(left.detail).toMatch(/^Your server says that it isn't in there any more\. .+ go(es)? on/);
-  expect(left.detail).not.toContain("gets and sends");
+  expect(left.detail).toMatch(/^Your server says that it's no longer there\. .+ will keep working/);
+  expect(left.detail).not.toContain("send or receive any changes");
   const only = { moved: ["Garden shed"], unnamed: 0, lone: [] as string[] };
-  const lost = " Your other computers don't have what changed in";
+  const lost = " Your other computers don't have the changes made in";
   expect(removePrompt("Laptop", 0, only).detail).toMatch(
     new RegExp(`^“Garden shed” was moved to that computer\\.${lost} it .* move this project back`),
   );
   const both = { ...only, unnamed: 2, lone: ["Kite", "Boat"] };
   const [moved, lone, last] = removePrompt("Laptop", 0, both).detail.split("\n\n");
   expect(moved).toMatch(
-    new RegExp(`^“Garden shed” and 2 projects that aren't here were moved .*${lost} them`),
+    new RegExp(
+      `^“Garden shed” and 2 projects that aren't on this computer were moved .*${lost} them`,
+    ),
   );
   expect(lone).toBe(
     "As far as Hub knows, none of your other computers has a copy of “Kite” and “Boat”. They stay on the server, and you can still get a copy of them here.",
   );
-  expect(last).toContain("It gets and sends nothing more");
+  expect(last).toContain("it can't send or receive any changes");
   expect(enters(made?.key ?? "")).toMatchObject({ ok: true });
   const [one] = after.agents;
   const line = one && aboutKey(one, new Map(), { mine: at.key, ...after }, Date.now());
-  expect(line).toContain("on “Laptop”, which was removed since.");
+  expect(line).toContain("on “Laptop”, which has since been removed.");
   // The one that was removed makes none, and forgets what it knew of those.
   const gone = await laptop.ask(making({ name: "Last" }));
   expect([gone.at.state, gone.made]).toEqual(["removed", undefined]);
@@ -1138,7 +1140,7 @@ test("the end of the host's day and too many who ask are said as what they are",
   const today = await desk.ask(making());
   expect(today).toMatchObject({ stop: "today", minutes: 299, at: { state: "joined" } });
   expect(serverWords("today", today.minutes)).toBe(
-    "Today's free limit on Cloudflare is used up. Try again in about 5 hours.",
+    "You've reached today's free limit on Cloudflare. Try again in about 5 hours.",
   );
   expect(serverWords("today", 20)).toContain("Try again in an hour or two.");
   instead = no(409, { reason: "crowded" });
@@ -1321,9 +1323,9 @@ test("a key gets a project after Hub's own question, and keeps all else", async 
   const until = lastDay(before as AgentKey);
   expect(desk.asked).toEqual([
     {
-      message: "Give “Night shift” access to one project that isn't here?",
-      detail: `It gets access to one project that isn't here. It can read everything, work on issues and write messages there until ${until}. What it reads there may go to its AI model.`,
-      yes: "Give access",
+      message: "Give “Night shift” access to one project that isn't on this computer?",
+      detail: `It gets access to one project that isn't on this computer. It can read everything, work on issues and write messages there until ${until}. What it reads there may go to its AI model.`,
+      yes: "Allow access",
     },
   ]);
   expect(enters(key, "p-cabin")).toMatchObject({ ok: false, status: 404 });
@@ -1331,7 +1333,9 @@ test("a key gets a project after Hub's own question, and keeps all else", async 
   const state = await desk.ask(changing(id, ["p-cabin"], ["p-shed"]));
   expect(desk.asked[1]).toMatchObject({
     ...{ message: "Change which projects “Night shift” has access to?", yes: "Change access" },
-    detail: expect.stringMatching(/isn't here\. .+\n\nIt loses access to “Shed” at once\. /),
+    detail: expect.stringMatching(
+      /isn't on this computer\. .+\n\nIt loses access to “Shed” at once\. /,
+    ),
   });
   // The same key, from its next call on, and nothing else about it is another.
   expect(state.stop).toBeUndefined();
@@ -1485,7 +1489,7 @@ test("a server from before this says so, and nobody is asked for nothing", async
   const { id, key } = await withKey(desk);
   const said = await desk.ask(changing(id, ["p-cabin"]));
   expect([said.stop, desk.asked]).toEqual(["keyOlder", []]);
-  expect(serverWords("keyOlder")).toContain("needs the newer version of Hub");
+  expect(serverWords("keyOlder")).toContain("needs a newer version of Hub");
   expect(joined(said).changes).toBeUndefined();
   // Everything else goes on as before.
   expect(joined(said).agents).toMatchObject([{ id, projects: ["p-shed"] }]);
@@ -1567,7 +1571,9 @@ test("one step gives several keys the same project, and each keeps its level", a
   });
   expect(less).toMatchObject({
     message: "Remove the access of “Night shift” to 2 projects?",
-    detail: expect.stringMatching(/^It loses access to “Shed” and one project that isn't here at/),
+    detail: expect.stringMatching(
+      /^It loses access to “Shed” and one project that isn't on this computer at/,
+    ),
     yes: "Remove access",
   });
 });
@@ -1581,7 +1587,7 @@ test("removing a computer names the keys that got a project there too", async ()
   const other = at.computers.find(({ name }) => name === "Laptop")?.key ?? "";
   await desk.ask({ type: "remove", key: other });
   expect(desk.asked[0]?.detail).toContain(
-    "A key for an agent that was made or changed on it goes on working.",
+    "An agent key that was made or changed on it will keep working.",
   );
   // Once the project is gone from the key again, nothing of that is left.
   desk.says(true);
@@ -1645,7 +1651,7 @@ test("each app is told where the key goes, how to check it and how to replace it
     expect(JSON.stringify(without[i])).not.toContain("hub_");
     expect([id, without[i]?.setup?.text.includes(keyGap)]).toEqual([id, !!setup?.secret]);
     // Nobody has to guess whether somebody went through it, or how old it is.
-    expect(tried).toMatch(/^Nobody has tried | last tried on \d+ [A-Z][a-z]+ \d{4}, /);
+    expect(tried).toMatch(/^Nobody has tried | last tried on [A-Z][a-z]+ \d+, \d{4}, /);
   }
   const text = (id: string) => hosts.find((one) => one.id === id)?.setup?.text ?? "";
   const url = "https://hub.example.com/mcp";
@@ -1667,7 +1673,7 @@ test("each app is told where the key goes, how to check it and how to replace it
   // Both take it from a variable, which no terminal remembers and which stays after a restart.
   const steps = (id: string) => hosts.find((one) => one.id === id)?.steps.join(" ") ?? "";
   expect(steps("claude-code")).toContain('"env": { "PROJECT_HUB_KEY": "the key" }');
-  expect(steps("codex")).toContain("Don't type it in a terminal");
+  expect(steps("codex")).toContain("Don't type the key in a terminal");
   expect(hosts.find(({ id }) => id === "claude-code")?.check).toContain("Failed to connect");
   const windows = cloudHosts("https://hub.example.com", key, "C:\\Hub\\Hub.exe");
   expect(windows.find(({ id }) => id === "antigravity")?.steps[0]).toContain("%USERPROFILE%");
@@ -1689,7 +1695,7 @@ test("each app is told where the key goes, how to check it and how to replace it
   expect(onWindows).toContain("%USERPROFILE%\\.claude\\settings.json");
   // The apps that run on a computer are only for one without Hub.
   for (const id of ["claude-code", "codex", "antigravity"])
-    expect(hosts.find((one) => one.id === id)?.note).toContain("a computer without Hub");
+    expect(hosts.find((one) => one.id === id)?.note).toContain("a computer that doesn't have Hub");
   // An address with a port has only its host in the environment's list.
   const port = cloudHosts("https://hub.example.com:8443", key);
   expect(port.find(({ id }) => id === "environment")?.steps[1]).toContain(

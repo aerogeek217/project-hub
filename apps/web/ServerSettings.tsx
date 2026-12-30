@@ -111,7 +111,7 @@ export function ServerSettings({
           ) : (
             <p>
               This computer was removed from the server at {at.address}. Your projects are still
-              here. If you want to join again, it gets a new code.
+              here. If you join again, this computer gets a new code.
             </p>
           )}
           <div className="row">
@@ -156,8 +156,8 @@ function Join(o: { name: string; secure: boolean; busy: boolean; send: Send }) {
       }}
     >
       <p>
-        With a server that you run, the projects you choose are the same on all your computers. Each
-        computer joins it once.
+        If you run a server for Hub, the projects you choose stay the same on all your computers.
+        Each computer only has to join once.
       </p>
       <label>
         The server's address
@@ -172,7 +172,7 @@ function Join(o: { name: string; secure: boolean; busy: boolean; send: Send }) {
         />
       </label>
       <label>
-        What to call this computer
+        Name of this computer
         <input value={name} onChange={(event) => call(event.target.value)} maxLength={60} />
       </label>
       <button
@@ -195,8 +195,8 @@ function Waiting({ at, busy, send }: Part<"waiting">) {
         <CopyText text={at.code} label="the code" />
       </div>
       <p>
-        On a computer that has joined, open Settings, then Sync, and enter the code under Add a
-        computer. Leave this open while you do it.
+        On a computer that has already joined, open Settings, then Sync, and enter the code under
+        Add a computer. Keep this page open while you do that.
       </p>
       <p>
         If this is your first computer, put the code into the server's settings as{" "}
@@ -232,7 +232,7 @@ function Joined({
       {at.trust && <TrustFirst {...o} rows={rowsOf(at)} trouble={trouble} />}
       <p>
         This computer has joined the server at {at.address}.
-        {at.asked !== undefined && ` Hub read this list ${atTime(at.asked)}.`}
+        {at.asked !== undefined && ` The list was last updated ${atTime(at.asked)}.`}
       </p>
       {at.trust ? (
         <TrustedComputers {...o} rows={rowsOf(at)} trouble={trouble} />
@@ -242,8 +242,8 @@ function Joined({
       <form data-unsaved={code.trim() ? true : undefined} onSubmit={(event) => void add(event)}>
         <h4>Add a computer</h4>
         <p>
-          On the other computer, open Settings, then Sync, and enter the address above. It then
-          shows a code.
+          On the other computer, open Settings, then Sync, and enter the address above. You'll see a
+          code there. Enter it here.
         </p>
         <div className="row">
           <label className="grow">
@@ -265,7 +265,7 @@ function Joined({
         </div>
       </form>
       <p>
-        Agents in the cloud get a key each.{" "}
+        Each agent in the cloud needs a key.{" "}
         <button type="button" className="text-link" onClick={openAccess}>
           Open Agent access
         </button>

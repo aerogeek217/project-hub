@@ -115,7 +115,7 @@ test("what is typed and chosen stays while another section is open (PH-97)", asy
   // A name that is typed and not added isn't dropped by saving either.
   await box.getByRole("button", { name: "Save settings" }).click();
   await expect(box.getByRole("alert")).toHaveText(
-    "You typed a new name. Press Add to keep it, or close its field.",
+    "You typed a new name but haven't added it yet. Press Add, or close the field.",
   );
   await box.getByRole("button", { name: "Add", exact: true }).click();
   await box.getByRole("button", { name: "Save settings" }).click();

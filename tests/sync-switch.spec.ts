@@ -135,17 +135,17 @@ test("turning it on sends nothing before Start syncing (PH-23, S04)", async ({ p
   await expect(box).toBeVisible();
   await expect(box.locator("dd")).toHaveText([
     "2 issues, 14 messages, 3 pictures (covers and the ones you kept) and the whole history",
-    "your files, your code, where your folders are and pictures that you haven't kept",
+    "your files, your code, the location of your folders and any pictures you haven't kept",
   ]);
   await expect(box).toContainText(
-    "What your texts said before goes too, and so do all your lists in Settings and anything hidden in older pictures, such as where a photo was taken.",
+    "Older versions of your texts are sent too, and so are all your lists in Settings and anything hidden in older pictures, such as where a photo was taken.",
   );
   const copies = box.getByRole("group", { name: "Computers that get a copy" });
   await expect(copies.getByRole("checkbox", { name: "This computer" })).toBeDisabled();
   for (const name of ["This computer", "Office PC", "Laptop"])
     await expect(copies.getByRole("checkbox", { name })).toBeChecked();
   const may = box.getByRole("group", {
-    name: "May agents here do work that comes from the cloud?",
+    name: "Can agents on this computer do work that comes from the cloud?",
   });
   await expect(may.getByRole("radio", { name: "Ask me first" })).toBeChecked();
   // The switch stays off behind it, and every way out leaves it so.
@@ -212,7 +212,7 @@ test("the window says why it can't start, and keeps what was chosen (PH-23)", as
 test("a line says what isn't as usual, on each page of the project (PH-23)", async ({ page }) => {
   await start(page, { is: "offline" });
   const lost =
-    "Hub can't reach your server. You can read this project, but not change it until the connection is back. If that server is gone for good, leave it under Settings, Sync. Then you can turn off Sync here, and the project goes on here by itself.";
+    "Hub can't reach your server. You can read this project, but not change it until the connection is back. If that server is gone for good, open Settings, then Sync, and choose Leave the server. Then you can turn off Sync here, and the project continues on this computer only.";
   for (const name of ["List", "Board", "Backlog", "Epics"] as const) {
     await issuesView(page, name);
     await expect(line(page)).toHaveText(lost);

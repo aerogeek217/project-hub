@@ -78,7 +78,7 @@ export function rowSays(
     );
     // One that counted here only because of this one, so it's out itself since it removed it.
     if (!isEach)
-      return `Removed on ${who(removedBy)}, which only this one had confirmed. So nothing new from either counts here. If ${who(removedBy)} is yours, confirm it. If it isn't, remove it.`;
+      return `Removed on ${who(removedBy)}, which only this one had confirmed, so nothing new from either counts here. If ${who(removedBy)} is yours, confirm it. If it isn't, remove it.`;
     return `It and ${who(removedBy)} removed each other, so nothing new from either counts here. Remove the one that isn't yours.`;
   }
   if (counts === "removed")
@@ -90,7 +90,7 @@ export function rowSays(
     return "The server says that it was removed, but none of your computers did that.";
   const quiet =
     row.heard !== undefined && now - row.heard > quietAfter
-      ? ` Nothing heard from it since ${dayOf(row.heard)}.`
+      ? ` Hub hasn't heard from it since ${dayOf(row.heard)}.`
       : "";
   return `Confirmed on ${who(confirmedBy.includes(me) ? [me] : confirmedBy)}.${confirmedThis ? "" : " It hasn't confirmed this one yet."}${unlisted}${quiet}`;
 }
@@ -167,8 +167,8 @@ export const leavesTitle = ({ leaves }: Row) =>
   leaves.length === 1 ? "Is this one yours too?" : "Which of these are yours too?";
 export const leavesSays = ({ leaves }: Row) =>
   leaves.length === 1
-    ? "It only counts here from now on if you select it."
-    : "Only those that you select count here from now on.";
+    ? "From now on, it only counts here if you select it."
+    : "From now on, only the ones you select count here.";
 /** Why the owner is asked about it. */
 export const leftBy = (row: Row, was: "confirmed" | "removed") =>
   `Only ${named(row.name)} ${was} it.`;
@@ -198,11 +198,11 @@ export function removalSays({ by, at, signed }: Removal, address: string): strin
   if (!signed)
     return [
       `The server at ${address} says that ${who ? `${who} removed this computer` : "this computer was removed"}, but none of your computers confirms that.`,
-      "Your projects are still here. Look on another computer before you join again.",
+      "Your projects are still here. Check on another of your computers before you join again.",
     ];
   return [
     `${who ? `${who} removed this computer` : "This computer was removed"} from the server at ${address}. Hub noticed on ${dayOf(at)}. Your projects are still here.`,
-    `If that wasn't you, remove ${who ?? "the one that did it"} on another computer of yours. To join again, this one gets a new code.`,
+    `If that wasn't you, remove ${who ?? "the computer that did it"} on another of your computers. If you join again, this computer gets a new code.`,
   ];
 }
 /** The same as long as the owner hasn't put it away, for the line above every page. */

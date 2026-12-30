@@ -176,8 +176,8 @@ test("where the switch can't be pressed, a line says why and what still works (P
   ]);
   expect(states.map(words).map(({ line }) => `${line?.title} ${line?.text}`)).toEqual([
     `Hub can't reach your server. You can read this project, but not change it until the connection is back. ${goneForGood}`,
-    "Today's free limit on Cloudflare is used up. Syncing goes on at 7:00 PM. Nothing is lost.",
-    "This project is on Office PC for now. Here you can only read it. To change it here too, start syncing on Office PC.",
+    "You've reached today's free limit on Cloudflare. Syncing continues at 7:00 PM. Nothing is lost.",
+    "This project is on Office PC for now. You can only read it here. To change it here too, start syncing it on Office PC.",
   ]);
   expect(states.map(words).map(({ line }) => line?.button)).toEqual([
     undefined,
@@ -196,7 +196,7 @@ test("what else can keep a project from syncing has a line too, with what helps 
     ...{ on: true, can: false, beside: "Sync stopped" },
     line: {
       ...{ tone: "wait", button: { does: "settle", text: "Decide what to do…" } },
-      text: "Something was changed. You can read it, but not change it until you've decided what to do.",
+      text: "Something was changed. You can read this project, but not change it until you've decided what to do.",
     },
   });
   expect(words({ is: "off", failed: "The server is full." })).toMatchObject({
@@ -223,7 +223,7 @@ test("the window says what gets sent, without what there is none of (PH-23, S04)
     ...{ others: [], cloudWork: false },
   });
   expect(detail).toContain("3 pictures (covers and the ones you kept)");
-  expect(detail).toContain("pictures that you haven't kept stay here.");
+  expect(detail).toContain("any pictures you haven't kept stay here.");
   expect(sentWords(offer())).toBe("the whole history");
   expect(placesWords(offer())).toBeUndefined();
   expect(placesWords(offer({ places: 1 }))).toBe(

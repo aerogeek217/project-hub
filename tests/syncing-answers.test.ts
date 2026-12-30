@@ -24,7 +24,7 @@ const news = async (at: On) => {
   if (!reply || "reason" in reply) throw Error("It gave none");
   return reply;
 };
-const noNews = "gives Hub nothing new";
+const noNews = "only answers with an error";
 
 describe("a server that answers with an error of its own", () => {
   test.each([

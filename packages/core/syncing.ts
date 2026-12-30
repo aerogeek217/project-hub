@@ -92,22 +92,22 @@ export type Closed =
 const readOnly = "You can read this project, but not change it";
 /** What the owner is told. */
 export const closedWords: Record<Closed, string> = {
-  away: "This project is only on another computer for now. Here you can only read it.",
-  stopped: `Hub stopped syncing this project because something doesn't fit. ${readOnly} until you've decided what to do.`,
+  away: "For now, this project is only on another computer, so you can only read it here.",
+  stopped: `Hub stopped syncing this project because something doesn't add up. ${readOnly} until you've decided what to do.`,
   offline: `Hub can't reach your server. ${readOnly} until the connection is back.`,
-  today: `Today's limit on your server is used up. ${readOnly} until it goes on. Nothing is lost.`,
-  full: `This project takes all the room that your server has for one. ${readOnly} until you move it to this computer.`,
+  today: `Your server has reached its limit for today. ${readOnly} until syncing continues. Nothing is lost.`,
+  full: `This project has used up all the space your server has for one project. ${readOnly} until you move it to this computer.`,
   unsure:
-    "Hub sent this to your server and got no answer, so it can't say yet whether it was saved. Hub keeps asking. Please look again in a moment before you do it once more.",
+    "Hub sent this to your server and got no answer, so it can't tell yet whether it was saved. Hub keeps checking. Look again in a moment before you try once more.",
   out: `This computer is no longer connected to the server that this project syncs with. ${readOnly} until you connect it again or stop syncing the project.`,
-  clock: `This computer's clock is wrong, so your server didn't take the change. ${readOnly} until the clock is right.`,
-  older: `Your server is older than Hub on this computer. ${readOnly} until the server is updated.`,
-  withheld: `Your server keeps back something that one of your computers told it, so nothing from it counts here for now. ${readOnly} until it's there.`,
+  clock: `This computer's clock is wrong, so your server didn't accept the change. ${readOnly} until the clock is right.`,
+  older: `Your server has an older version of Hub than this computer. ${readOnly} until the server is updated.`,
+  withheld: `Your server isn't passing on a change from one of your computers, so Hub won't accept anything from it for now. ${readOnly} until that change arrives.`,
   server:
-    "Your server answers with an error and gives Hub nothing new, so what was changed elsewhere may be missing here, also a Pause all agents. Hub keeps trying.",
+    "Your server only answers with an error, so changes made elsewhere may be missing here, including Pause all agents. Hub keeps trying.",
   fault:
-    "Something went wrong in Hub while it was asking your server, so what others changed may be missing here. Hub keeps trying.",
-  refused: "Your server didn't take this change, so nothing was saved.",
+    "Something went wrong in Hub while it was checking your server, so changes made elsewhere may be missing here. Hub keeps trying.",
+  refused: "Your server didn't accept this change, so nothing was saved.",
   synced:
     "This project syncs. Turn off Sync at the top of its page first, and then remove it from Hub.",
   shared:

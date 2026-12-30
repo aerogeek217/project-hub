@@ -120,13 +120,13 @@ test("a new computer asks for the code of another one first, and says that it ne
   await field(page).fill(mine);
   await confirm.click();
   await expect(said).toHaveText(
-    "That's the code of this computer. Enter the one that the other computer shows.",
+    "That's this computer's code. Enter the one you see on the other computer.",
   );
   await field(page).fill("0000-0000-0000");
   await field(page).press("Enter");
-  await expect(said).toContainText("None of the computers that joined has that code.");
+  await expect(said).toContainText("None of the computers that have joined has that code.");
   // It stands beside the field and nowhere else.
-  await expect(section(page).getByText("None of the computers that joined")).toHaveCount(1);
+  await expect(section(page).getByText("None of the computers that have joined")).toHaveCount(1);
   await expect(field(page)).toHaveValue("0000-0000-0000");
   await field(page).fill(others);
   await field(page).press("Enter");
@@ -316,7 +316,9 @@ test("where only the server says that this computer was removed, the page says t
   await open(page, out({ signed: false }));
   await expect(line(page)).toContainText("none of your computers confirms that");
   await toSection(page);
-  await expect(section(page)).toContainText("Look on another computer before you join again.");
+  await expect(section(page)).toContainText(
+    "Check on another of your computers before you join again.",
+  );
 });
 
 for (const size of [

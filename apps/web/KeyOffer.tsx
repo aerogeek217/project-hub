@@ -118,7 +118,7 @@ export function KeyOffer({ project }: { project: Project }) {
             aria-disabled={busy || !chosen.length || undefined}
             onClick={firstClick(() => void give())}
           >
-            Give access…
+            Allow access…
           </button>
         </fieldset>
       )}

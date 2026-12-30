@@ -244,7 +244,7 @@ test("each app has its steps, with the key only right after it was made", async 
       app,
       app === "Claude Code (cloud environment)" || app === "Claude (connector)",
     ]);
-  await expect(row).toContainText("An agent needs only one of the two");
+  await expect(row).toContainText("An agent needs either Hub on its computer or a key, not both");
   // A new key takes the old one's name, projects and level.
   await row.getByRole("button", { name: "Replace the key of Night shift…" }).click();
   const made = page.getByRole("region", { name: "The key for Night shift" });
@@ -290,9 +290,9 @@ test("a key is revoked, and the list says what became of it", async ({ page }) =
   );
   await toKeys(page);
   const row = part(page).getByRole("listitem").first();
-  await expect(row).toContainText("“Cabin” and one project that isn't here.");
+  await expect(row).toContainText("“Cabin” and one project that isn't on this computer.");
   await expect(row).toContainText("on this computer. Last used at");
-  await expect(part(page).getByText("Revoked or ended (1)")).toBeVisible();
+  await expect(part(page).getByText("Revoked or expired (1)")).toBeVisible();
   const revoke = row.getByRole("button", { name: "Revoke the key of Night shift…" });
   // The owner thought better of it in Hub's own question.
   await revoke.click();
@@ -305,7 +305,7 @@ test("a key is revoked, and the list says what became of it", async ({ page }) =
     "The key of Night shift is revoked.",
   );
   await expect(part(page).getByRole("heading", { name: /^Agents in the cloud/ })).toBeFocused();
-  await part(page).getByText("Revoked or ended (2)").click();
+  await part(page).getByText("Revoked or expired (2)").click();
   const over = part(page).getByRole("listitem");
   await expect(over.first()).toContainText("on this computer. Made on");
   await expect(over.nth(1)).toContainText("on “Laptop”. Never used.");
@@ -376,7 +376,7 @@ test("the projects of a key are changed in its row, and the key stays (PH-181)",
   await expect(part(page).getByRole("status").first()).toHaveText(
     "The projects of Night shift are changed.",
   );
-  await expect(row).toContainText("Work, in “Cabin” and one project that isn't here.");
+  await expect(row).toContainText("Work, in “Cabin” and one project that isn't on this computer.");
   await expect(row).toContainText(/Its projects last changed on .+ on this computer\./);
   const cmd = { type: "changeKeys", keys: [idOf(1)], add: [desk.cabin], remove: [desk.shed] };
   expect(desk.sent).toEqual([cmd, cmd]);
@@ -407,7 +407,7 @@ test("a server from before that says what it needs, before anything is chosen (P
   await toKeys(page);
   const row = part(page).getByRole("listitem").first();
   await row.getByRole("button", { name: "Change the projects of Night shift…" }).click();
-  await expect(row.getByRole("alert")).toContainText("needs the newer version of Hub before");
+  await expect(row.getByRole("alert")).toContainText("needs a newer version of Hub before");
   await expect(row.locator("form")).toHaveCount(0);
   expect(desk.sent).toEqual([]);
 });
@@ -492,7 +492,7 @@ test("what doesn't work is said, and what was typed stays", async ({ page }) => 
     makeKey: () => ({ ...desk.state, ...next }),
   });
   await toKeys(page);
-  await expect(part(page)).toContainText("the only one that's on the server");
+  await expect(part(page)).toContainText("the only project on the server");
   await part(page).getByLabel("Agent name").fill("Night shift");
   const make = part(page).getByRole("button", { name: "Make key…" });
   const alert = part(page).getByRole("alert").first();
@@ -508,7 +508,7 @@ test("what doesn't work is said, and what was typed stays", async ({ page }) => 
 test("a project that isn't on the server gets no key, and that is said", async ({ page }) => {
   await open(page, () => joined());
   await toKeys(page);
-  await expect(part(page)).toContainText("None of your projects is on the server yet");
+  await expect(part(page)).toContainText("None of your projects are on the server yet");
   await expect(part(page).getByRole("button", { name: "Make key…" })).toHaveCount(0);
 });
 

@@ -22,11 +22,14 @@ import { panelOf, Tabs, tabOf } from "./Tabs";
 
 type Stage = (typeof stages)[number];
 const renaming =
-  "Hub needs the ones with a lock. You can rename them, and they'll go on working the same.";
+  "Hub needs the ones with a lock. You can rename them, and they'll keep working the same way.";
 /** What a list needs said above it, and what one entry of it is called. */
 const about: Record<Group, { one: string; hint?: string }> = {
   statuses: { one: "status" },
-  priorities: { one: "priority", hint: "The highest comes first, for agents too." },
+  priorities: {
+    one: "priority",
+    hint: "The highest priority is at the top, and agents go by this order too.",
+  },
   categories: { one: "category" },
   tags: { one: "tag" },
   kinds: { one: "type", hint: renaming },
@@ -156,7 +159,7 @@ function List({
           {hint}
           {group === "stages" && (
             <Help label="About this list">
-              {`An agent can start on an issue once everything that blocks it is in ${names.Done}. That moves the issue to ${names.Doing}. Finished work goes to ${names.Review}, and to ${names.Done} once it's approved. If you let one, an agent can approve it too.`}
+              {`An agent can start on an issue once everything that blocks it is in ${names.Done}, and the issue then moves to ${names.Doing}. Finished work goes to ${names.Review}, and to ${names.Done} once it's approved. An agent can approve it too, if you allow that.`}
             </Help>
           )}
         </p>

@@ -565,7 +565,7 @@ test("Hub says once that projects that sync can't be changed now, and until when
   expect(says({ is: "off" }, { is: "offline" }, { is: "offline" })).toBe(gone);
   const limit = says({ is: "limit", until: "2027-01-05T00:00:00.000Z" });
   expect(limit).toMatch(
-    /^Today's free limit on Cloudflare is used up\. .+ Syncing goes on (at|on) .+\.$/,
+    /^You've reached today's free limit on Cloudflare\. .+ Syncing continues (at|on) .+\.$/,
   );
   // It answers, and only with errors, so a pause from another computer may be missing too (B218).
   const failing = says({ is: "current" }, { is: "closed", text: "It fails", failing: true });
@@ -585,14 +585,16 @@ test("Hub says once that projects that sync can't be changed now, and until when
 test("Hub says what else the owner has to know of their projects on other computers", () => {
   const status = { projects: [], others: [], differs: false, out: false };
   expect(syncNote(status)).toBeUndefined();
-  expect(syncNote({ ...status, differs: true })).toContain("other lists than your server");
-  // Nothing can be chosen while this computer isn't connected.
-  expect(syncNote({ ...status, differs: true, out: true })).toContain("isn't connected");
+  expect(syncNote({ ...status, differs: true })).toContain(
+    "different from the ones on your server",
+  );
+  // Nothing can be chosen while this computer no longer connected.
+  expect(syncNote({ ...status, differs: true, out: true })).toContain("no longer connected");
   expect(elsewhereWords({ id: "p", title: "Garden shed", computer: "Desk" })).toBe(
-    "Only on Desk for now, so here you could only read it.",
+    "Only on Desk for now, so you could only read it here.",
   );
   expect(elsewhereWords({ id: "p", title: "Garden shed" })).toBeUndefined();
-  const text = "It's on this computer too, where it doesn't sync now.";
+  const text = "It's on this computer too, but it isn't syncing here.";
   expect(elsewhereWords({ id: "p", title: "Garden shed", text })).toBe(text);
 });
 

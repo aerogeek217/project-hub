@@ -48,8 +48,8 @@ export function TrustFirst({ trouble, ...o }: Part & { trouble: ReactNode }) {
       {alone && (
         <div className="server-note">
           <Confirm {...o} trouble={trouble} title="Which other computer is yours?">
-            Nothing from your other computers comes in until you confirm one. Open Settings, then
-            Sync on that computer, and enter the code here that you see on its screen.
+            You won't get anything from your other computers until you confirm one. On that
+            computer, open Settings, then Sync. You'll see a code there. Enter it here.
           </Confirm>
         </div>
       )}
@@ -88,8 +88,8 @@ export function TrustedComputers({ trouble, ...o }: Part & { trouble: ReactNode 
       <h4>
         Computers{" "}
         <Help label="About confirmed computers">
-          What you do on a confirmed computer counts here as done by you. That includes the
-          computers you confirm on it. The server can't confirm one, only you can.
+          Anything done on a confirmed computer counts here as done by you. The same goes for the
+          computers you confirm on it. Only you can confirm a computer. The server can't.
         </Help>
       </h4>
       <ul className="server-computers">
@@ -99,8 +99,7 @@ export function TrustedComputers({ trouble, ...o }: Part & { trouble: ReactNode 
       </ul>
       {!at.trust.alone && canConfirm(rows) && (
         <Confirm {...o} trouble={trouble} title="Confirm a computer">
-          Open Settings, then Sync on that computer, and enter the code here that you see on its
-          screen.
+          On that computer, open Settings, then Sync. You'll see a code there. Enter it here.
         </Confirm>
       )}
       {out.length > 0 && (
