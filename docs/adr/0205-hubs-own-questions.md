@@ -1,6 +1,6 @@
 # ADR 0205: Hub's own questions have Hub's own window
 
-B225, PH-180. Accepted once the owner has seen the list below.
+B225, PH-180. Accepted. The owner saw the list below on 2026-12-30 and kept all of it.
 
 Before something that only the owner may allow, Hub asks outside its page, so that neither the page nor an agent can say yes. Until now that was the message window of Windows, which looks like another program.
 
