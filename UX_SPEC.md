@@ -340,6 +340,7 @@ Bug and Idea under New issue in the bar, both also in the palette. In the Detail
 
 ## Work
 
+- **For agents** (PH-127) is a fold under the description. In it is what follows a line that says "For agents", as a heading, in bold or with a colon. It is closed at first, in the panel and the Inbox alike. A text that begins with that line shows whole.
 - **Numbers** such as PS-12 name an issue, and search takes a full one, also with the letters it had before. [Issues](#issues) lists all work, and what is new or was merged, dropped or kept for later says so instead of its status.
 - **Behind Details.** About this issue has the roadmap column, the milestone, who is named for it, a copy of the branch name, which starts with the key, and **Convert to idea** for planned work nobody has started. Sessions shows a linked session of Claude Code, Codex or Antigravity read-only, with why it is linked and where to answer it.
 - **Questions and reviews** has the plans, the reviews and an agent's other requests, the open ones first, then the latest five that are done, in words. They are the record. What is still open is answered in the strip at the top.

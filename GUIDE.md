@@ -281,7 +281,7 @@ It's also a conversation you can come back to, under **Conversation** when you o
 
 ## Working on issues
 
-**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever someone wrote it. The page stays as it is. An issue you open from there replaces it, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there.
+**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever someone wrote it. The page stays as it is. An issue you open from there replaces it, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there. What agents wrote for each other under a heading "For agents" is folded away at the bottom of the text.
 
 - **It looks the same wherever you open it,** also from the Inbox. The Inbox is the list of what waits for you.
 - **The colored strip at the top** says where the issue stands: its status, whose turn it is, and one sentence about it, such as "Builder finished this, and you have to review it." Yellow is your turn, blue is an agent's, gray hasn't started, green is done, and red is stuck. If you have nothing to do, it says so.
