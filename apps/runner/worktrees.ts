@@ -12,6 +12,7 @@ import {
   changedSettings,
   type Files,
   filesIn,
+  inside,
   isSettings,
   settingsFolder,
   TooMuch,
@@ -75,13 +76,21 @@ const real = (path: string): string => {
     return up === path ? path : join(real(up), basename(path));
   }
 };
-const same = (a: string, b: string) =>
-  process.platform === "win32"
-    ? real(a).toLowerCase() === real(b).toLowerCase()
-    : real(a) === real(b);
+const windows = process.platform === "win32";
+/**
+ * Whether `one`, which Git says, is the runner's own path. Windows is asked only about one on the same
+ * drive. Nothing else goes on until it has answered, and another computer may never do.
+ */
+const same = (one: string, own: string) => {
+  const at = real(own);
+  if (!windows) return real(one) === at;
+  const drive = (path: string) => path.slice(0, 2).replaceAll("\\", "/").toLowerCase();
+  if (drive(one) !== drive(own) && drive(one) !== drive(at)) return false;
+  return real(one).toLowerCase() === at.toLowerCase();
+};
 
 /** `half` as long as Git is still making it, and for good when it was ended in that. */
-type Listed = { path: string; branch?: string; half?: boolean };
+type Listed = { path: string; head?: string; branch?: string; half?: boolean };
 async function listed(git: Git, folder: string): Promise<Listed[]> {
   const { ok, out } = await git(folder, ["worktree", "list", "--porcelain", "-z"]);
   if (!ok) throw new WorktreeError("Git can't list the worktrees of the project's folder.");
@@ -89,6 +98,7 @@ async function listed(git: Git, folder: string): Promise<Listed[]> {
   for (const line of out.split("\0")) {
     if (line.startsWith("worktree ")) all.push({ path: line.slice("worktree ".length) });
     const last = all.at(-1);
+    if (last && line.startsWith("HEAD ")) last.head = line.slice("HEAD ".length);
     if (last && line.startsWith("branch ")) last.branch = line.slice("branch ".length);
     if (last && line === "locked initializing") last.half = true;
   }
@@ -106,9 +116,28 @@ async function clean(git: Git, path: string, off: string[]) {
   const { ok, out } = await git(path, [...off, "status", ...how]);
   return ok && !out.trim();
 }
-/** Whether a file of attributes, if it's there at all, has a line like this one. */
-const says = (file: string, what: RegExp) =>
-  existsSync(file) && what.test(readFileSync(file, "utf8"));
+/**
+ * Whether a file of attributes has a line like this one. An agent can write anything there and name
+ * any path, and to read a pipe or from another computer would hold up the whole runner. So what isn't
+ * a small file on a disk of this computer counts as having one.
+ */
+function says(file: string, what: RegExp) {
+  if (windows && !/^[a-z]:[\\/]/i.test(file)) return true;
+  const is = lstatSync(file, { throwIfNoEntry: false });
+  if (!is) return false;
+  // Node calls a pipe of Windows a file too, but only a disk has a number.
+  if (!is.isFile() || (windows && !is.dev) || is.size > 100_000) return true;
+  return what.test(readFileSync(file, "utf8"));
+}
+/**
+ * Whether Git answers from the project when it's asked in a worktree. A file in there says where the
+ * repository is, and an agent can write in it.
+ */
+async function leadsTo(git: Git, folder: string, path: string) {
+  const ask = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+  const [own, one] = [await git(folder, ask), await git(path, ask)];
+  return own.ok && one.ok && same(one.out.trim(), own.out.trim());
+}
 /** The files of a commit. */
 async function files(git: Git, folder: string, commit: string): Promise<Files> {
   const { ok, out } = await git(folder, ["ls-tree", "-r", "-z", "--full-tree", commit]);
@@ -176,31 +205,37 @@ export function worktrees(state: string, make = true, never: readonly string[] =
   };
   /**
    * Those of the files that aren't just as Git writes the owner's: with an ident, an encoding or line
-   * ends by the .gitattributes of the same commit. What the work has in its own doesn't count.
-   * The other way round, from the file to its hash, Git would leave out whatever stands in an ident.
+   * ends by the .gitattributes of the same commit. What the work has in its own doesn't count, so Git
+   * is asked in the project's folder. The other way round, from the file to its hash, Git would leave
+   * out whatever stands in an ident.
    */
-  const otherThanGitWrites = async (path: string, names: string[], were: Began[]) => {
-    const { off } = await programs(git, path);
+  const otherThanGitWrites = async (
+    folder: string,
+    path: string,
+    names: string[],
+    were: Began[],
+  ) => {
+    const { off } = await programs(git, folder);
     const real = new Map<string, Promise<boolean>>();
     /** Git makes sure here that it has the right file under that hash, and doesn't when it writes it. */
     const isReal = (blob: string) => {
       const words = ["rev-parse", "--verify", "--quiet", `${blob}^{blob}`];
-      const ok = real.get(blob) ?? git(path, words).then((reply) => reply.ok);
+      const ok = real.get(blob) ?? git(folder, words).then((reply) => reply.ok);
       real.set(blob, ok);
       return ok;
     };
     const same = async (name: string, { at, files }: Began) => {
       const blob = files.get(name);
       if (!blob) return false;
-      const folders = name.split("/").map((_, i, all) => all.slice(0, i).join("/"));
-      for (const folder of folders) {
-        const attributes = files.get(posix.join(folder, ".gitattributes"));
+      const above = name.split("/").map((_, i, all) => all.slice(0, i).join("/"));
+      for (const one of above) {
+        const attributes = files.get(posix.join(one, ".gitattributes"));
         if (attributes && !(await isReal(attributes))) return false;
       }
       if (!(await isReal(blob))) return false;
       const by = ["-c", `core.attributesFile=${nowhere}`, `--attr-source=${at}`];
       const words = [...off, ...by, "cat-file", "--filters", `--path=${name}`, blob];
-      const { ok, out } = await git(path, words, { bytes: true });
+      const { ok, out } = await git(folder, words, { bytes: true });
       return ok && Buffer.from(out, "latin1").equals(readFileSync(join(path, name)));
     };
     const others: string[] = [];
@@ -234,16 +269,27 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     let left: string[] = [];
     let there: Parameters<typeof changedSettings>[1];
     if (typeof now === "string") {
-      const list = ["ls-files", "-t", "-z", "--cached", "--others"];
-      const { ok, out } = await git(now, isNew ? list : [...list, "--exclude-standard"]);
-      if (!ok) throw new WorktreeError(`Git can't list the files in the worktree of ${key}.`);
+      if (!isNew && !(await leadsTo(git, folder, now)))
+        throw new WorktreeError(
+          `The worktree of ${key} doesn't lead to the project any more. Run git worktree repair in the project's folder.`,
+        );
+      const list = async () => {
+        const words = ["ls-files", "-t", "-z", "--cached", "--others"];
+        const { ok, out } = await git(now, isNew ? words : [...words, "--exclude-standard"]);
+        if (!ok) throw new WorktreeError(`Git can't list the files in the worktree of ${key}.`);
+        return out.split("\0");
+      };
       // Each name comes after a letter, which is an S for what a sparse checkout leaves out.
-      const all = out.split("\0");
+      let all = await list();
       const named = (letters: RegExp) =>
         all.flatMap((line) => (letters.test(line) ? line.slice(2) : [])).filter(isSettings);
       const theirs = (name: string) => were.some((one) => one.files.has(name));
       left = named(/^S/).filter(theirs);
-      if (isNew && all.some((line) => line.startsWith("S "))) await withSettings(now, left);
+      if (isNew && all.some((line) => line.startsWith("S "))) {
+        await withSettings(now, left);
+        // Whole folders may have come with them, so the names are new.
+        all = await list();
+      }
       // Git lists a submodule like a file, and it isn't one of the owner's files.
       for (const name of named(/^[^?]/)) if (!theirs(name)) modules.add(name);
       there = { folder: now, listed: all.map((line) => line.slice(2)) };
@@ -264,15 +310,17 @@ export function worktrees(state: string, make = true, never: readonly string[] =
           );
         // This one is in no commit, an agent can write there, and Git always goes by it.
         const ask = ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"];
-        const own = await git(now, ask);
-        const free = own.ok && !says(own.out.trim(), /^\s*[^\s#]/m);
+        const own = await git(folder, ask);
+        const free = own.ok && !says(own.out.trim(), /^[ \t]*[^ \t\r\n#]/m);
         if (!free && !changed.length) throw unsure(some, ".git/info/attributes in the project");
-        const [first, ...more] = free ? await otherThanGitWrites(now, found.unsure, were) : [];
+        const [first, ...more] = free
+          ? await otherThanGitWrites(folder, now, found.unsure, were)
+          : [];
         if (first && !changed.length) {
           // Git's settings can name one more. It isn't asked above, but may be why the file is different.
-          const [file = ""] = (await git(now, ["var", "GIT_ATTR_GLOBAL"])).out.split(/\r?\n/);
-          if (says(file, /^[^#\n]*\s(?:ident|working-tree-encoding|eol)\b/m))
-            throw unsure(first, shown(file, 300));
+          const [file = ""] = (await git(folder, ["var", "GIT_ATTR_GLOBAL"])).out.split(/\r?\n/);
+          const how = /^[ \t]*[^#\s].*[ \t](?:ident|working-tree-encoding|eol)\b/m;
+          if (file && says(file, how)) throw unsure(first, shown(file, 300));
         }
         if (first) changed = [...changed, first, ...more].sort();
       }
@@ -286,10 +334,10 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       );
     }
     const [first, ...more] = changed;
-    if (first && left.includes(first) && typeof now === "string" && !existsSync(join(now, first)))
+    if (first && left.includes(first) && typeof now === "string" && !inside(now, first))
       throw leftOut(first, `in ${now}`);
     if (first && typeof now === "string" && modules.has(first))
-      if (lstatSync(join(now, first), { throwIfNoEntry: false })?.isDirectory())
+      if (inside(now, first)?.isDirectory())
         throw new WorktreeError(
           `The runner can't compare what is in ${shown(first)}${where}, because that is a submodule. Empty the folder first.`,
         );
@@ -343,7 +391,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       notHalf(here, key);
       if (existsSync(path)) {
         if (here?.branch === branch) {
-          const at = (await commitOf(path, "HEAD")) ?? head(base);
+          const at = (await commitOf(folder, branch)) ?? head(base);
           await sameSettings(project, key, at, path);
           return path;
         }
@@ -381,7 +429,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       const here = all.find((w) => same(w.path, path));
       notHalf(here, key);
       if (existsSync(path)) {
-        const at = here && (await commitOf(path, "HEAD"));
+        const at = here?.head && (await commitOf(folder, here.head));
         if (at) {
           await sameSettings(project, key, at, path);
           return { path, at };
@@ -420,8 +468,8 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       if (!existsSync(path)) return true;
       const here = all.find((w) => same(w.path, path));
       // No longer what the runner made, so it isn't the runner's to remove.
-      if (!here) return false;
-      const now = await commitOf(path, "HEAD");
+      if (!here?.head || !(await leadsTo(git, folder, path))) return false;
+      const now = await commitOf(folder, here.head);
       // Git looks at the files once more before it removes them, by the settings in there.
       const { off } = await programs(git, path);
       if (!now || !(await clean(git, path, off))) return false;

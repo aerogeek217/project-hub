@@ -73,6 +73,21 @@ const hash = (data: Buffer, long: boolean) =>
     .update(`blob ${data.length}\0`)
     .update(data)
     .digest("hex");
+/**
+ * What is in a folder under a name, or nothing if the way there goes through a link. A link can lead
+ * anywhere, and what is found there isn't the project's.
+ */
+export function inside(folder: string, name: string): Stats | undefined {
+  let path = folder;
+  let is: Stats | undefined;
+  for (const part of name.split("/")) {
+    if (is && !is.isDirectory()) return undefined;
+    path = join(path, part);
+    is = lstatSync(path, { throwIfNoEntry: false });
+    if (!is) return undefined;
+  }
+  return is;
+}
 /** Git leaves an empty folder for another repository that belongs to this one. */
 function isEmpty(path: string) {
   const dir = opendirSync(path);
@@ -133,7 +148,7 @@ export function changedSettings(
     is = (name, known) => {
       const path = join(folder, name);
       try {
-        const there = lstatSync(path, { throwIfNoEntry: false });
+        const there = inside(folder, name);
         // Nothing is in there to start with, so it's as if it weren't there. That can be a change too.
         if (!there || (there.isDirectory() && isEmpty(path))) return undefined;
         return known ? hashes(path, there, long, left) : [];

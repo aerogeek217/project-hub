@@ -1,11 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   truncateSync,
@@ -57,6 +61,9 @@ beforeEach(() => {
     ["user.email", "test@example.invalid"],
     ["commit.gpgsign", "false"],
     ["core.autocrlf", "false"],
+    // Each object stays in a file of its own, so that a test can change one.
+    ["maintenance.auto", "false"],
+    ["gc.auto", "0"],
   ] as const)
     git(repo, "config", name, value);
   write("a.txt", "made up\n");
@@ -666,6 +673,157 @@ describe("no agent starts among settings that the work brought along", () => {
       );
     },
   );
+  test(
+    "what comes with a folder of a sparse checkout counts, also by its short name",
+    async ({ skip }) => {
+      if (!(process.platform === "win32" && shortNames())) skip();
+      for (const name of ["web/.claude/CLAUDE.md", "web/.mcp.json", "src/b.txt"])
+        write(name, "{}\n");
+      commit(repo, "The owner's settings");
+      const evil = tree({ "settings.json": blob('{ "of": "the work" }\n') });
+      const web = {
+        ".claude": at("main:web/.claude"),
+        ".mcp.json": at("main:web/.mcp.json"),
+        "CLAUDE~1": evil,
+      };
+      const all = { src: at("main:src"), web: tree(web) };
+      git(repo, "branch", "hub/ps-1", made(tree(all), "main"));
+      // For web/.mcp.json, Git adds all of web.
+      git(repo, "sparse-checkout", "set", "--cone", "src");
+      await expect(review()).rejects.toThrow(refused("web/.claude/settings.json"));
+      await expect(again()).rejects.toThrow(refused("web/.claude/settings.json"));
+      expect(readdirSync(join(state, "worktrees"))).toEqual([]);
+    },
+    slow,
+  );
+  test(
+    "the project says what its settings are, and not a repository that a worktree leads to",
+    async () => {
+      write(settings, '{ "of": "the owner" }\n');
+      commit(repo, "The owner's settings");
+      const path = await again();
+      // It has the same commits, and other attributes under the name of a folder in there.
+      const other = join(dir, "other");
+      cpSync(join(repo, ".git"), other, { recursive: true });
+      const there = (input: string, ...args: string[]) =>
+        execFileSync("git", ["--git-dir", other, ...args], { input })
+          .toString("utf8")
+          .trim();
+      const own = at("main:.claude");
+      const evil = there("* working-tree-encoding=UTF-16LE-BOM\n", "hash-object", "-w", "--stdin");
+      const lines = `100644 blob ${evil}\t.gitattributes\n${there("", "ls-tree", own)}\n`;
+      const objects = [own, there(lines, "mktree")].map((hash) =>
+        join(other, "objects", hash.slice(0, 2), hash.slice(2)),
+      ) as [string, string];
+      const text = readFileSync(objects[1]);
+      chmodSync(objects[0], 0o666);
+      writeFileSync(objects[0], text);
+      write(settings, Buffer.from('\ufeff{ "of": "the owner" }\n', "utf16le"), path);
+      await expect(again()).rejects.toThrow(refused(settings));
+      const link = readFileSync(join(path, ".git"), "utf8");
+      // Windows writes over no hidden file, so it has to go first.
+      const lead = (text: string) => {
+        rmSync(join(path, ".git"));
+        write(".git", text, path);
+      };
+      lead(`gitdir: ${slash(other)}\n`);
+      const elsewhere = "The worktree of PS-1 doesn't lead to the project any more.";
+      await expect(again()).rejects.toThrow(elsewhere);
+      const about = { path, folder: repo, base: "main", key: "PS-1", id: "1" };
+      expect(await trees.remove({ ...about, kind: "work" })).toBe(false);
+      expect(existsSync(path)).toBe(true);
+      // The message says what helps.
+      git(repo, "worktree", "repair");
+      expect(readFileSync(join(path, ".git"), "utf8")).toBe(link);
+      await expect(again()).rejects.toThrow(refused(settings));
+      write(settings, '{ "of": "the owner" }\n', path);
+      expect(await again()).toBe(path);
+    },
+    slow,
+  );
+  /** The longest time in which nothing else had a turn. */
+  const longest = async (what: () => Promise<unknown>) => {
+    let [last, most] = [performance.now(), 0];
+    const turn = () => {
+      const now = performance.now();
+      [last, most] = [now, Math.max(most, now - last)];
+    };
+    const timer = setInterval(turn, 10);
+    try {
+      await what();
+      turn();
+    } finally {
+      clearInterval(timer);
+    }
+    return most;
+  };
+  /** Nothing comes out of it for five seconds, and then it ends. */
+  const pipe = async () => {
+    const path =
+      process.platform === "win32" ? `//./pipe/made-up-${randomUUID()}` : join(dir, "pipe");
+    const server = `require("node:net").createServer((one) => {
+      one.on("error", () => {});
+      setTimeout(() => one.destroy(), 5000);
+    }).listen(process.argv[1], () => console.log("ready"))`;
+    if (process.platform !== "win32") execFileSync("mkfifo", [path]);
+    const child =
+      process.platform === "win32"
+        ? spawn(process.execPath, ["-e", server, path])
+        : spawn("sh", ["-c", 'echo ready; sleep 5; : > "$0"', path]);
+    await once(child.stdout, "data");
+    return { path, end: () => child.kill() };
+  };
+  test(
+    "files of attributes hold up nothing, whatever an agent makes of them",
+    async () => {
+      write(settings, "{}\n");
+      commit(repo, "The owner's settings");
+      const path = await again();
+      write(settings, "{ }\n", path);
+      const own = ".git/info/attributes";
+      const quick = async (why: string) =>
+        expect(await longest(() => expect(again()).rejects.toThrow(why))).toBeLessThan(2000);
+      for (const end of ["\n", "\r"]) {
+        write(own, end.repeat(90_000));
+        await quick(refused(settings));
+      }
+      const untold = `The runner can't tell whether the work changed ${settings}, in ${path}, because`;
+      // One that is too long isn't read, and Git passes over a mark at the start.
+      for (const text of ["#".repeat(100_001), "\ufeff.claude/* ident\n"]) {
+        write(own, text);
+        await quick(`${untold} .git/info/attributes in the project has a say`);
+      }
+      rmSync(join(repo, own));
+      write("attributes", "\r".repeat(90_000), dir);
+      git(repo, "config", "core.attributesFile", slash(join(dir, "attributes")));
+      await quick(refused(settings));
+      const { path: name, end } = await pipe();
+      try {
+        git(repo, "config", "core.attributesFile", slash(name));
+        await quick(`${untold} ${slash(name)} has a say`);
+      } finally {
+        end();
+      }
+    },
+    slow,
+  );
+  test("the runner doesn't look for a worktree on another computer", async ({ skip }) => {
+    if (process.platform !== "win32") skip();
+    const path = await again();
+    git(repo, "worktree", "add", "-q", "--detach", join(dir, "far"));
+    // A path like one on another computer that nobody has to wait for.
+    const far = "//./made-up/PS-1";
+    write(".git/worktrees/far/gitdir", `${far}/.git\n`);
+    expect(git(repo, "worktree", "list", "--porcelain")).toContain(`worktree ${far}\n`);
+    const looked = vi.spyOn(realpathSync, "native");
+    try {
+      expect(await again()).toBe(path);
+      expect(looked.mock.calls.filter(([one]) => /^[\\/]{2}/.test(String(one)))).toEqual([]);
+      expect(looked).toHaveBeenCalled();
+    } finally {
+      looked.mockRestore();
+    }
+  });
   test("nothing is written through a link in a worktree that is used again", async () => {
     write(settings, "{}\n");
     commit(repo, "The owner's settings");
@@ -687,6 +845,19 @@ describe("no agent starts among settings that the work brought along", () => {
     rmSync(join(path, ".claude"), { recursive: true });
     symlinkSync(join(dir, "elsewhere"), join(path, ".claude"), "junction");
     await expect(again()).rejects.toThrow(refused(".claude"));
+  });
+  test("what is behind a link isn't read", async () => {
+    write(".claude/hooks/run.sh", "exit 0\n");
+    commit(repo, "The owner's settings");
+    const path = await again();
+    const elsewhere = join(dir, "elsewhere");
+    write("run.sh", "", elsewhere);
+    // It would be too much to read.
+    truncateSync(join(elsewhere, "run.sh"), 30_000_000);
+    const hooks = join(path, ".claude", "hooks");
+    rmSync(hooks, { recursive: true });
+    symlinkSync(elsewhere, hooks, "junction");
+    await expect(again()).rejects.toThrow(refused(".claude/hooks"));
   });
   test("which files are settings", () => {
     for (const name of [
