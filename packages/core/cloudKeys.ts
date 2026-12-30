@@ -325,9 +325,31 @@ export type CloudHost = {
   note?: string;
 };
 /**
- * Where a key goes in each app, as its documentation says it (27 December 2026). `key` is there only
- * right after it was made. The environment comes first: with it no session on a computer has the
- * key, while a connector on claude.ai comes along to those as well.
+ * Tells Codex about the server, in the script that sets up its environment in the cloud. Codex has no
+ * field for a server there. The key isn't in it, and running it again changes nothing.
+ */
+const codexScript = (setup: string) =>
+  [
+    "#!/usr/bin/env bash",
+    `config="\${CODEX_HOME:-$HOME/.codex}/config.toml"`,
+    'mkdir -p "$(dirname "$config")"',
+    'touch "$config"',
+    `if ! grep -q '^\\[mcp_servers\\.${cloudServerName}\\]' "$config"; then`,
+    "  cat >> \"$config\" <<'TOML'",
+    "",
+    setup,
+    "TOML",
+    "fi",
+  ].join("\n");
+/** The one that a key goes to if it works only from the addresses of Claude's connectors. */
+export const connectorHost = "connector";
+/** Said above the steps of such a key, since it is refused everywhere else. */
+export const onlyConnector =
+  "This key only works in a connector on claude.ai. If it's meant for another app, revoke it and make a new one with “Only from Claude's connectors” turned off.";
+/**
+ * Where a key goes in each app, as its documentation says it. `key` is there only right after it was
+ * made. The environment comes first: with it no session on a computer has the key, while a connector
+ * on claude.ai comes along to those as well.
  */
 export function cloudHosts(address: string, key: string | undefined, runtime = ""): CloudHost[] {
   const url = `${address}/mcp`;
@@ -341,8 +363,13 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
   const settings = isWindows(runtime)
     ? "%USERPROFILE%\\.claude\\settings.json"
     : "~/.claude/settings.json";
-  const untried = (whose: string) =>
-    `Nobody has tried these steps yet. They come from ${whose} documentation as of December 27, 2026.`;
+  const untried = (whose: string, day = 27) =>
+    `Nobody has tried these steps yet. They come from ${whose} documentation as of December ${day}, 2026.`;
+  const codexSetup = [
+    `[mcp_servers.${cloudServerName}]`,
+    `url = ${JSON.stringify(url)}`,
+    `bearer_token_env_var = "${variable}"`,
+  ].join("\n");
   const withoutHub =
     "This is for a computer that doesn't have Hub. If Hub is installed there, connect the agent to Hub instead.";
   const shared =
@@ -351,10 +378,10 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
     {
       id: "environment",
       label: "Claude Code (cloud environment)",
-      tried: untried("Claude's"),
+      tried: untried("Claude's", 30),
       steps: [
-        "On claude.ai/code, edit the environment, open Network secrets and choose Add secret.",
-        `Leave the type at Bearer. Enter ${hostname} as the allowed website and the key as the value.`,
+        "On claude.ai/code, open the list of environments under the message box, point at yours and choose the settings icon that appears. Open Network secrets and choose Add secret.",
+        `Leave the type at Bearer. Enter ${hostname} as the allowed website and the key as the value, and choose Add.`,
         "Add the text below to the file .mcp.json in the repository. The key isn't in it, because the environment adds it to each call.",
       ],
       setup: { label: "For .mcp.json", text: json({ type: "http", url }) },
@@ -369,14 +396,16 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       note: `This is the best way for Claude Code in the cloud, because sessions on your computer don't get its tools. ${shared} and another environment.`,
     },
     {
-      id: "connector",
+      id: connectorHost,
       label: "Claude (connector)",
       tried:
-        "Adding a connector was last tried on December 26, 2026, with a test server and a Claude Code session in the cloud. Nobody has tried it in a chat yet, or tried turning it off in sessions on a computer. Those steps come from Claude's documentation as of December 27, 2026.",
+        "Adding a connector was last tried on December 30, 2026, and it worked in a chat on claude.ai. Nobody has tried turning it off in sessions on a computer yet. Those steps come from Claude's documentation as of December 27, 2026.",
       steps: [
-        "On claude.ai, open Settings, then Connectors, and choose Add custom connector.",
-        `Enter the address below, and ${cloudServerName} as the name. If Claude has filled in a different name, change it, so nobody mistakes it for Hub on your computer.`,
-        "For the sign-in, choose API key and enter the key. If that isn't offered, choose No sign-in and add the request header Authorization, with the word Bearer, a space and the key as its value.",
+        "Open claude.ai/customize/connectors, choose Add, then Add custom connector.",
+        "Enter the address below and choose Continue. If Claude says that the server returned HTTP 403, continue anyway. Claude just doesn't have your key yet.",
+        `Enter ${cloudServerName} as the name. If Claude has filled in a different name, change it, so nobody mistakes it for Hub on your computer.`,
+        "Under Sign-in method, choose API key and paste the key. Under Send as, choose Authorization: Bearer. If API key isn't offered, choose No sign-in and add the request header Authorization, with the word Bearer, a space and the key as its value.",
+        "Choose Add. To use it in a chat, choose +, then Connectors, and turn it on.",
       ],
       setup: { label: "The address", text: url },
       away: {
@@ -416,25 +445,37 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       note: withoutHub,
     },
     {
+      id: "codex-cloud",
+      label: "Codex (cloud environment)",
+      tried:
+        "This was last tried on December 30, 2026, and it worked in a new chat and in one that was already open.",
+      steps: [
+        "In Codex, open Settings, then Codex Cloud, then Environments. Create an environment for the repository, or open the … menu beside one you have and choose Edit.",
+        `Beside HTTP secrets, choose Manage. Enter ${variable} as the Key. That's only its name. Enter the key from Hub as the Value and ${hostname} under Allowed domains, then save it.`,
+        "Add the text below to the install script. If there's already a script, put it at the end. The key isn't in it, because Codex adds it to each call.",
+        "Save the changes. That doesn't run the script, so ask Codex to run it, in the chat that opens when you create or edit an environment.",
+        "Once it has run, choose Publish, or Republish if you've published the environment before.",
+      ],
+      setup: { label: "For the install script", text: codexScript(codexSetup) },
+      check:
+        "Start a new chat with that environment and ask Codex which projects it finds in Hub. If it says that it has no such tools, wait until the cloud workspace has finished starting and ask again. To check in a chat that's already open, choose Apply to this chat first and ask there.",
+      replace:
+        "In the environment, enter the new key as the value of the HTTP secret, save it and choose Republish. In a chat that's already open, choose Apply to this chat.",
+      note: `Anyone who can use the environment can use the key, so keep Who can use set to Only me. ${shared} and another environment.`,
+    },
+    {
       id: "codex",
-      label: "Codex",
+      label: "Codex (computer without Hub)",
       tried: untried("OpenAI's"),
       steps: [
         "Add the text below to ~/.codex/config.toml.",
-        `Set the environment variable ${variable} to the key. On a Mac, open the file .zshenv in your home folder in a text editor and add the line export ${variable}='the key' with the key in place of those two words. On Linux that file is .profile, and you have to sign in again. On Windows, search for environment variables in the Start menu and add it there for your account. Don't type the key in a terminal, because it would stay in the history there.`,
-        "Start Codex from a new terminal. OpenAI's documentation doesn't say whether its app sees the variable when you open it from the Dock or the Start menu.",
+        `Set the environment variable ${variable} to the key. On Windows, search for environment variables in the Start menu and add it there for your account. On Linux, open the file .profile in your home folder in a text editor, add the line export ${variable}='the key' with the key in place of those two words, and sign in again. Don't type the key in a terminal, because it would stay in the history there.`,
+        "Start Codex from a new terminal. OpenAI's documentation doesn't say whether its app sees the variable when you open it from the Start menu.",
       ],
-      setup: {
-        label: "For config.toml",
-        text: [
-          `[mcp_servers.${cloudServerName}]`,
-          `url = ${JSON.stringify(url)}`,
-          `bearer_token_env_var = "${variable}"`,
-        ].join("\n"),
-      },
+      setup: { label: "For config.toml", text: codexSetup },
       check: `Run codex mcp list, or type /mcp in Codex. It lists ${cloudServerName}.`,
       replace: `Change ${variable} to the new key in the same way, and start Codex from a new terminal.`,
-      note: `${withoutHub} OpenAI's documentation doesn't say that Codex in the cloud can use a server like this one.`,
+      note: withoutHub,
     },
     {
       id: "antigravity",

@@ -1095,6 +1095,14 @@ describe("no agent starts among settings that the work brought along", () => {
       link(join(dir, "elsewhere", settings), "other");
       expect(await again()).toBe(path);
       rmSync(join(path, "other"));
+      // One that only the work has committed isn't the owner's.
+      link(join(dir, "elsewhere"), "mine");
+      git(path, "add", "mine");
+      git(path, "commit", "-qm", "A link of the work", "--", "mine");
+      await expect(again()).rejects.toThrow(refused("mine"));
+      git(path, "rm", "-q", "mine");
+      git(path, "commit", "-qm", "Without it", "--", "mine");
+      expect(await again()).toBe(path);
     }
     const deep = `lib/${"x/".repeat(21)}`;
     mkdirSync(join(path, deep), { recursive: true });

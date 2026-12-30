@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -23,6 +24,7 @@ import {
   changedKeys,
   changedKeysText,
   cloudHosts,
+  connectorHost,
   dayIn,
   isGood,
   keyGap,
@@ -1747,10 +1749,17 @@ test("each app is told where the key goes, how to check it and how to replace it
   expect(text("codex")).toBe(
     `[mcp_servers.project-hub-cloud]\nurl = "${url}"\nbearer_token_env_var = "PROJECT_HUB_KEY"`,
   );
+  // Codex in the cloud has no field for a server, so the script of its environment tells it. The key is
+  // a secret there, which has only a name in the script.
+  expect(text("codex-cloud")).toContain(`\n\n${text("codex")}\nTOML\n`);
+  expect(text("codex-cloud")).toMatch(/^#!\/usr\/bin\/env bash\n/);
   // Both take it from a variable, which no terminal remembers and which stays after a restart.
   const steps = (id: string) => hosts.find((one) => one.id === id)?.steps.join(" ") ?? "";
   expect(steps("claude-code")).toContain('"env": { "PROJECT_HUB_KEY": "the key" }');
   expect(steps("codex")).toContain("Don't type the key in a terminal");
+  expect(steps("codex-cloud")).toContain("Enter PROJECT_HUB_KEY as the Key");
+  expect(steps("codex-cloud")).toContain("hub.example.com under Allowed domains");
+  expect(steps(connectorHost)).toContain("HTTP 403, continue anyway");
   expect(hosts.find(({ id }) => id === "claude-code")?.check).toContain("Failed to connect");
   const windows = cloudHosts("https://hub.example.com", key, "C:\\Hub\\Hub.exe");
   expect(windows.find(({ id }) => id === "antigravity")?.steps[0]).toContain("%USERPROFILE%");
@@ -1779,3 +1788,26 @@ test("each app is told where the key goes, how to check it and how to replace it
     "Enter hub.example.com as",
   );
 });
+// On Windows `bash` can be the one of another system, and Codex runs this on Linux only.
+test.skipIf(process.platform === "win32")(
+  "the script for Codex in the cloud keeps its settings, and does nothing the second time",
+  () => {
+    const home = mkdtempSync(join(tmpdir(), "hub-codex-"));
+    try {
+      const at = (id: string) =>
+        cloudHosts("https://hub.example.com", undefined).find((one) => one.id === id)?.setup?.text;
+      mkdirSync(join(home, ".codex"));
+      writeFileSync(join(home, ".codex", "config.toml"), "[features]\nx = true");
+      const { CODEX_HOME: _, ...env } = process.env;
+      for (const _ of [1, 2])
+        execFileSync("bash", ["-eu", "-c", at("codex-cloud") ?? ""], {
+          env: { ...env, HOME: home },
+        });
+      expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toBe(
+        `[features]\nx = true\n${at("codex")}\n`,
+      );
+    } finally {
+      rmSync(home, { recursive: true });
+    }
+  },
+);

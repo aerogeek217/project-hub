@@ -109,7 +109,7 @@ The runner says which file it is, or only that it has an unusual name. Then you 
 A few projects are special here:
 
 - **A Git submodule in there** stays empty in the runner's worktrees, so an agent has to do without its skills. If the agent fills it, nobody starts there until the folder is empty again, because the runner can't compare what is in it. The same goes for a submodule anywhere else that brings such settings along. The runner names it, with the command that empties it: `git submodule deinit`.
-- **A link to a folder outside the worktree** counts as changed too, if that folder is another repository or has such settings right in it. If you want the link, commit it on your main branch.
+- **A link to a folder outside the worktree** counts as changed too, if that folder is another repository or has such settings right in it, or is on another computer. If you want the link, commit it on your main branch.
 - **Files that Git writes in another way than you committed them,** because of `ident` or `working-tree-encoding` for example, are fine if the `.gitattributes` in your main branch say so. What is in `.git/info/attributes` or in your own Git settings doesn't count, because an agent could have written it. Move it to `.gitattributes`.
 - **With a sparse checkout** the runner's worktrees have these settings too, even if you left them out. Otherwise an agent would start without your limits. Your own folder stays as it is. In cone mode Git can only add whole folders, so for `web/.mcp.json` you get all of `web`, and all settings in there are compared.
 

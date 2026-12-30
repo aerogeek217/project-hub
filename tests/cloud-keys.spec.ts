@@ -227,7 +227,8 @@ test("each app has its steps, with the key only right after it was made", async 
   expect(Object.keys(before)).toEqual([
     ...["Claude Code (cloud environment)", "Claude (connector)"],
     "Claude Code (computer without Hub)",
-    ...["Codex", "Antigravity", "Another app"],
+    ...["Codex (cloud environment)", "Codex (computer without Hub)"],
+    ...["Antigravity", "Another app"],
   ]);
   for (const text of Object.values(before)) {
     for (const part of ["Where the key goes", "How to check that it works", "How to replace it"])
@@ -265,6 +266,57 @@ test("each app has its steps, with the key only right after it was made", async 
   expect(command).toMatch(/--header 'Authorization: Bearer \$\{PROJECT_HUB_KEY\}'/);
   // Each says when somebody last went through it, or that nobody has.
   for (const text of Object.values(now)) expect(text).toMatch(/Nobody has tried|last tried on/);
+});
+
+test("a key that only works in Claude's connectors has the steps for those alone", async ({
+  page,
+}) => {
+  await open(page, ({ shed }) =>
+    joined({
+      projects: [shed],
+      agents: [
+        key(1, "Claude", { projects: [shed], addresses: ["160.79.104.0/21"] }),
+        key(2, "Codex", { projects: [shed] }),
+      ],
+    }),
+  );
+  await toKeys(page);
+  const claude = part(page).getByRole("listitem").filter({ hasText: "Set up Claude" }).first();
+  await claude.getByText("Set up Claude").click();
+  await expect(claude).toContainText("This key only works in a connector on claude.ai.");
+  await expect(claude.getByRole("radio")).toHaveCount(0);
+  await expect(claude.locator("dl")).toContainText("then Add custom connector");
+  const codex = part(page).getByRole("listitem").filter({ hasText: "Set up Codex" }).first();
+  await codex.getByText("Set up Codex").click();
+  await expect(codex.getByRole("radio")).toHaveCount(7);
+  await codex.getByRole("radio", { name: "Codex (cloud environment)" }).check();
+  await expect(codex.locator("dl")).toContainText(
+    "That doesn't run the script, so ask Codex to run it",
+  );
+  await expect(codex).not.toContainText("This key only works in");
+});
+
+test("a key that was just made with that limit has only those steps too", async ({ page }) => {
+  const desk = await open(page, ({ shed }) => joined({ projects: [shed] }), {
+    makeKey: ({ name, level, projects }: AgentKey) => ({
+      ...joined({
+        ...at(desk.state),
+        agents: [key(1, name, { level, projects, addresses: ["160.79.104.0/21"] })],
+      }),
+      made: { id: idOf(1), key: secret },
+    }),
+  });
+  await toKeys(page);
+  await part(page).getByLabel("Agent name").fill("Claude");
+  await part(page)
+    .getByRole("checkbox", { name: /^Only from Claude's connectors/ })
+    .check();
+  await part(page).getByRole("button", { name: "Make key…" }).click();
+  const made = page.getByRole("region", { name: "The key for Claude" });
+  await expect(made).toContainText("This key only works in a connector on claude.ai.");
+  await expect(made.getByRole("radio")).toHaveCount(0);
+  await expect(made.locator("dl")).toContainText("then Add custom connector");
+  expect(desk.sent).toContainEqual(expect.objectContaining({ type: "makeKey", connector: true }));
 });
 
 test("a key is revoked, and the list says what became of it", async ({ page }) => {
