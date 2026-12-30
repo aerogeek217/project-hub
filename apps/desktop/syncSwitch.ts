@@ -110,7 +110,9 @@ export function syncSwitch(o: SwitchOptions) {
     const waits = trouble && waitsWords(trouble.why);
     const fails = desk.fails(id) ? syncFailed.fails : undefined;
     const no = waits ?? fails;
-    const sending: SyncState = limit ?? (no ? { is: "closed", text: no } : { is: "sending" });
+    const failing = trouble?.why === "server" ? { failing: true as const } : {};
+    const sending: SyncState =
+      limit ?? (no ? { is: "closed", text: no, ...failing } : { is: "sending" });
     switch (mode) {
       case "here":
         if (back || ending) return sending;
@@ -134,7 +136,7 @@ export function syncSwitch(o: SwitchOptions) {
           if (one)
             return { is: "closed", text: withheldWords(one.what, nameOf(one.by) ?? "Unknown") };
         }
-        if (trouble) return { is: "closed", text: failedWords(trouble.why) };
+        if (trouble) return { is: "closed", text: failedWords(trouble.why), ...failing };
         if (fails) return { is: "closed", text: fails };
         if (desk.isLate(id)) return { is: "closed", text: syncFailed.late };
         // Nobody knows before the first look at the server whether something is new there.

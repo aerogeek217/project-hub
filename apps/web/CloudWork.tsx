@@ -9,6 +9,7 @@ import {
   cloudWaits,
   type Elsewhere,
   elsewhereWords,
+  isUnanswered,
   syncNote,
   unansweredNote,
   unconfirmedNote,
@@ -40,10 +41,13 @@ function useAsk() {
 
 /** Until Hub has asked the server a second time, so that a moment without a network says nothing. */
 const goneMs = 50_000;
-/** That the server doesn't answer, once it has lasted, or that the limit of the day is used up. */
+/**
+ * That the server doesn't answer or only with errors, once that has lasted, or that the limit of the
+ * day is used up.
+ */
 function useUnanswered(status: SyncStatus) {
   const now = useNow();
-  const isGone = status.projects.some(({ state }) => state.is === "offline");
+  const isGone = isUnanswered(status);
   const [lasts, set] = useState(false);
   useEffect(() => {
     if (!isGone) return;

@@ -29,8 +29,11 @@ export const syncState = z.discriminatedUnion("is", [
   z.strictObject({ is: z.literal("limit"), until: z.iso.datetime() }),
   /** The owner moved it to another computer for a while, by its name. */
   z.strictObject({ is: z.literal("away"), computer: z.string().min(1).max(200) }),
-  /** It can only be read for another reason, which the text says, with what helps. */
-  z.strictObject({ is: z.literal("closed"), text }),
+  /**
+   * It can only be read for another reason, or something is missing in it, which the text says, with
+   * what helps. `failing`: the server answers with errors, which says nothing good of any project.
+   */
+  z.strictObject({ is: z.literal("closed"), text, failing: z.literal(true).optional() }),
   /** Something doesn't fit, so Hub stopped it, and the owner has to say what to do. */
   z.strictObject({ is: z.literal("stopped"), text }),
 ]);

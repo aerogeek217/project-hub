@@ -58,13 +58,18 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
     ? "This computer has other lists than your server, such as statuses or stages. Until you've chosen which ones to use, no other project can start syncing here."
     : undefined;
 }
-/** That no project that syncs can be changed now, and until when, where Hub knows it. */
+/** Whether the server can't be reached or only answers with errors, which can be over in a moment. */
+export const isUnanswered = ({ projects }: SyncStatus) =>
+  projects.some(({ state }) => state.is === "offline" || (state.is === "closed" && state.failing));
+/** What the owner should know on every page while the server gives nothing new, and until when. */
 export function unansweredNote({ projects }: SyncStatus, now = Date.now()): string | undefined {
   const can = "You can read synced projects, but not change them.";
   for (const { state } of projects) {
     if (state.is === "offline") return `Hub can't reach your server. ${can}`;
     if (state.is === "limit")
       return `Today's free limit on Cloudflare is used up. ${can} Syncing goes on ${atTime(state.until, { now })}.`;
+    if (state.is === "closed" && state.failing)
+      return "Your server answers with errors right now, so changes from your other computers and the cloud may be missing here. If you paused all agents on another computer, the ones here may still be running. Hub keeps trying.";
   }
   return undefined;
 }

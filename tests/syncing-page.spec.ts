@@ -248,6 +248,40 @@ test("Hub says on every page that the server can't be reached, once that has las
   await expect(note).toBeHidden();
 });
 
+test("Hub says on every page that the server only answers with errors, once that has lasted (B218)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { hub, desk } = await open(page);
+  const note = page.locator(".may-be-old");
+  const stands = async (state: SyncState) => {
+    desk.status = { ...desk.status, ...sync(hub, { state }) };
+    await news(page);
+    await page.clock.runFor(1_000);
+  };
+  const failing: SyncState = { is: "closed", text: "It fails.", failing: true };
+  // A few seconds of it say nothing.
+  await stands(failing);
+  await page.clock.runFor(30_000);
+  await stands({ is: "current" });
+  await stands(failing);
+  await page.clock.runFor(30_000);
+  await expect(note).toBeHidden();
+  // Whether it can't be reached for a moment in between makes no difference.
+  await stands({ is: "offline" });
+  await page.clock.runFor(10_000);
+  await stands(failing);
+  await page.clock.runFor(10_000);
+  await expect(note.locator("p")).toHaveText([/^Your server answers with errors right now/]);
+  await expect(note).toContainText("If you paused all agents on another computer");
+  await goTo(page, "Issues");
+  await expect(note.locator("p")).toHaveCount(1);
+  await shot(page, "failing");
+  // What only one project has says nothing here.
+  await stands({ is: "closed", text: "This one is full." });
+  await expect(note).toBeHidden();
+});
+
 test("Hub says on every page while the server doesn't have Pause all agents", async ({ page }) => {
   const { desk } = await open(page, { unsent: "paused" });
   const note = page.locator(".may-be-old");
