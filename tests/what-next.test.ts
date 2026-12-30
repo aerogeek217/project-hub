@@ -816,7 +816,7 @@ test("what Hub can't do itself says who does, at awkward values too (B139)", () 
   const d = new TriageDesk(at);
   const jack = d.issue("Wire the jack");
   expect(reviewerNext(d.p, jack, "Tester").text).toBe(
-    "Tester is reviewing this. If that takes too long, open SY-1 and approve it or send it back yourself.",
+    "Waiting for Tester to review it. If that takes too long, open SY-1 and approve it or send it back yourself.",
   );
   // An agent that gave no name, and work nobody has in hand.
   d.claim(jack, -50);

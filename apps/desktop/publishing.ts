@@ -206,7 +206,10 @@ export function publishingDesk(o: PublishingOptions) {
     const ended = new Promise<never>((_, reject) => {
       end.signal.addEventListener("abort", () => reject(end.signal.reason), { once: true });
     });
-    const stop = () => end.abort(new PublishError("stopped"));
+    const stop = () =>
+      end.abort(
+        signal.reason instanceof PublishError ? signal.reason : new PublishError("stopped"),
+      );
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) stop();
     let timer: NodeJS.Timeout | undefined;
@@ -327,7 +330,8 @@ export function publishingDesk(o: PublishingOptions) {
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
     endLook(projectId);
-    choices.get(projectId)?.abort();
+    // This one replaces it. Nothing was being uploaded, so nothing was stopped either.
+    choices.get(projectId)?.abort(new PublishError("cancelled"));
     const end = new AbortController();
     choices.set(projectId, end);
     const { digest, files, installers } = await reads(projectId, { kind, path }, end.signal);

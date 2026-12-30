@@ -494,7 +494,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 43;
+export const toolsLevel = 44;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
@@ -580,6 +580,11 @@ export type SessionInfo = {
    * (B89). Left out when it hasn't since `started` and Hub doesn't know of any time before.
    */
   last?: number;
+  /**
+   * Whether the connector it uses has the tools of this Hub, or fewer (PH-124). Left out until one
+   * calls: only then does Hub know.
+   */
+  tools?: "old" | "current";
 };
 export type Activity = {
   id: string;

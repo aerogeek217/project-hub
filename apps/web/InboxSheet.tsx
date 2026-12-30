@@ -6,7 +6,7 @@ import { rowsOf, withHeld } from "../../packages/core/issueStands";
 import { asksIn } from "../../packages/core/whatNext";
 import { useAnswerDesk } from "./Answers";
 import type { Stop } from "./asRead";
-import { useKept } from "./DiscussionForm";
+import { typedInInbox, useKept } from "./DiscussionForm";
 import { IssueSheet } from "./IssueSheet";
 import { type TalkAim, useMarkRead } from "./IssueTalk";
 import { cameOf } from "./ownReply";
@@ -14,6 +14,7 @@ import { onItsWay } from "./RowOpen";
 import { useIssueSend } from "./useIssueSend";
 import type { Topics } from "./useTopics";
 import { whatId } from "./WhatNext";
+import { editIn } from "./WorkForm";
 
 /** Whether an issue takes the place of the list as well (B181). */
 export const wideInbox = "wide:inbox";
@@ -86,7 +87,10 @@ export function InboxSheet({
         {...{ project, item, row, ended, busy, error, send, whatId, wide, setWide, openTopic }}
         also={rows.filter(({ id }) => id !== row?.id || ended)}
         select={(id) => open(id)}
-        edit={() => open(item.id, true)}
+        edit={() => {
+          typedInInbox(editIn(item.id));
+          open(item.id, true);
+        }}
         where="inbox"
         turn={here}
         within={body}

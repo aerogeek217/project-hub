@@ -175,7 +175,7 @@ test("Review waits on the person named or you, and an agent's review waits on no
   // An agent reviewer, such as a coordinator, is in review and waits on nobody.
   expect(waiting(item(reviews.agent))).toBe(false);
   expect(inAgentReview(item(reviews.agent))).toBe(true);
-  expect(reviewText(item(reviews.agent))).toBe("In review by Checker");
+  expect(reviewText(item(reviews.agent))).toBe("Waiting for Checker to review it");
   for (const id of [reviews.none, ids.tune, ids.bom]) expect(inAgentReview(item(id))).toBe(false);
 });
 

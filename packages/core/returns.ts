@@ -52,7 +52,4 @@ export const backTooOften = (p: Project, id: string, limit: number | undefined) 
 export const returnsWords = {
   owners: (times: number) =>
     `Agents have sent this back ${times === 1 ? "once" : `${times} times`}, and the owner wants to look at it themselves after that, so no agent closes it. If a review of it waits for you, answer that with approved, which hands it to them. Otherwise send it to review.`,
-  /** For the owner, beside the check. */
-  told: (times: number) =>
-    `Agents sent this back ${times === 1 ? "once" : `${times} times`}, so it comes to you.`,
 };

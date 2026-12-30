@@ -3,6 +3,7 @@ import type { Item } from "../contracts/work";
 import { type Check, checksOf, checkText, requestRowId, sentBy } from "./checks";
 import { holdWords, waiting } from "./focus";
 import { itemKeys } from "./keys";
+import { plainWords } from "./plainWords";
 import { isPlan } from "./plans";
 import { listed, quoted, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
@@ -228,5 +229,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
 }
 
 function firstLine(text?: string) {
-  return (text ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? "";
+  return plainWords((text ?? "").split(/\r?\n/, 1)[0] ?? "")
+    .trim()
+    .slice(0, 200);
 }

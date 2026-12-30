@@ -15,8 +15,10 @@ import {
   talkNote,
   talkRows,
   talkStands,
+  wroteSince,
 } from "../packages/core/talkHere";
 import { takeIn } from "../packages/core/topics";
+import { workspace } from "../packages/core/work";
 import { at, bench, setClock, uuid } from "./timed";
 
 /* The talk on an issue as its panel shows it (B150, W28), on made-up projects. */
@@ -280,4 +282,30 @@ test("a topic with a reply that wasn't sent always shows, and one that left keep
   expect(now()[0]).toMatchObject({ is: "left", on: undefined });
   move("DE-1");
   expect(now()[0]).toMatchObject({ is: "topic", id: said[0] });
+});
+
+test("the top of finished work says who wrote about it since it was handed in (PH-118)", async () => {
+  const b = await talk();
+  const id = b.issue("Rear cover");
+  const newer = () => {
+    const item = workspace(b.get(b.p)).items.get(id);
+    return item && wroteSince(b.get(b.p), item, b.rows(id));
+  };
+  b.say("Nav/a", "Which hinge?", asks);
+  expect(newer()).toBeUndefined();
+  at(40);
+  b.write(b.p, { type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, "Builder/b");
+  at(41);
+  b.write(b.p, { type: "review", id, note: "Ready", release: true }, "Builder/b");
+  // What was written before that is no news for whoever checks it.
+  expect(newer()).toBeUndefined();
+  const say = (minute: number, who: string, body: string) => {
+    at(minute);
+    const action = { type: "start", item: "DE-1", body };
+    expect(b.ask(b.p, who, "discuss", { action }).ok).toBe(true);
+  };
+  say(50, "Checker/c", "The hinge squeaks");
+  expect(newer()).toMatchObject({ is: "message", by: "Checker" });
+  say(55, "Nav/a", "Mine too");
+  expect(newer()).toMatchObject({ is: "message", by: "Nav" });
 });

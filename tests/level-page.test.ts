@@ -329,21 +329,21 @@ test("work that waits for a coordinator says why it shows (B63)", () => {
   };
   const also = "You can also approve it or send it back yourself.";
   expect(says(true)).toEqual([
-    "Waiting for a coordinator",
-    `Your coordinator will review this. ${also}`,
+    "Waiting for another agent to review it",
+    `Another agent will review this. ${also}`,
   ]);
   // Before Hub knows who is connected, that nobody is isn't said, and that someone will isn't either.
   expect(says()).toEqual([
-    "Waiting for a coordinator",
-    `This is waiting for a coordinator to review it. ${also}`,
+    "Waiting for another agent to review it",
+    `This is waiting for another agent to review it. ${also}`,
   ]);
   expect(says(false)).toEqual([
-    "No coordinator is connected",
-    "No coordinator is connected, so this is yours to review for now. Approve it or send it back.",
+    "No agent is connected that can review it",
+    "No agent is connected that can review this, so it's yours for now. Approve it or send it back.",
   ]);
   expect(says(true, 2)).toEqual([
     "Not reviewed for over a day",
-    "No coordinator has reviewed this for over a day, so have a look yourself. Approve it or send it back.",
+    "No agent has reviewed this for over a day, so have a look yourself. Approve it or send it back.",
   ]);
   // On hold nobody can come, however long that is and whoever is connected.
   b.act({ type: "hold", id, reason: "Wait for the case" });

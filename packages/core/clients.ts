@@ -335,6 +335,9 @@ export const refusalWords = {
   otherProject: "This grant is for another project. Leave out projectId.",
   whichProject: "Say in projectId which project you mean. projects lists them with their IDs.",
   fullAccess: "This needs full access.",
+  /** Hub asks the owner before each paid request, but not when they press this button (PH-106). */
+  title:
+    "Only the owner can ask for a suggested title, because it costs money and Hub doesn't ask before it's sent. Nothing was sent. Write the title yourself.",
   /** For `projects`, which most agents ask for first. */
   oneProject: "Your access is for one project, so you don't need this. Go on with queue and next.",
   me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",

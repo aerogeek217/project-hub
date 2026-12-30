@@ -26,11 +26,14 @@ const whose =
 const isKey =
   /(?:_|HUB)(?:KEYS?|TOKENS?|SECRETS?|PASSWORDS?|PASSWD|PASSPHRASE|PAT|CODES?|CREDENTIALS?|CRED|GRANTS?)(?:_|$)|_O?AUTH$/;
 /**
- * What Hub and GitHub make their keys look like, so that one is known under any name, also in quotes,
- * between blanks or as it goes into a request.
+ * What Hub and GitHub make their keys look like, so that one is known under any name, and also inside of
+ * something longer, such as a header or an address. There a letter or a digit can stand right before it,
+ * as the end of a `%3A` or of a `\n`. A key in another form, such as Base64, looks like nothing.
  */
-const looksLikeOne =
-  /^[\s"']*(?:[Bb]earer[\s"']+)?(?:hub_[\w-]{43}|hubsite_publish\.\S+_[0-9a-f]{64}|(?:gh[pousr]|github_pat)_[\w.-]{20,})[\s"']*$/;
+const hasOne =
+  /(?:(?<![A-Za-z\d-])|(?<=%[\dA-Fa-f]{2}|\\[a-z]|\\u[\dA-Fa-f]{4}))(?:hub_[\w-]{43}|hubsite_publish\.\S+_[0-9a-f]{64}(?!\w)|(?:gh[pousr]|github_pat)_[\w.-]{20,})/;
+/** Git stops with an error when one of these is missing that it was told of. */
+const ofGit = /^GIT_CONFIG_VALUE_\d+$/;
 /**
  * The environment a run gets: the runner's own without API keys and paid providers, so that a
  * run can't become a bill unnoticed (rule 7), and without keys that no run needs, since it neither
@@ -46,9 +49,10 @@ export function programEnv(from: NodeJS.ProcessEnv, allowKeys: boolean) {
     const upper = name.toUpperCase();
     if (others.has(upper)) continue;
     if ((keyNames.has(upper) && !allowKeys) || clouds.test(upper)) left.push(name);
-    else if ((whose.test(upper) && isKey.test(upper)) || looksLikeOne.test(value ?? ""))
+    else if ((whose.test(upper) && isKey.test(upper)) || hasOne.test(value ?? "")) {
       unneeded.push(name);
-    else env[name] = value;
+      if (ofGit.test(upper)) env[name] = "";
+    } else env[name] = value;
   }
   return { env, left: left.sort(), unneeded: unneeded.sort() };
 }

@@ -77,7 +77,13 @@ export async function computerOn(
     me = newComputerKey(),
     dir = folder(),
     waits,
-  }: { me?: ComputerKey; dir?: string; waits?: number } = {},
+    part,
+  }: {
+    me?: ComputerKey;
+    dir?: string;
+    waits?: number;
+    part?: { bytes: number; texts: number };
+  } = {},
 ) {
   const it = await computerAt(join(dir, "hub.sqlite"), me);
   let clock = 0;
@@ -127,7 +133,7 @@ export async function computerOn(
       heard: (names) => void heard.push(...names),
       ...{ profile: dir, store, request, patience: 2_000 },
       // As long as in the app, where a test doesn't say otherwise.
-      ...(waits ? { waits } : {}),
+      ...{ ...(waits ? { waits } : {}), ...(part ? { part } : {}) },
       joined,
       computers: () => computers,
       own: {
@@ -176,6 +182,11 @@ export async function computerOn(
       return me;
     },
     ...{ net, own, told, heard, failures, name, dir, knows },
+    computers: () => computers,
+    /** The server lists others than it did. */
+    lists(all: JoinedComputer[]) {
+      computers = all;
+    },
     get address() {
       return server.address;
     },

@@ -120,13 +120,13 @@ test("a new computer asks for the code of another one first, and says that it ne
   await field(page).fill(mine);
   await confirm.click();
   await expect(said).toHaveText(
-    "That's the code of this computer. Enter the one that the other computer shows.",
+    "That's this computer's code. Enter the one you see on the other computer.",
   );
   await field(page).fill("0000-0000-0000");
   await field(page).press("Enter");
-  await expect(said).toContainText("None of the computers that joined has that code.");
+  await expect(said).toContainText("None of the computers that have joined has that code.");
   // It stands beside the field and nowhere else.
-  await expect(section(page).getByText("None of the computers that joined")).toHaveCount(1);
+  await expect(section(page).getByText("None of the computers that have joined")).toHaveCount(1);
   await expect(field(page)).toHaveValue("0000-0000-0000");
   await field(page).fill(others);
   await field(page).press("Enter");
@@ -254,6 +254,33 @@ test("two that removed each other, and one removed elsewhere, say what to do", a
   expect(hub.sent).toEqual([{ type: "seen", keys: [attic] }]);
 });
 
+test("one that left by itself can still be removed where Hub asks about it (PH-174)", async ({
+  page,
+}) => {
+  const left = { key: tower, name: "Tower", joined: day, by: desk, removed: day, removedBy: tower };
+  const listed = [desk, laptop].map((one) => ({ key: one, name: names[one] ?? "", joined: day }));
+  const computers = [...listed, left];
+  const now = joined([of(laptop), unknown(tower, { unsettled: true })], { computers });
+  let yes = false;
+  const hub = await open(page, now, {
+    remove: () => (yes ? joined([of(laptop), removed(tower, desk)], { computers }) : now),
+  });
+  await toSection(page);
+  // The list is open, since that's where the note on every page leads.
+  await expect(row(page, "Tower")).toContainText("remove it here too");
+  const button = row(page, "Tower").getByRole("button", { name: "Remove Tower…" });
+  await page.screenshot({ path: "test-results/trusted-left.png" });
+  await button.click();
+  await expect(button).toBeVisible();
+  yes = true;
+  await button.click();
+  await expect(section(page).locator("p[role=status]")).toHaveText("“Tower” was removed.");
+  await section(page).getByText("Removed (1)").click();
+  await expect(row(page, "Tower")).toContainText("by this computer");
+  await expect(row(page, "Tower").getByRole("button")).toHaveCount(0);
+  expect(hub.sent).toEqual([1, 2].map(() => ({ type: "remove", key: tower })));
+});
+
 test("a computer that was removed says so on every page until the owner puts it away", async ({
   page,
 }) => {
@@ -289,7 +316,9 @@ test("where only the server says that this computer was removed, the page says t
   await open(page, out({ signed: false }));
   await expect(line(page)).toContainText("none of your computers confirms that");
   await toSection(page);
-  await expect(section(page)).toContainText("Look on another computer before you join again.");
+  await expect(section(page)).toContainText(
+    "Check on another of your computers before you join again.",
+  );
 });
 
 for (const size of [

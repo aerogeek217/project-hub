@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Session } from "electron";
 
 /*
- * The spelling checker on Windows and Linux (S01, B90). Electron would fetch its dictionary from a
+ * The spelling checker on Windows and Linux (B90). Electron would fetch its dictionary from a
  * server of Google's the first time Hub starts, so Hub brings the English one along. macOS checks
  * spelling with its own.
  */

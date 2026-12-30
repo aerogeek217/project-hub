@@ -1,13 +1,23 @@
 import { z } from "zod";
 import { computerCode, computerKey, computerName, joinedComputer, moment } from "./computers";
-import { agentKey, agentName, keyId, keyText, projectIds } from "./keys";
+import {
+  agentKey,
+  agentName,
+  changesSome,
+  eachOnce,
+  keyId,
+  keyText,
+  knownChange,
+  projectChange,
+  projectIds,
+} from "./keys";
 import { level } from "./server";
 import { removal, trusted, trustRequests } from "./trusted";
 
 /*
  * What Hub's window asks of the desktop about the server that this computer joins (B103, ADR 0095),
  * and about the keys of agents in the cloud (B105, ADR 0096). Only the window can, so no agent joins,
- * lets in or removes a computer, or makes or revokes a key.
+ * lets in or removes a computer, or makes, changes or revokes a key.
  */
 export const serverRequest = z.discriminatedUnion("type", [
   /** How it stood when the server was last asked. This asks it for nothing. */
@@ -32,11 +42,15 @@ export const serverRequest = z.discriminatedUnion("type", [
   ...trustRequests,
   /** This computer leaves the server. */
   z.strictObject({ type: z.literal("leave") }),
-  /** The owner has seen the computers that are new or were removed, and the agents' keys. */
+  /**
+   * The owner has seen the computers that are new or were removed, and the agents' keys. `changes`:
+   * of these keys, what their projects were changed to up to then.
+   */
   z.strictObject({
     type: z.literal("seen"),
     keys: computerKey.array().max(500),
     agents: keyId.array().max(500).optional(),
+    changes: z.strictObject({ id: keyId, at: moment }).array().max(500).optional(),
   }),
   z.strictObject({
     type: z.literal("makeKey"),
@@ -51,6 +65,15 @@ export const serverRequest = z.discriminatedUnion("type", [
     replaces: keyId.optional(),
   }),
   z.strictObject({ type: z.literal("revokeKey"), id: keyId }),
+  /** Gives a key more projects or takes some away (PH-181). Several keys at once only get one more. */
+  z
+    .strictObject({
+      type: z.literal("changeKeys"),
+      keys: keyId.array().min(1).max(100).refine(eachOnce),
+      ...projectChange,
+    })
+    .refine(changesSome)
+    .refine(({ keys, add, remove }) => keys.length === 1 || (add.length === 1 && !remove.length)),
 ]);
 export type ServerRequest = z.input<typeof serverRequest>;
 
@@ -91,6 +114,14 @@ export const serverStop = z.enum([
   "keyEnds",
   "keyProjects",
   "keyGone",
+  /** The server is from before the projects of a key could change. */
+  "keyOlder",
+  /** The key would be for no project, or for more than one can. */
+  "keyNone",
+  "keyFull",
+  "keyChanges",
+  /** Another computer changed its projects, which this one didn't know when the owner chose. */
+  "keyMoved",
 ]);
 export type ServerStop = z.infer<typeof serverStop>;
 
@@ -116,6 +147,11 @@ export const serverStanding = z.discriminatedUnion("state", [
     ...keys,
     /** The agents' keys that came since the owner last looked. One made here is, once it was shown. */
     freshAgents: keyId.array().max(500),
+    /**
+     * Which projects came to keys and went, and what the owner knows of that here. Missing with a
+     * server that can't change the projects of a key.
+     */
+    changes: knownChange.array().max(10_000).optional(),
     /** When the server last said who has joined, in milliseconds. */
     asked: moment.optional(),
     /** Whom this computer trusts. Missing until the desktop can say it (B106). */
@@ -159,3 +195,14 @@ export const joinedFile = z.strictObject({
   removal: removal.optional(),
 });
 export type JoinedFile = z.infer<typeof joinedFile>;
+/**
+ * What this computer keeps about changed keys (PH-181). It's a file of its own, so that a Hub from
+ * before that still reads the one above and stays joined.
+ */
+export const changesFile = z.strictObject({
+  version: z.literal(1),
+  /** Whether the server can change the projects of a key, as it last answered. */
+  can: z.boolean(),
+  changes: knownChange.array().max(10_000),
+});
+export type ChangesFile = z.infer<typeof changesFile>;

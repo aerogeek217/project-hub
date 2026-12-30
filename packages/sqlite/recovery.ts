@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
+  createReadStream,
   existsSync,
   fstatSync,
   lstatSync,
@@ -15,6 +16,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { copyFile, readdir, readFile, stat, utimes } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
@@ -157,6 +160,25 @@ async function copyWhole(path: string, copy: string) {
 }
 class StartsAnew extends Error {}
 const partial = ".partial-";
+/** This computer in the name of such a folder, since two can keep their backups in one place (B227). */
+const computer = createHash("sha256").update(hostname()).digest("hex").slice(0, 8);
+const ownPartial = `${partial}${process.pid}-${computer}-`;
+const named = /^\d{4}-\d\d-\d\d-(manual|migration|daily)-[0-9a-f-]{36}$/;
+/** Where backups go unless the owner chose another folder. */
+export const backupRoot = (path: string) => `${path}.backups`;
+/** Today by this computer's own clock. In UTC an evening is already the next day. */
+function localDay(at = new Date()) {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+/** Whether a folder has nothing but what Hub puts beside its backups, so it can go straight in. */
+export const onlyBackups = (names: string[]) =>
+  names.every(
+    (name) =>
+      named.test(name) ||
+      name.startsWith(partial) ||
+      /^(saved-state-.+\.json|desktop\.ini|\.DS_Store|Thumbs\.db)$/i.test(name),
+  );
 /** The folders of backups that this process is making. */
 const making = new Set<string>();
 const runs = (pid: number) => {
@@ -173,10 +195,11 @@ function clearPartial(root: string) {
   const day = 24 * 60 * 60 * 1000;
   for (const name of readdirSync(root)) {
     if (!name.startsWith(partial) || making.has(join(root, name))) continue;
-    const pid = Number(/^\.partial-(\d+)-/.exec(name)?.[1] ?? 0);
+    const [, id = 0, on = computer] = /^\.partial-(\d+)-(?:([a-f0-9]{8})-)?/.exec(name) ?? [];
+    const pid = Number(id);
     try {
       // Another program may be making one now. An old name doesn't say whose it is.
-      const other = pid !== 0 && pid !== process.pid && runs(pid);
+      const other = pid !== 0 && (on !== computer || (pid !== process.pid && runs(pid)));
       // A computer can sleep for days in the middle of one, and an ID is given out again some day.
       const long = other ? 7 * day : pid === 0 ? day : 0;
       // One from this very millisecond can seem to be from later, so without a wait nothing asks.
@@ -376,13 +399,15 @@ export async function saveBackup(
   path: string,
   kind: "manual" | "migration" | "daily" = "manual",
   differs: (projectId: string) => unknown = () => {},
+  chosen?: string,
 ) {
   if (!lstatSync(path).isFile()) throw Error("Missing local catalog");
-  const root = `${path}.backups`;
-  mkdirSync(root, { recursive: true });
+  const root = chosen ?? backupRoot(path);
+  // A chosen folder that is gone isn't made anew, since its disk may only be away (PH-158).
+  if (!chosen) mkdirSync(root, { recursive: true });
   directory(root);
   clearPartial(root);
-  const dir = mkdtempSync(join(root, `${partial}${process.pid}-`));
+  const dir = mkdtempSync(join(root, ownPartial));
   making.add(dir);
   try {
     const dbPath = join(dir, "catalog.sqlite");
@@ -408,12 +433,39 @@ export async function saveBackup(
       artifacts,
     });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
-    const final = join(root, `${new Date().toISOString().slice(0, 10)}-${kind}-${randomUUID()}`);
+    const final = join(root, `${localDay()}-${kind}-${randomUUID()}`);
     settle(dir, final);
     return final;
   } finally {
     clear(dir);
     making.delete(dir);
+  }
+}
+/**
+ * Keeps the saved state that is about to be replaced, in a file beside the backups (PH-141). It can
+ * be the better copy of the project, where it is the history that the disk damaged. `differs` is for
+ * whoever reads it, and `blocks` is all of it as Hub had it. A state that can't be kept stays.
+ */
+export function keepReplaced(
+  path: string,
+  project: { id: string; title: unknown; key: unknown },
+  blocks: readonly unknown[],
+  differs: readonly unknown[],
+) {
+  const root = backupRoot(path);
+  mkdirSync(root, { recursive: true });
+  directory(root);
+  const replaced = new Date().toISOString();
+  const name = `saved-state-${project.key ?? "project"}-${replaced.replace(/[:.]/g, "-")}.json`;
+  const about =
+    "The saved state of a project in Hub as it was before you had it rebuilt. differs has each entry of which it said something else than the history, as both had it. blocks has all of it.";
+  const text = JSON.stringify({ about, project, replaced, differs, blocks }, null, 1);
+  try {
+    writeFileSync(join(root, name), text, { flag: "wx", mode: 0o600, flush: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+      rmSync(join(root, name), { force: true });
+    throw error;
   }
 }
 export function restoreBackup(source: string, destination: string) {
@@ -438,17 +490,83 @@ export function restoreBackup(source: string, destination: string) {
   });
 }
 
-export async function dailyBackup(path: string, differs?: Parameters<typeof saveBackup>[2]) {
-  const root = `${path}.backups`;
-  const prefix = `${new Date().toISOString().slice(0, 10)}-daily-`;
-  if (existsSync(root)) {
-    directory(root);
-    if (
+/** Whether one of these folders has a daily backup of today, or this very one, if it's from today. */
+export function hasToday(roots: string[], only?: string) {
+  const prefix = `${localDay()}-daily-`;
+  return roots.some(
+    (root) =>
+      existsSync(root) &&
       readdirSync(root).some(
-        (name) => name.startsWith(prefix) && existsSync(join(root, name, "manifest.json")),
-      )
-    )
-      return;
+        (name) =>
+          name.startsWith(prefix) &&
+          (only === undefined || name === only) &&
+          existsSync(join(root, name, "manifest.json")),
+      ),
+  );
+}
+export async function dailyBackup(path: string, differs?: Parameters<typeof saveBackup>[2]) {
+  if (!hasToday([backupRoot(path)])) await saveBackup(path, "daily", differs);
+}
+/** The backups in a folder, with when each was made and how much space it takes. */
+export async function backupsIn(root: string) {
+  const found: { name: string; made: number; bytes: number }[] = [];
+  /** A managed file has the same size in every backup, since its name is its digest. */
+  const sizes = new Map<string, number>();
+  for (const name of await readdir(root)) {
+    if (!named.test(name)) continue;
+    try {
+      const dir = join(root, name);
+      const list = await stat(join(dir, "manifest.json"));
+      const { artifacts } = manifest.parse(
+        JSON.parse(await readFile(join(dir, "manifest.json"), "utf8")),
+      );
+      let bytes = list.size + (await stat(join(dir, "catalog.sqlite"))).size;
+      for (const key of artifacts) {
+        const size = sizes.get(key) ?? (await stat(join(dir, "artifacts", key))).size;
+        sizes.set(key, size);
+        bytes += size;
+      }
+      found.push({ name, made: list.mtimeMs, bytes });
+    } catch {
+      // It isn't whole, so it's no backup to count on.
+    }
   }
-  await saveBackup(path, "daily", differs);
+  return found;
+}
+/** The digest of a file, without holding up Hub's window. */
+async function digestOf(path: string) {
+  const hash = createHash("sha256");
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest("hex");
+}
+/** Copies one backup into another folder and checks every file of it. One that is there stays. */
+export async function copyBackup(from: string, name: string, root: string) {
+  if (!named.test(name)) throw Error("Invalid backup");
+  const source = join(from, name);
+  const target = join(root, name);
+  if (existsSync(join(target, "manifest.json"))) return;
+  directory(source);
+  directory(root);
+  const list = await readFile(join(source, "manifest.json"), "utf8");
+  const record = manifest.parse(JSON.parse(list));
+  const dir = mkdtempSync(join(root, ownPartial));
+  making.add(dir);
+  try {
+    mkdirSync(join(dir, "artifacts"));
+    for (const [file, digest] of [
+      ["catalog.sqlite", record.database],
+      ...record.artifacts.map((key) => [join("artifacts", key), key]),
+    ] as [string, string][]) {
+      await copyFile(join(source, file), join(dir, file), constants.COPYFILE_EXCL);
+      if ((await digestOf(join(dir, file))) !== digest) throw Error("Backup checksum mismatch");
+    }
+    writeFileSync(join(dir, "manifest.json"), list);
+    // When it was made is what the owner reads, and not when it was copied.
+    const { atime, mtime } = await stat(join(source, "manifest.json"));
+    await utimes(join(dir, "manifest.json"), atime, mtime);
+    settle(dir, target);
+  } finally {
+    clear(dir);
+    making.delete(dir);
+  }
 }

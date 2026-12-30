@@ -272,7 +272,9 @@ export function Collection({
                       message("Look at the suggested categories before you import.");
                     } else
                       message(
-                        result.kind === "error" ? failure(result) : "There are no suggestions.",
+                        result.kind === "error"
+                          ? failure(result, provider)
+                          : "There are no suggestions.",
                       );
                     busy(false);
                   })

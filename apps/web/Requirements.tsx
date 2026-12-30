@@ -12,7 +12,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { Requirement } from "../../packages/contracts/requirements";
 import type { DocumentEntry, Item, WorkInput } from "../../packages/contracts/work";
-import { needYes } from "../../packages/core/answerNames";
+import { declineWords, needYes } from "../../packages/core/answerNames";
 import { type Held, stageText } from "../../packages/core/project";
 import {
   answering,
@@ -69,8 +69,10 @@ import { checkIs, proposalIs, proposalNext } from "../../packages/core/whatNext"
 import { type AnswersApi, lineFor, useAnswerDesk } from "./Answers";
 import { NewMark, StopLine, useAsRead } from "./asRead";
 import { load, submitWork } from "./catalog";
+import { dropNote, useKept } from "./DiscussionForm";
 import { firstClick } from "./press";
-import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
+import { Decline } from "./Refuse";
+import { Also, OwnText, onlySpace, PlainText, saving, useOpened } from "./Requests";
 import { messages } from "./refusals";
 import { Parts, Said } from "./Said";
 import { useNames } from "./Settings";
@@ -471,11 +473,14 @@ export function RequirementPanel({
   }
   const state = (to: "accepted" | "deferred" | "dropped") =>
     void act({ type: "requirement", id, state: to });
-  const settle = (outcome: "accept" | "drop") => {
-    if (!proposal) return;
-    const read = outcome === "accept" ? { read: record.revision } : {};
-    void act({ type: "settle", id, proposal: proposal.revision, outcome, ...read });
-  };
+  const [declining, setDeclining] = useKept(`denying:${id}`, false);
+  const { opener } = useOpened(declining);
+  const base = proposal && { type: "settle" as const, id, proposal: proposal.revision };
+  const accept = () => base && void act({ ...base, outcome: "accept", read: record.revision });
+  async function decline(note: string) {
+    if (!base || !(await act({ ...base, outcome: "drop", ...(note ? { note } : {}) }))) return;
+    dropNote(id);
+  }
   function leaveCheck() {
     setChecking(undefined);
     heading.current?.focus();
@@ -503,7 +508,7 @@ export function RequirementPanel({
         type="button"
         className="primary"
         aria-describedby="requirement-next"
-        onClick={firstClick(() => settle("accept"))}
+        onClick={firstClick(accept)}
       >
         {needYes(true)}
       </button>
@@ -511,7 +516,10 @@ export function RequirementPanel({
     checked: () => checked(false),
     edit: () => button("Edit", edit, { "data-nav": spot.edit(id) }),
     defer: () => button("Keep for later", () => state("deferred")),
-    drop: () => button("Drop", () => (proposed ? settle("drop") : state("dropped"))),
+    drop: () =>
+      proposed
+        ? button(declineWords.opens, () => setDeclining(true), { ref: opener })
+        : button("Drop", () => state("dropped")),
     restore: () => button("Restore", () => state("accepted")),
   };
   // In the words of the Inbox (B139). A change to one is read there.
@@ -585,7 +593,7 @@ export function RequirementPanel({
       <LastAnswer project={latest} id={id} waits={!!checks} />
       {checks ? (
         <div className="req-checking">
-          {record.statement && <PlainText text={record.statement} />}
+          {record.statement && <PlainText own text={record.statement} />}
           <WholeCheck project={project} check={check} done={() => {}} />
         </div>
       ) : (
@@ -613,12 +621,22 @@ export function RequirementPanel({
           {proposal && proposed && <Reason by={proposal.by} why={proposal.why} />}
           <Asked record={record} met={(n) => criterionMet(view, n)} />
           {proposed && <p className="req-facts">{kindWords[record.for].means}</p>}
-          {proposed && <NextStep next={proposalNext(project, view)} id="requirement-next" />}
-          <div className="actions">
-            {actions.map((action) => (
-              <Fragment key={action}>{buttons[action]()}</Fragment>
-            ))}
-          </div>
+          {proposal && proposed && declining ? (
+            <Decline
+              {...{ id, by: proposal.by, isNew: true, busy: false }}
+              send={(why) => void decline(why)}
+              close={() => setDeclining(false)}
+            />
+          ) : (
+            <>
+              {proposed && <NextStep next={proposalNext(project, view)} id="requirement-next" />}
+              <div className="actions">
+                {actions.map((action) => (
+                  <Fragment key={action}>{buttons[action]()}</Fragment>
+                ))}
+              </div>
+            </>
+          )}
           <StopLine
             stop={
               asRead.newer && waits
@@ -722,7 +740,7 @@ export function Asked({
       {record.statement && (
         <div className="req-part">
           <h4>Description</h4>
-          <PlainText text={record.statement} />
+          <PlainText own text={record.statement} />
         </div>
       )}
       {record.criteria.length > 0 && (
@@ -733,7 +751,7 @@ export function Asked({
               const said = met(n);
               return (
                 <li key={n} value={n}>
-                  <PlainText text={text} />
+                  <PlainText own text={text} />
                   {said !== undefined && <small data-met={said}>{said ? "Met" : "Not met"}</small>}
                 </li>
               );

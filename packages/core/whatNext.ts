@@ -3,10 +3,10 @@ import { surfaceLabel } from "../contracts/harness";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { workerName } from "./agentsPage";
 import { type Check, deliveryOf, nameOf, needName, picturesIn, sentBy } from "./checks";
-import { checksAgain, handedWords, type OwnersNow } from "./coordinatorPage";
+import { checksAgain, handedWords, leftOn, type OwnersNow, ownersNow } from "./coordinatorPage";
 import { passesOn, waitsOn as waitsNow } from "./coordinators";
 import { dayOf } from "./dates";
-import { reviewersOf } from "./focus";
+import { agentWait, reviewersOf, reviewText } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
 import { heldByEpic, type Inactive, restsWith } from "./later";
@@ -186,6 +186,29 @@ export function checkerNow(p: Project, item: Item, { standard, there }: Now) {
   // Whether it goes on from there isn't known while Hub doesn't know who is there.
   if (there === undefined || who.closer === undefined) return { name };
   return { name, after: passesOn(p, item, who, there) ? who.closer : null };
+}
+/**
+ * Who has to review finished work that an agent is to look at, in the few words of a list. It goes by
+ * what the page of the issue goes by, so that the two say the same (PH-118).
+ */
+export function reviewNote(
+  p: Project,
+  item: Item,
+  now: Now,
+): { text: string; wait?: true; stuck?: true } {
+  const { standard, there } = now;
+  const by = { standard: standard.review, now: standard.now };
+  // One that is limited to a project or to reading can't review for the whole of it.
+  const full = there?.some((one) => !("limited" in one));
+  const why = leftOn(p, item, { ...by, coordinator: full })?.why;
+  if (why === "yours" || ownersNow([p], { ...by, there }).some((one) => one.item.id === item.id))
+    return { text: "Waiting for you", wait: true };
+  const next = checkerNow(p, item, now);
+  if (why === "late" && next)
+    return { text: `${next.name} has had this for over a day`, stuck: true };
+  if (why && why !== "held" && !next)
+    return { text: "No agent has picked up the review", stuck: true };
+  return { text: next ? agentWait(next.name) : reviewText(item) };
 }
 /**
  * Whether work that names an agent to check it comes to the owner after that, where they chose nobody
@@ -521,14 +544,13 @@ export function reviewerNext(p: Project, on: string, reviewer: string): Told {
   const item = workspace(p).items.get(on);
   return !item || itNames(item, reviewer)
     ? told(
-        `${reviewer} is reviewing this. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
+        `${agentWait(reviewer)}. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
         reviewer,
       )
     : told(`Open ${nameOf(p, on)} if you want to approve it or send it back yourself.`);
 }
 /** The same in a few words, for its row. */
-export const reviewerNote = (item: Item, reviewer: string) =>
-  itNames(item, reviewer) ? `${reviewer} is reviewing this` : `Waiting for ${reviewer}`;
+export const reviewerNote = (reviewer: string) => agentWait(reviewer);
 /** Whether an agent is the one the work names, and does not have it in the place of that one. */
 function itNames(item: Item, reviewer: string) {
   const names = reviewersOf(item);
@@ -572,6 +594,14 @@ export function proposalNext(
   );
 }
 
+/** What a no to a suggestion does (B231). `text` is what stays as it is, or nothing for a new one. */
+export const declineNext = (by: string, isNew: boolean): Told => {
+  const who = agentName(by);
+  return told(
+    `${isNew ? "Nothing is added." : "The text stays as it is."} ${who} hears about it, with your reason if you give one, and can suggest something better.`,
+    who,
+  );
+};
 /** What an idea is while it is an epic with nothing in it, said before the owner makes it one. */
 export const noIssuesYet = "Nobody works on it until it has issues.";
 /** The statuses of projects that agents leave alone, and what the owner calls the columns. */

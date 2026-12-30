@@ -47,9 +47,9 @@ test("each kind of issue says in color, by its status and in a sentence who has 
     [
       "other",
       "Review",
-      "With a coordinator",
+      "With another agent",
       "agent",
-      `A coordinator will review what Builder finished`,
+      `Another agent will review what Builder finished`,
     ],
     [
       "back",
@@ -137,10 +137,10 @@ test("the full width and back lose nothing that was typed or chosen (W30)", asyn
     expect((await scope.boundingBox())?.width).toBe(narrow);
   };
   await find(page, at.check.key);
-  await check(issue(page), "Beside the page");
+  await check(issue(page), "Exit full width");
   await page.reload();
   await openRow(page, at.check.title);
-  await check(pane(page), "Beside the list");
+  await check(pane(page), "Exit full width");
   expect(at.errors).toEqual([]);
 });
 
@@ -208,7 +208,7 @@ test("what agents do while the owner types leaves the top and their words (W28, 
   await find(page, rain.key);
   await box(issue(page)).fill("Does it count snow?");
   sends(rain.id);
-  await expect(says(issue(page))).toContainText("A coordinator will review what Builder finished");
+  await expect(says(issue(page))).toContainText("Another agent will review what Builder finished");
   await inView(says(issue(page)));
   await expect(box(issue(page))).toHaveValue("Does it count snow?");
   // A newer version of what they are sending back is one thing that waits, and not two.

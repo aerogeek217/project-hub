@@ -142,7 +142,7 @@ export function SettingsDialog({
   async function save(sure = false) {
     const typed = sure ? undefined : typedIn();
     if (typed === "lists")
-      return say("You typed a new name. Press Add to keep it, or close its field.");
+      return say("You typed a new name but haven't added it yet. Press Add, or close the field.");
     if (typed) {
       go(typed);
       return ask({ go: () => void save(true) });
@@ -177,7 +177,7 @@ export function SettingsDialog({
         if (sent && alike(now, sent)) return close();
         // Another window was first, so trying these again would only be refused again.
         return say(
-          "Your settings were changed in another window, so yours weren't saved. Press Cancel, then open Settings again to see how they are now.",
+          "Your settings were changed in another window, so the changes you made here weren't saved. Press Cancel, then open Settings again to see the current ones.",
         );
       }
       // A project they removed can be why, and no page shows them that one.
@@ -187,10 +187,10 @@ export function SettingsDialog({
       const closed = closedSaid(error);
       if (closed)
         return say(
-          `Your settings weren't saved. They'd also change a project that syncs. ${closed}`,
+          `Your settings weren't saved, because they would also change a project that syncs. ${closed}`,
         );
       say(
-        "Your settings weren't saved. Every name has to be filled in and used only once. A priority can't be replaced while an agent is working on an issue that has it.",
+        "Your settings weren't saved. Make sure every name is filled in and used only once. You also can't replace a priority while an agent is working on an issue that has it.",
       );
     } finally {
       wait(false);

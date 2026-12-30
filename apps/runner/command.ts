@@ -7,8 +7,8 @@ const mostOut = 32 * 1024 * 1024;
 /** How long it has to end after it was asked to. After that nobody waits for it. */
 const lastWait = 2000;
 
-/** `ok` when it ended by itself, without an error and within its time. */
-export type Reply = { ok: boolean; out: string };
+/** `ok` when it ended by itself, without an error and within its time. `said` is what it warned of. */
+export type Reply = { ok: boolean; out: string; said?: string };
 /**
  * Asks a program of the system something for the runner itself, such as `ps` or `git`. No shell
  * reads a word of it. It gets a process group of its own, so that a Ctrl-C or Ctrl-Z in the terminal
@@ -27,13 +27,18 @@ export function command(
     whole?: boolean;
     /** What it reads. */
     input?: string;
+    /** Then each letter of the answer is one byte, since it may be no text. */
+    bytes?: boolean;
+    /** Then its warnings come back too, or the first of them. */
+    warns?: boolean;
     /** Folders where agents work, so no program is taken from there. */
     never?: readonly string[];
   },
 ): Promise<Reply> {
-  const { env, timeout, stop, whole, input, never } = o;
+  const { env, timeout, stop, whole, input, bytes, warns, never } = o;
   return new Promise((done) => {
     let out = "";
+    let said = "";
     const { path } = findProgram(name, env, never);
     if (stop?.aborted || !path) return done({ ok: false, out });
     let child: ChildProcess;
@@ -42,7 +47,7 @@ export function command(
         env: pathOnly(env),
         detached: !windows,
         windowsHide: true,
-        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+        stdio: [input === undefined ? "ignore" : "pipe", "pipe", warns ? "pipe" : "ignore"],
       });
     } catch {
       return done({ ok: false, out });
@@ -53,9 +58,10 @@ export function command(
       for (const timer of timers) clearTimeout(timer);
       stop?.removeEventListener("abort", left);
       child.stdout?.destroy();
+      child.stderr?.destroy();
       // One that never ends must not keep the runner here.
       child.unref();
-      done({ ok, out });
+      done({ ok, out, ...(warns ? { said } : {}) });
     };
     const end = () => {
       if (ending) return;
@@ -77,9 +83,12 @@ export function command(
     // It may end before it has read all of it, and says by its code whether that is an error.
     child.stdin?.on("error", () => {}).end(input);
     // There is none when the system has no more files to give, which shows as an error.
-    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout?.setEncoding(bytes ? "latin1" : "utf8").on("data", (chunk: string) => {
       out += chunk;
       if (out.length > mostOut) end();
+    });
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+      if (said.length < 100_000) said += chunk;
     });
   });
 }

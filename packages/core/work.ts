@@ -24,6 +24,7 @@ import {
   workCommand,
   workFields,
 } from "../contracts/work";
+import { withAdvice } from "./advice";
 import {
   AssignmentError,
   assignmentWords,
@@ -616,6 +617,8 @@ const why = {
   reviewsLimited:
     "There are too many open requests here to add a review. Wait until one is settled or ends first.",
   reviewMoved: "This work is no longer in review, so its review can't be approved.",
+  adviceOwn:
+    "against is advice on what another agent did. This is your own work, so say in the note what speaks against approving it, or return it.",
   imagesNowhere:
     "This closes the work at once, without a review, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
   requirementWrite:
@@ -805,7 +808,7 @@ function linksReported(
   return linked(p, records, had, add, false);
 }
 /** All the owner says of a requirement, but for its state, to tell a change from none. */
-const factsOf = ({ title, statement, criteria, for: who, capability, ref }: Requirement) =>
+export const factsOf = ({ title, statement, criteria, for: who, capability, ref }: Requirement) =>
   JSON.stringify([title, statement, criteria.map((c) => [c.n, c.text]), who, capability, ref]);
 type RequirementCommand = Extract<
   WorkCommand["action"],
@@ -1952,7 +1955,11 @@ function update(
       // A Review is approved only while it is open on work in Review (B60).
       if (r.kind === "review" && current.stage !== "Review")
         throw refused("invalid", why.reviewMoved);
-      plainText(a.note);
+      plainText(a.note, a.against);
+      // Only who looks at the work of another advises on it, and the owner needs no advice of theirs.
+      const advises = r.kind === "review" && !!me && maySettle(r, me);
+      if (a.against && !advises) throw refused("invalid", why.adviceOwn);
+      const note = a.against ? withAdvice(a.against, a.note) : a.note;
       if (r.kind === "decide") {
         const d = r.raise.decide;
         if (!d) throw new WorkError("invalid");
@@ -2026,7 +2033,7 @@ function update(
               ...item,
               check: { kind: "review" as const, for: reviewersIn(left) },
             },
-            note: a.note,
+            note,
             resolve: [over ?? { id: r.id, outcome: "approved" }],
           },
         ];
@@ -2042,7 +2049,7 @@ function update(
             ...item,
             check: onward ? { kind: "review" as const, for: [] } : { kind: "verify" as const },
           },
-          note: a.note,
+          note,
           resolve: [over ?? { id: r.id, outcome: "approved", next: requestId }, ...ends],
           raise: onward
             ? reviewAfter(p, current.id, requestId, client)

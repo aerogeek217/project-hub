@@ -64,7 +64,7 @@ import { claudeEntry, localFolders, localReader } from "../../packages/platform/
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
-import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { readPicture } from "../../packages/sqlite/pictures";
 import { AgentRules } from "./agentRules";
 import {
   agentName,
@@ -79,10 +79,12 @@ import {
 } from "./agents";
 import { approvalDesk } from "./approvals";
 import { background, trayPixels } from "./background";
+import { backupDesk } from "./backups";
 import { commitsSource } from "./commits";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
+import { findDesk } from "./find";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { joinedDesk } from "./joined";
@@ -91,10 +93,13 @@ import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { newsTo } from "./news";
 import { placeDesk } from "./places";
+import { planDesk } from "./planExport";
 import { chooseProfile, profileTitle } from "./profile";
+import { programIn, runProgram } from "./programs";
 import { projectsDesk, saveReply } from "./projects";
 import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
+import { askOwner } from "./question";
 import { readPlaceApart } from "./readApart";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
@@ -104,6 +109,19 @@ import { savedStates } from "./states";
 import { type SyncDesk, syncDesk } from "./sync";
 import { syncSwitch } from "./syncSwitch";
 import { workflowStore } from "./workflow";
+
+// Another app may have meant to start one of Hub's programs and not Hub (PH-146). This comes first, so
+// that the Hub that is open hears nothing of it, and before anything of a profile is read.
+const program = programIn(
+  process.argv,
+  app.isPackaged ? process.resourcesPath : __dirname,
+  process.defaultApp ? 2 : 1,
+);
+if (program) {
+  if ("run" in program) process.exit(runProgram(program.run));
+  console.error(program.wrong);
+  process.exit(1);
+}
 
 const smoke = process.argv.includes("--smoke");
 /** What a smoke run chooses in place of the system's window: a folder of its own (B145). */
@@ -122,7 +140,7 @@ if ("error" in chosen) {
   app.setPath("sessionData", folder);
 }
 // On Windows the browser in Electron would look for a proxy on the local network as Hub starts, though
-// nothing goes through it: what Hub asks of GitHub or an AI service goes through Node (B90, S01).
+// nothing goes through it: what Hub asks of GitHub or an AI service goes through Node (B90).
 app.commandLine.appendSwitch("no-proxy-server");
 // Electron looks for the dictionary as soon as there is a session, so it is there before that (B90).
 const ownSpelling = process.platform !== "darwin";
@@ -162,15 +180,25 @@ app
       (projectId) => there(projectId),
       () => [ownHome],
     );
+    // Where backups go, which the owner chooses for this computer (PH-158). Never a client method.
+    let pickFolder: () => Promise<string | undefined> = async () => undefined;
+    const backups = backupDesk({
+      ...{ path, profile: app.getPath("userData"), differs: store.doubt },
+      choose: () => pickFolder(),
+      open: shell.openPath,
+    });
     if (!smoke) {
       const schedule = () =>
-        dailyBackup(path, store.doubt).catch(() =>
-          dialog.showErrorBox(
-            "Hub couldn't make today's backup",
-            "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
-          ),
-        );
-      await schedule();
+        backups
+          .daily()
+          .catch(() =>
+            dialog.showErrorBox(
+              "Hub couldn't make today's backup",
+              "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
+            ),
+          );
+      // The window doesn't wait for a slow disk or a large catalog. The backup goes on beside it.
+      await Promise.race([schedule(), new Promise((done) => setTimeout(done, 3000))]);
       setInterval(schedule, 3600000).unref();
     }
     app.once("will-quit", () => store.close());
@@ -189,12 +217,16 @@ app
       width: 1240,
       height: 840,
       show: !smoke,
+      // A smoke run shows its window at times, and nobody is to see it.
+      ...(smoke ? { opacity: 0, skipTaskbar: true } : {}),
       autoHideMenuBar: true,
       webPreferences: {
         preload: join(__dirname, "preload.cjs"),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        // Behind other windows the page's timers would run once a second.
+        backgroundThrottling: !smoke,
       },
     });
     // Each part of Hub below tidies up once when the window closes. With Electron's own listener
@@ -205,10 +237,6 @@ app
     store.onSaved(() => news());
     // The page's own title would hide which profile this window shows.
     win.on("page-title-updated", (event) => event.preventDefault());
-    app.on("second-instance", () => {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     function authorize(event: IpcMainInvokeEvent) {
@@ -226,6 +254,12 @@ app
     // What the page has yet to save holds the window (B60), and closing it may leave Hub open, if
     // the owner chose that (B118). It hears of a close after the one above.
     let windowSeen = (_seen: boolean) => {};
+    // A smoke run may be on a computer where somebody works, so it stays behind what they do (PH-146).
+    if (smoke) {
+      win.show = win.showInactive;
+      win.focus = () => {};
+      win.setIgnoreMouseEvents(true);
+    }
     const stay = background({
       win,
       app,
@@ -256,7 +290,7 @@ app
     // ADR 0066). Only the copy the owner uses every day listens: no preview, test or smoke run.
     const openLink = linksToPage(win.webContents, () => {
       stay.show();
-      if (process.platform === "darwin") app.focus({ steal: true });
+      if (process.platform === "darwin" && !smoke) app.focus({ steal: true });
     });
     const links = linkDesk({
       profile,
@@ -322,13 +356,11 @@ app
       },
       confirm: async ({ message, detail, yes }) => {
         if (smoke || win.isDestroyed()) return false;
-        const result = await dialog.showMessageBox(win, {
-          ...{ type: "warning", message, detail },
+        const result = await askOwner(win, {
+          ...{ message, detail },
           buttons: yes ? ["Cancel", yes] : ["Close"],
-          defaultId: 0,
-          cancelId: 0,
         });
-        return result.response === 1;
+        return result === 1;
       },
     });
     await answering.open();
@@ -377,7 +409,10 @@ app
     // whether the page is still there before it writes (B64). The cleanup runs while the window
     // is open, never in a smoke run.
     const hubRoot = evaluationRoot(home, title);
-    const pictures = pictureDesk({ root: hubRoot, catalog: store, through });
+    const pictures = pictureDesk({
+      ...{ root: hubRoot, catalog: store, through },
+      elsewhere: (id, revision) => syncing?.wroteThere(id, revision),
+    });
     if (!smoke) pictures.start();
     win.once("closed", () => pictures.stop());
     ipcMain.handle("portfolio:images", async (event, ...args) => {
@@ -468,7 +503,7 @@ app
       },
       agents: (ids) => agentsHere(agents.status().grants, ids, store.sync.aliasFor),
       rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
-      backup: async () => void (await saveBackup(path, "manual", store.doubt)),
+      backup: async () => void (await backups.save()),
       removed: joined.removed,
       heard: joined.heard,
       changed: () => news(),
@@ -516,15 +551,12 @@ app
         authorize: () => authorize(event),
         confirm: async ({ message, detail, yes }) => {
           if (smoke) return false;
-          const answer = await dialog.showMessageBox(win, {
-            type: "question",
+          const answer = await askOwner(win, {
             message,
             detail,
             buttons: ["Cancel", yes],
-            defaultId: 0,
-            cancelId: 0,
           });
-          return answer.response === 1;
+          return answer === 1;
         },
         choose: async (kind) => {
           if (smoke) return undefined;
@@ -569,16 +601,13 @@ app
         if (args.length !== 1) throw Error("Invalid request");
         const result = await run(args[0], async ({ message, detail, yes }) => {
           if (smoke) return false;
-          const answer = await dialog.showMessageBox(win, {
-            type: "question",
+          const answer = await askOwner(win, {
             message,
             detail,
             buttons: ["Cancel", yes],
-            defaultId: 0,
-            cancelId: 0,
           });
           authorize(event);
-          return answer.response === 1;
+          return answer === 1;
         });
         authorize(event);
         return result;
@@ -589,12 +618,9 @@ app
       if (args.length !== 1) throw Error("Invalid request");
       const result = await switches.request(args[0], async ({ message, detail, answers }) => {
         if (smoke) return undefined;
-        const answer = await dialog.showMessageBox(win, {
-          ...{ type: "question", message, detail },
-          ...{ buttons: ["Cancel", ...answers], defaultId: 0, cancelId: 0, noLink: true },
-        });
+        const answer = await askOwner(win, { message, detail, buttons: ["Cancel", ...answers] });
         authorize(event);
-        return answer.response > 0 ? answer.response - 1 : undefined;
+        return answer > 0 ? answer - 1 : undefined;
       });
       authorize(event);
       return result;
@@ -640,16 +666,13 @@ app
           const [question = "", ...rest] = text.split("\n");
           const detail = rest.join("\n");
           return ask(agents.gate, event, question, detail, async () => {
-            const choice = await dialog.showMessageBox(win, {
-              type: "question",
+            const choice = await askOwner(win, {
               message: prompt(event, question),
               detail,
               buttons: ["Cancel", "Allow"],
-              defaultId: 0,
-              cancelId: 0,
             });
             event.authorize();
-            return choice.response === 1;
+            return choice === 1;
           });
         },
       });
@@ -710,16 +733,13 @@ app
           async confirm(message, detail, yes = "Allow") {
             return ask(agents.gate, event, message, detail, async () => {
               if (smoke) return false;
-              const result = await dialog.showMessageBox(win, {
-                type: "question",
+              const result = await askOwner(win, {
                 message: prompt(event, message),
                 detail,
                 buttons: ["Cancel", yes],
-                defaultId: 0,
-                cancelId: 0,
               });
               event.authorize();
-              return result.response === 1;
+              return result === 1;
             });
           },
         });
@@ -775,11 +795,25 @@ app
       event.authorize();
       if (args.length || smoke) throw Error("Invalid request");
       try {
-        await saveBackup(path, "manual", store.doubt);
+        await backups.save();
         return true;
       } catch {
         return false;
       }
+    });
+    pickFolder = async () => {
+      const picked = await dialog.showOpenDialog(win, {
+        title: "Choose a folder for Hub's backups",
+        properties: ["openDirectory", "createDirectory", "dontAddToRecent"],
+      });
+      return picked.canceled ? undefined : picked.filePaths[0];
+    };
+    ipcMain.handle("portfolio:backups", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || smoke) throw Error("Invalid request");
+      const reply = await backups.request(args[0]);
+      authorize(event);
+      return reply;
     });
     register("publish", publishAsked(publishing));
     register("checkLocations", async (event, ...args) => {
@@ -806,16 +840,13 @@ app
         },
         async confirm(message, detail, yes = "Allow") {
           return ask(agents.gate, event, message, detail, async () => {
-            const result = await dialog.showMessageBox(win, {
-              type: "question",
+            const result = await askOwner(win, {
               message: prompt(event, message),
               detail,
               buttons: ["Cancel", yes],
-              defaultId: 0,
-              cancelId: 0,
             });
             event.authorize();
-            return result.response === 1;
+            return result === 1;
           });
         },
       };
@@ -879,6 +910,39 @@ app
           return picked.canceled ? undefined : picked.filePaths[0];
         },
       });
+      authorize(event);
+      return reply;
+    });
+    // The owner's search in what is written (PH-107). Renderer only, since it reads every project.
+    const finds = findDesk(store);
+    ipcMain.handle("portfolio:find", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const reply = await finds.request(args[0]);
+      authorize(event);
+      return reply;
+    });
+    // A project's plan as a file (PH-144, ADR 0206). Renderer only, not a client method.
+    const plans = planDesk({
+      ...{ project: store.get, lists: store.preferences, notes: store.notes },
+      discussions: (id) => store.discussions(id),
+      picture: (key) => readPicture(path, key),
+      documents: app.getPath("documents"),
+      async save(at) {
+        const picked = await dialog.showSaveDialog(win, {
+          title: "Save the plan",
+          defaultPath: at,
+          filters: [{ name: "Text (Markdown)", extensions: ["md"] }],
+          properties: ["showOverwriteConfirmation", "createDirectory", "dontAddToRecent"],
+        });
+        return picked.canceled ? undefined : picked.filePath;
+      },
+      show: shell.showItemInFolder,
+    });
+    ipcMain.handle("portfolio:exportPlan", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || smoke) throw Error("Invalid request");
+      const reply = await plans.request(args[0]);
       authorize(event);
       return reply;
     });
@@ -985,8 +1049,7 @@ app
       if (action.type === "grant" && !p) throw Error("Unknown project");
       granting = true;
       try {
-        const choice = await dialog.showMessageBox(win, {
-          type: "warning",
+        const choice = await askOwner(win, {
           message:
             action.type === "session"
               ? `Give ${action.name} full access until you quit Hub?`
@@ -1014,11 +1077,9 @@ app
               : "Anyone who has the access key can use it, and the clipboard's history or sync may keep a copy. Only give it to an agent you trust on this computer. What it reads may go to its AI model.",
           ].join("\n\n"),
           buttons: ["Cancel", action.type === "remember" ? "Add agent" : "Copy access key"],
-          defaultId: 0,
-          cancelId: 0,
         });
         authorize(event);
-        if (choice.response !== 1) return status();
+        if (choice !== 1) return status();
         // The question named the project, and agents write in it all the time (B141).
         if (p && store.get(p.id)?.title !== p.title) throw Error("Changed");
         if (action.type === "remember") {
@@ -1051,7 +1112,7 @@ app
     await win.loadFile(page);
     if (!smoke)
       await leftMove(profile, store.wasMade, (message, detail) =>
-        dialog.showMessageBox(win, { type: "warning", message, detail }),
+        askOwner(win, { message, detail, buttons: ["Close"] }),
       );
     if (smoke) {
       const ok = await win.webContents.executeJavaScript(
@@ -1125,9 +1186,9 @@ app
         for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
           const r=await window.portfolio.githubKeys(input)
           if(r.secure||r.keys.length)return false}
-        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"},{type:"revokeKey",id:"x"},{type:"makeKey",name:"Night shift",level:"owner",projects:[projectId],until:"2027-01-01",connector:false}]
+        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"},{type:"revokeKey",id:"x"},{type:"changeKeys",keys:["x"],add:[projectId],remove:[]},{type:"makeKey",name:"Night shift",level:"owner",projects:[projectId],until:"2027-01-01",connector:false}]
         for(const input of badServer)if(await window.portfolio.server(input).then(()=>true,()=>false))return false
-        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()}]){
+        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()},{type:"changeKeys",keys:["key-"+crypto.randomUUID()],add:[projectId],remove:[]}]){
           const r=await window.portfolio.server(input)
           if(r.secure||r.made||r.at.state!=="none")return false}
         const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})

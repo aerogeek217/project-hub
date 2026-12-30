@@ -209,7 +209,7 @@ describe("something else happens while Hub waits for an answer", () => {
       ...{ mode: "stopped", was: "on" },
       why: { doubt: "refused", at: new Date().toISOString() },
     });
-    for (const answer of [ours, theirs, "Don't sync here any more"]) {
+    for (const answer of [ours, theirs, "Continue without syncing"]) {
       good(
         await desk.asks({ type: "settle", projectId: id }, async () => {
           good(await desk.desk.copying.settles.again(id));
@@ -390,7 +390,7 @@ describe("two versions that went apart lead to the owner's choice, and that join
 
   test("after a project went on here by itself and is synced again", async () => {
     const { desk, laptop, id, item } = await apart();
-    good(await settles(desk, id, "Don't sync here any more"));
+    good(await settles(desk, id, "Continue without syncing"));
     await desk.does(id, comment(item, "Desk alone"));
     await laptop.does(id, comment(item, "Laptop meanwhile"));
     good(await desk.asks(start(id), "Start syncing"));

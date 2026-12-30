@@ -38,7 +38,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - **The pages stay up to date** while agents work, also while you write. If an agent changes the issue you're writing about, a line at the end of its page says who changed what. What you save goes on top of that, and Hub asks you only if the same field was changed. If you and an agent both change what an issue waits for, or the files it changes, Hub puts what you added or removed on the newest list. If Hub can't read your projects for ten seconds, a box says how old what you see is, with **Try again**. If it's one project, the box names it.
 - **To make sure that you've seen what you answer,** the buttons wait until you press **Show it** if an agent sends a newer version while you're reading. If it writes more while you type a reply, Hub shows you that first, and you press **Reply** again.
 
-**To search from anywhere,** press **Ctrl+K** or **Cmd+K**. Type a project's name, an issue's number such as `PS-12`, words from a requirement, a doc or a note, or a command such as Settings.
+**To search from anywhere,** press **Ctrl+K** or **Cmd+K**. Type a project's name, an issue's number such as `PS-12`, words from a requirement, a doc or a note, or a command such as Settings. After three letters Hub also looks through what is written in descriptions, decisions, notes and messages, in all projects or in those you have chosen in the bar. What it finds there stands below the rest, with the line that has your words, and opens at the issue or the message. Finished work is in it too. If nothing has all of your words, Hub shows what has some and says so.
 
 - `PS-` lists that project's issues, newest first. `12` or `#12` finds that number in every project. Old numbers keep working after you change the letters in front of them.
 - From three letters it also finds docs in linked folders, but only of projects whose **Docs** you opened since Hub started, and of the open one.
@@ -66,6 +66,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 **A review** tells you what changed, how to test it, what you should see and where to get it. If that is a web page, a PDF or a picture on this computer, **Open** opens it. For any file you can also copy its path or see it in its folder.
 
 - **Approve and close** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve with follow-ups…** also adds new issues, one per line.
+- If an agent that looked at the work first thinks you shouldn't approve it, a box at the top says why. You can still approve, and Hub asks once more.
 - **Send back to fix…** asks what went wrong, sends the work back and files a bug under it. The next review lists those bugs.
 - If an agent asked you something about the work, also in a message on the issue, a yellow box shows the question, and you can approve once you've answered it. The same goes when you set the work to Done yourself. Under a question that Hub found in the agent's text you can also select **This needs no answer**. One in the messages you answer, or you choose **Close topic…** there. The agent gets your answer either way. If Hub can't look for questions just then, it changes nothing and has **Try again**. If the messages of a project are damaged, there is also a button to go on without them, such as **Approve anyway**. Your Inbox then names the project, since questions from there may be missing.
 - If other reports were merged into the work, the review shows them, so you can try those too.
@@ -76,7 +77,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good, without hidden data such as where a photo was taken. After your answer they are still in the issue's **Details**, under **Pictures**.
 
-**What doesn't wait for you.** An agent can ask another agent to review its work. That reads **In review by Scout**, or whoever it is, and isn't counted. It is at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there's none, it comes to you, is counted and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
+**What doesn't wait for you.** An agent can ask another agent to review its work. That reads **Waiting for Scout to review it**, or **Waiting for another agent to review it** where any may, and isn't counted. It is at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there's none, it comes to you, is counted and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
 **To review something yourself,** select **Require my review** when you add it, or later in its **Details**, under **Assignment**. Then no agent can close it.
 
@@ -107,7 +108,7 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 
 **Which agent?** An agent never approves its own work. Any other agent with full access can, unless you choose one. Give it separate access under **Settings → Agents → Manage access**, and its name is in the list.
 
-- Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
+- Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner to review it**, if that's its name.
 - Where it approves all finished work, it can also [publish](#publish-a-project-for-friends) what you've set up.
 - What it did itself comes to you. If it says that a helper did the work, Hub takes its word and shows you that.
 - If Hub hasn't heard from it for four hours, finished work comes to you and says why.
@@ -134,6 +135,8 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 
 - **Agent subtasks** are hidden. Agents split work into small steps, and Hub shows you only a count, such as "Agent subtasks: 2 of 5 done, 1 blocked". Select **Show agent subtasks** to see them. It counts for the whole app, and is off again when Hub starts.
 - **To format text,** use Markdown in descriptions, notes, documents and what you write about a project. Links show their address and never open, and images show as `[image]`.
+
+**To take a project's plan along,** open its **Details** and choose **Export plan…** at the very end. Hub shows the text first: the open issues in full, what came of the finished ones, the decisions and the requirements. **Save as…** starts in the project's folder, and you can pick another place and name. Pictures you kept and attached files go in a folder next to it. Hub doesn't update the file later, so export it again when you need a newer one. Read it before you share it, since it has everything that you and your agents wrote in it. If the project's repository is public, everybody can read the plan once it is added there.
 
 **To remove a project,** open its **Details**, choose **Remove from Hub…** at the very end, and confirm. Neither you nor agents see the project any longer. An agent that had access to this project alone loses it.
 
@@ -197,7 +200,7 @@ A requirement says what a project must do and how you can tell that it does. The
 
 After you save, **Link an issue** finds work that's already there or adds something new. **Edit** changes the requirement, **Keep for later** puts it off and **Drop** gives it up. After either you can choose **Restore**. If you rewrite one you've already reviewed, it needs your review again, unless you select **Only the wording changed, so my review still counts**.
 
-**To answer a suggestion,** open it in the Inbox. An agent can suggest a requirement or a change to one, and nothing changes until you answer. **Approve the requirement** or **Approve the change** takes it, **Edit…** lets you change it first, and **Drop** or **Keep current text** turns it down. Approving one only agrees on what it says. Nobody starts before there's an issue for it, which you or an agent can add.
+**To answer a suggestion,** open it in the Inbox. An agent can suggest a requirement or a change to one, and nothing changes until you answer. **Approve the requirement** or **Approve the change** takes it, **Edit…** lets you change it first, and **Decline…** turns it down. You can say why, and the agent gets your reason. Approving one only agrees on what it says. Nobody starts before there's an issue for it, which you or an agent can add.
 
 **To review one,** wait until all its work is ready. You get one review for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Approve and close** finishes the work and marks the requirement as met. If something isn't right, select **Not met** beside it or choose **Send back to fix…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
 
@@ -278,7 +281,7 @@ It's also a conversation you can come back to, under **Conversation** when you o
 
 ## Working on issues
 
-**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever someone wrote it. The page stays as it is. An issue you open from there replaces it, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there.
+**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever someone wrote it. The page stays as it is. An issue you open from there replaces it, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there. What agents wrote for each other under a heading "For agents" is collapsed at the bottom of the text.
 
 - **It looks the same wherever you open it,** also from the Inbox. The Inbox is the list of what waits for you.
 - **The colored strip at the top** says where the issue stands: its status, whose turn it is, and one sentence about it, such as "Builder finished this, and you have to review it." Yellow is your turn, blue is an agent's, gray hasn't started, green is done, and red is stuck. If you have nothing to do, it says so.
@@ -287,7 +290,7 @@ It's also a conversation you can come back to, under **Conversation** when you o
 - **The priority, the assignee and the epic** change right below the title. The status in the strip is only a label, and **Move** beside it changes it.
 - **If you leave a message unsent,** a line below the list leads you back to it once the issue leaves your Inbox.
 - **Details** has all that you rarely need: **Edit**, history, questions and reviews, files, pull requests and the assignment. "2 new" on it means that something was done since you last looked.
-- **Full width** gives the issue the whole page, with the conversation beside the work. The same button takes it back. What you typed or selected stays.
+- **Full width**, the button with two arrows, gives the issue the whole page, with the conversation beside the work. The same button takes it back. What you typed or selected stays.
 
 - **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More**, which says what is set there.
 - **Edit** sets the **Assignee**, who is **Working on it** and the **Reviewer**, under **More**. These are only names and start no agent.
@@ -395,25 +398,27 @@ Choose **Docs** in a project's **Details**.
 
 ## Connecting an agent
 
-1. Open **Settings → Agents → Manage access** and enter a name. Use one for each agent.
-2. Choose what it may do. **Full access until you quit Hub** covers every project, so give it only to an agent you trust. **Read one project for 1 hour** and **Edit one project for 1 hour** cover one project, with its issues and messages.
-3. Choose **Add agent…** and confirm in the window that opens. Hub copies a private access key. Give it to the agent as described in [Client setup](CLIENTS.md).
+**To connect Claude, Codex or Antigravity:**
 
-**For the desktop apps of Claude and Codex, and for Antigravity,** choose **Permanent full access (desktop apps)** instead. After you confirm, open **Set up** under the app, choose **Copy setup**, paste that into the app's config and restart the app. It then connects whenever Hub is open, until you choose **Revoke**. See [the steps](CLIENTS.md#desktop-apps-remembered-access).
+1. Open **Settings → Agents → Manage access** and choose the app under **What to connect**. Hub fills in a name, which you can change. Use one for each app.
+2. Choose **Add agent…** and confirm. The steps for that app open under its name.
+3. Choose **Copy setup**, follow the steps and restart the app. Under the name it says **Up to date.** once the app has used Hub.
 
-**To connect Google's Antigravity,** follow these steps. They come from Google's documentation.
+It then connects whenever Hub is open, until you choose **Revoke**. There is no key to paste, and nothing secret in the setup.
 
-1. In Hub, open **Settings → Agents → Manage access**, enter a name such as `Antigravity`, choose **Permanent full access (desktop apps)**, then **Add agent…**, and confirm.
-2. Under the new name open **Set up**, choose **Antigravity** and then **Copy setup**.
-3. In Antigravity, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. If you don't see MCP Servers there, Antigravity is in its **Knowledge Work** layout, which hides them. Choose **Software Engineering** under **Settings → General → Interface Layout** in Antigravity. You can change it back afterwards. The path you copied is the file to open, in any text editor. It's `.gemini/config/mcp_config.json` in your home folder, on a Mac and on Windows. If it isn't there, make it.
-4. If the file is empty, paste and save. If it already lists other servers, add only the `project-hub` part, inside `mcpServers`.
-5. Restart Antigravity. When an agent uses Hub for the first time, Antigravity asks you. Allow Hub's tools, or you will be asked each time.
+**To connect another program,** choose **Another program** and what it may do. **Full access until you quit Hub** covers every project, so give it only to an agent you trust. **Read one project for 1 hour** and **Edit one project for 1 hour** cover one project, with its issues and messages. After you confirm, Hub copies a private access key. Give it to the program as described in [Client setup](CLIENTS.md). It isn't a setup and doesn't belong in an app's settings.
 
-To remove it, choose **Revoke** in Hub and delete the `project-hub` part from that file.
+**In Antigravity** there are two more things to know. They come from Google's documentation.
 
-- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it moves a folder, starts a program or sends a paid request. Its maker may see what it reads.
+- To find the file, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. If you don't see MCP Servers there, Antigravity is in its **Knowledge Work** layout, which hides them. Choose **Software Engineering** under **Settings → General → Interface Layout**. You can change it back afterwards.
+- When an agent uses Hub for the first time, Antigravity asks you. Allow Hub's tools, or you will be asked each time.
+
+**After you update Hub,** restart the agents that were connected, since they keep the tools they started with. Hub names them until you have. If one still needs a restart afterwards, its settings may point to an older copy of Hub: open **Update the connection** under its name and follow the steps there, which replace what is in the app instead of adding it twice.
+
+**To disconnect an app,** choose **Revoke** in Hub and delete the `project-hub` part from its settings.
+
+- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it links a folder, starts a program or sends a paid request. The one thing Hub doesn't ask about first is **Suggest a title**, so agents can't use that. Its maker may see what it reads.
 - **Agent access** shows what is running, and **Recent activity** the last 100 requests. **Revoke** ends the access of one, and **Revoke all** of every one, also if it's permanent. Closing Hub ends all but the permanent ones. What an agent changed stays.
-- After you update Hub, restart the agents that were connected, since they keep the tools they started with.
 
 ### What agents are told
 
@@ -459,7 +464,7 @@ A program's session that Hub can't match to an agent has a separate row. You ans
 
 **Every version stays.** Expand **Version history** to read one, see what differs and choose **Restore this version**. An agent that read an older one is told that it has changed. If Hub was closed in between, it gets the list with the version of each, and is told to read again what differs.
 
-**An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or choose **Keep current text** and say why. How long it is stands beside the buttons, so scroll to the end of a long one.
+**An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or choose **Decline…** and say why. The agent hears of your answer with its next reply from Hub. How long it is stands beside the buttons, so scroll to the end of a long one.
 
 **After you restore a backup,** agents get none of the rules until you've confirmed them. Until then they are told to ask you before they change anything. **Confirm your rules** lists each text that came, with who wrote it last and from when. Open and read them, then choose **Use these rules**. That counts for the ones in the list, word for word. You can say no to an agent's suggestion before that, but not yes. If only the rules of one project are new, agents still get the others.
 
@@ -605,7 +610,7 @@ Put all its installers directly in one folder, such as a .dmg for Mac beside an 
 
 With a small server of yours, a project can be on several of your computers, and agents in the cloud can work on it while they're off. You choose the projects one by one. All others stay on this computer only, and Hub sends nothing about them.
 
-The server is still being tested, and so far it has only a made-up project. Don't sync a real one yet.
+Start with a small project, and wait until it says **Up to date** before you sync the next one.
 
 **To connect your computers,** open Settings and choose **Sync**:
 
@@ -614,16 +619,16 @@ The server is still being tested, and so far it has only a made-up project. Don'
 3. The new computer then asks which other computer is yours. Enter the code that you see on the other one's screen, under **This computer's code**. From then on, what you do on one of them counts on both.
 4. If you have three or more computers, enter each one's code on all the others. A computer that you set up again gets a new code, so enter that one on all the others too. If you miss one and a pause can't reach a computer because of it, Hub tells you on every page.
 
-If you no longer have one of them, press **Remove…** beside its name. Its copies stay on it, but nothing it does counts after that. If it still changed something and another of your computers had already gone on from there, Hub pauses your agents once and says so on every page. Check your lists in Settings and **Escalate to me after** in your projects, and then press **Resume agents**. If a computer that counts hasn't been heard from for two days, Hub says since when.
+If you no longer have one of them, press **Remove…** beside its name. If it left your server by itself and Hub still asks about it, that button is under **Removed**. Its copies stay on it, but nothing it does counts after that. If it still changed something and another of your computers had already gone on from there, Hub pauses your agents once and says so on every page. Check your lists in Settings and **Escalate to me after** in your projects, and then press **Resume agents**. If a computer that counts hasn't been heard from for two days, Hub says since when.
 
-**To sync a project,** turn on **Sync** at the top of its page. The switch is there once this computer is connected to a server. Nothing is sent yet: a window shows what gets sent, what stays here, and in how many texts something looks like a folder or an address. Choose which of your computers get a copy, and whether agents here may do work that comes from the cloud. Then press **Start syncing** and confirm it.
+**To sync a project,** turn on **Sync** at the top of its page. The switch is there once this computer is connected to a server. Nothing is sent yet: a window shows what gets sent, what stays here, and in how many texts something looks like a folder or an address. Choose which of your computers get a copy, and whether agents here may do work that comes from the cloud. Then press **Start syncing** and confirm it. A large project takes a while, and a bar shows how far it is. If the connection is lost, it goes on from where it was.
 
-- **What gets sent:** the issues, their history, notes, messages, attachments and pictures. What your texts said before goes too, and so do all your lists in Settings. Pictures that you kept with an older version of Hub can still have hidden data in them, such as where a photo was taken. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
-- **What stays here:** folders, shortcuts, ideas without a project, and every other project. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
+- **What gets sent:** the issues, their history, notes, messages and attachments. Of the pictures, only covers and the ones that you chose to **Keep**. What your texts said before goes too, and so do all your lists in Settings. Pictures that you kept with an older version of Hub can still have hidden data in them, such as where a photo was taken. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
+- **What stays here:** folders, shortcuts, ideas without a project, every other project and all other pictures, such as the ones you add to a bug. Your other computers say in the picture's place which computer it's on. Open it there and choose **Keep** to see it on all of them. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
 - **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose. When a change hasn't reached your server yet, a line on every page says so.
 - **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**. If that computer has it by itself already and it was changed there, Hub asks first, and makes a backup before it replaces anything.
 
-**When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands, and if it lasts, a line on every page says so too. If Cloudflare's free limit for a day is used up, that line says when syncing goes on. Nothing is lost.
+**When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands, and if it lasts, a line on every page says so too. If Cloudflare's free limit for a day is used up, that line says when syncing goes on. It also tells you when your server only answers with errors. What you did on another computer may be missing then, also that you paused all agents there. Nothing is lost.
 
 **If the connection breaks while something is being saved,** Hub says that it can't tell yet whether that was saved, and finds out by itself later. If it wasn't saved and another computer has changed the project since, Hub doesn't do it again by itself. A line at the top of the project then shows what it was, with its text. Copy the text to enter it again, or remove it.
 
@@ -631,11 +636,13 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 **Work from the cloud.** Agents on this computer leave alone what agents in the cloud hand out, change or ask for until you allow it. Such an issue says so above its description. **Allow it here…** allows what you had before you just then, and what is changed in the cloud later waits again. To allow all of a project, choose it in the project's Details.
 
+**To let agents in the cloud work on your projects,** open **Agent access** on the page Agents and use **Make a key**. Hub shows where the key goes in each app. For another project the agent doesn't need a new key: press **Change projects…** beside it, or say yes when Hub asks you right after a project started to sync. If a key was made or changed on another computer, a line on every page says so. Press **It was me** if you did it.
+
 **To take a project off the server,** turn the switch off. Hub asks what the server keeps: a copy that your other computers and agents in the cloud can read but not change, or nothing. Turn it on again to go on syncing. If the project is on a computer that you no longer have, press **I no longer have it…** on another one. What that computer never sent is missing then.
 
 **If this computer leaves your server,** or you connect it to another one, you can only read the projects that synced with it. Turn off Sync on the page of each, and it goes on here by itself. To sync it with the new server, turn Sync on again after that. On your other computers that are connected to the new server too, use **Get a copy** on the page Projects.
 
-**If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or go on here without syncing. Hub makes a backup before it replaces anything here. This computer's version counts on your other computers too. If one of them has something else, it stops there and asks you.
+**If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or continue without syncing. Hub makes a backup before it replaces anything here. This computer's version counts on your other computers too. If one of them has something else, it stops there and asks you.
 
 **If your server keeps something back,** such as that you removed a computer on another one, Hub says so in a line under the project's menu and takes nothing from the server until it's there. If that takes longer than a few minutes, someone may have got into your server. Then make the same change on this computer too, or turn off Sync for its projects.
 
@@ -658,7 +665,7 @@ An issue has its project's priority unless you give it another.
 
 Hub can ask OpenAI or Claude for a title for an issue, for what a project's details could say, for categories, shared tags or a cover pattern. This costs money and is off until you turn it on. It never plans or builds anything.
 
-1. Open **Settings → AI providers**, select **Use AI**, choose a provider, and enter its model and prices. Set the **Daily request limit** and the **Daily budget (US cents)**. Zero allows none.
+1. Open **Settings → AI providers**, select **Use AI**, choose a provider, and enter its model and prices. Hub starts with gpt-6-luna and claude-haiku-5-5, which are cheap, and with what they cost on December 29, 2026. Compare that with the prices of [OpenAI](https://developers.openai.com/api/docs/pricing) and [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing). Set the **Daily request limit** and the **Daily budget (US cents)**. Zero allows none.
 2. Choose what it may be used for: categories, tags, covers, titles for issues, a project's details. Then **Save settings**.
 3. Turn off clipboard history and sync, copy your key and choose **Paste key**. Hub keeps it encrypted. **Replace key** and **Remove key** change it here, but you have to revoke it with the provider yourself. **Test connection** checks only the key and the model's name, so it doesn't show whether a suggestion would work. It sends none of your data.
 
@@ -668,7 +675,11 @@ Under Import projects, select up to 25 and expand **Categorize selection with AI
 
 **Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it out, and nothing is saved until you save the project. If you choose another folder for a new project, suggestions about the first one go with it.
 
+Providers turn old models off after a while. If you saved the model Hub started with before, Settings says until when it works. The button beside it, **Use** with the name of a newer model, switches to that one and its prices. Nothing changes until you press it.
+
 Many models think before they answer, and you pay for that too. Hub asks for as little of it as it can and allows up to 4,096 tokens for thinking and answer together. The cost Hub shows you first is for all of them, so most requests cost less. If an answer is cut off there, Hub says so and uses none of it. Try again, or choose another model.
+
+When a suggestion fails, Hub says why: the provider refused it, no longer has the model, took longer than a minute, couldn't be reached, or sent something Hub can't use. Each of these counts toward your limits. In the last three cases you may also be charged for it.
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 
@@ -676,9 +687,10 @@ Settings shows today's requests and an estimate of what they cost. The provider'
 
 Hub keeps everything in one file, catalog.sqlite, in `%APPDATA%\Project Hub`.
 
-- **Backups.** Hub makes one a day while it runs, and one before each update that changes the catalog. **Settings → Backup → Back up now** makes one at once. They are in catalog.sqlite.backups beside the catalog. They aren't encrypted, and Hub never deletes one, so watch your disk space.
-- **To be safe if the disk fails,** copy a whole backup folder to another disk now and then, with its `artifacts` folder. Your project files aren't in it.
-- **If the saved state of a project doesn't match its history,** Hub says so at the top of the window. Hub keeps every change of a project, and beside that a shorter copy, the saved state, so that a project with a long history opens quickly. It compares the two after each start and with each backup, and **Settings → Backup → Check now** does it at once. When they differ, nothing is lost: Hub reads that project from its history, which only takes longer. **Rebuild it** makes the saved state anew from the history. If the same project comes up again, the disk may be failing, so copy your backups to another one. If Hub can't read part of the history itself, it says that too, and the project goes on from its saved state. When part of Hub's file is damaged, Hub can't make new backups. Quit Hub, copy its whole folder to another disk, and then restore the last backup as described below. What you did after that backup is only in the copy.
+- **Backups.** Hub makes one a day while it runs, and one before each update that changes the catalog. **Settings → Backup → Back up now** makes one at once. The same page shows which folder they are in, how many there are, how much space they take and when the last one was made, and **Open folder** opens it. They aren't encrypted, and Hub never deletes one, so watch your disk space.
+- **To keep them somewhere else,** such as on another disk, press **Change folder…** there. New backups go to the folder you choose. If it has other files in it, Hub makes a folder named Project Hub backups inside. The ones you had stay where they are, and **Copy to the new folder** copies them too. If one is damaged, Hub copies the others and says how many it couldn't copy. Hub asks first when OneDrive, Dropbox, Google Drive or iCloud uploads that folder. When Hub can't find the folder, because the disk isn't connected for example, or can't save in it, the backup goes to the usual folder, catalog.sqlite.backups beside the catalog, and the page says so until one goes to your folder again. Two computers can use the same folder, since each one makes its own backups there. The backup before an update always goes there. This setting belongs to this computer.
+- **To be safe if the disk fails,** choose a folder on another disk, or copy a whole backup there now and then, with its `artifacts` folder. Your project files aren't in it.
+- **If the saved state of a project doesn't match its history,** Hub says so at the top of the window. Hub keeps every change of a project, and beside that a shorter copy, the saved state, so that a project with a long history opens quickly. It compares the two after each start and with each backup, and **Settings → Backup → Check now** does it at once. When they differ, Hub reads that project from its history, which only takes longer, and **Rebuild it** makes the saved state anew from there. Hub keeps the old one in catalog.sqlite.backups beside the catalog, also when your backups go to another folder, as a file whose name begins with `saved-state` and the project's prefix. Mostly it's the saved state that went wrong, and then nothing is lost. If Hub says that part of the history has probably been damaged, the saved state is the better copy. You can rebuild it all the same. The file then has each entry that isn't the same, with what the history says now and what it said before. Give it to an agent, or correct in Hub yourself what is wrong. If the same project comes up again, the disk may be failing, so copy your backups to another one. If Hub can't read part of the history itself, it says that too, and the project goes on from its saved state. When part of Hub's file is damaged, Hub can't make new backups. Quit Hub, copy its whole folder to another disk, and then restore the last backup as described below. What you did after that backup is only in the copy.
 - **If details about the folders of a project are missing,** Hub says that at the top of the window too. Hub keeps where a project's folders were apart from its history, because that belongs to this computer. When one of these is missing, the Change history still shows that a folder changed, but not which. The folders that are linked now stay as they are, and Hub goes on making backups. Hub looks again after each start, and when you press **Check now** in Settings, and stops saying it once the disk gives the details again. If it doesn't, only a backup from before still has the missing part.
 
 ### Recovery drill
@@ -693,7 +705,7 @@ node dist/service.cjs "$HOME/HubRecovered/catalog.sqlite"
 node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
 ```
 
-To restore an older backup, leave out the second line and use the backup's folder, one with a manifest.json in it, as `$snapshotDir`. Stop at any error. The export is for reading: projects.md has a summary, projects.json all history, planning.json your ideas and saved workflows, rules.json and the `rules` folder your rules and documents for agents, and removed.json says which projects you've removed from Hub, since those are in it too. It is private, and has no pictures.
+To restore an older backup, leave out the second line and use the backup's folder, one with a manifest.json in it, as `$snapshotDir`. It can be in the folder you chose for backups. Stop at any error. The export is for reading: projects.md has a summary, projects.json all history, planning.json your ideas and saved workflows, rules.json and the `rules` folder your rules and documents for agents, and removed.json says which projects you've removed from Hub, since those are in it too. It is private, and has no pictures.
 
 **To use the restored catalog:**
 
@@ -767,6 +779,6 @@ To change a dependency use pnpm, review versions and install scripts, and commit
 
 **Chromium.** If /usr/bin/chromium is missing, run `pnpm exec playwright install chromium`, with `--with-deps` on a bare Linux runner.
 
-**The smoke test.** After a build, run `pnpm exec electron . --smoke`, on Linux without a screen with `--ozone-platform=headless` as well. Exit 0 means that creating, editing and history worked. Some sandboxes keep Chromium from starting. Use a computer that allows its sandbox, and never turn that off.
+**The smoke test.** After a build, run `node tests/start.mjs`, on Linux without a screen with `--ozone-platform=headless` as well. It starts the app with a folder of its own, never with your data. Exit 0 means that creating, editing and history worked, and that nothing was asked of the network. Some sandboxes keep Chromium from starting. Use a computer that allows its sandbox, and never turn that off.
 
 **More to read:** [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md), [contributor guidance](AGENTS.md), [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [screens](UX_SPEC.md), [security](SECURITY.md) and [decision records](docs/adr).

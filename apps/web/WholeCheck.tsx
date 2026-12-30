@@ -55,6 +55,7 @@ import {
   wholeBugs,
 } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
+import { Against, useAgainst } from "./Against";
 import { AnswerForm, More, Slots, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { AlsoShown, CheckShown } from "./CheckShown";
@@ -286,6 +287,9 @@ export function WholeCheck({
   );
   const left = fails ? undefined : stillAsked(asked, draft);
   const reply = replyIn(asked, draft);
+  const titled = (one: string) => nameOf(project, one);
+  const works = requests.map((r) => r.on);
+  const against = useAgainst(project, works, works.length > 1 ? titled : undefined);
   const waits = !!stop || !!left;
   const fail = fails ? wholeFail(project, current, draft) : undefined;
   const goes = goingBack(project, current, draft);
@@ -375,7 +379,10 @@ export function WholeCheck({
     if (under) return;
     if (fails ? !fail || stop === "any" : stop || (adding && (!titles.length || !!unfit))) return;
     if (left) return toQuestion(row.current);
-    if (give(replied(fail ?? wholePass(project, current, draft), reply))) done();
+    const send = () => {
+      if (give(replied(fail ?? wholePass(project, current, draft), reply))) done();
+    };
+    fail ? send() : against.first(send);
   }
 
   return (
@@ -407,6 +414,11 @@ export function WholeCheck({
             </section>
           )}
           {!under && <AsksFirst project={project} asked={asked} draft={draft} update={update} />}
+          <Against
+            project={project}
+            items={works}
+            {...(works.length > 1 ? { name: titled } : {})}
+          />
           {page && (
             <More>
               <PartOfLines project={project} check={current} />
@@ -516,6 +528,7 @@ export function WholeCheck({
         )
       }
     >
+      {against.asking}
       <div className="whole-answer" ref={row}>
         {/* Said once and short, however much changes: what it was stands below, to read. */}
         <p className="sr-only" role="status">
@@ -768,7 +781,7 @@ function Need({
           <NeedTitle project={project} view={view} />
         </h3>
       )}
-      {page && record.statement && <PlainText text={record.statement} />}
+      {page && record.statement && <PlainText own text={record.statement} />}
       {page && record.pending && (
         <p className="whole-proposal">
           <bdi>{view.proposal?.by ?? record.pending.by}</bdi> suggested a change to this. You're

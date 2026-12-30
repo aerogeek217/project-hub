@@ -47,6 +47,12 @@ const counts = (page: Page) => map(page).locator("summary small").first();
 const heading = (scope: Locator) => scope.getByRole("heading", { level: 3 }).first();
 const button = (scope: Locator, name: string) => scope.getByRole("button", { name, exact: true });
 const press = (scope: Locator, name: string) => button(scope, name).click();
+/** The no to a suggestion, with why if there is something to say. */
+async function decline(scope: Locator, why = "") {
+  await press(scope, "Decline…");
+  if (why) await scope.getByLabel(/^Reason for .* \(optional\)$/).fill(why);
+  await press(scope, "Decline");
+}
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/requirements-${name}.png`, fullPage: true });
 /** The page never scrolls sideways. */
@@ -438,8 +444,9 @@ test("the owner drops a proposal and can bring it back (B62)", async ({ page }) 
   d.propose({ title: "Glow brighter" }, "It is dark on stage.", undefined, -50);
   d.propose({ title: "Keep time with a clock" }, "Players asked for it.");
   await open(page, d);
-  await press(await proposal(page, "Glow brighter"), "Drop");
-  await expect(bar(page)).toContainText("You dropped SY-R7.");
+  await decline(await proposal(page, "Glow brighter"), "The stage has light.");
+  await expect(bar(page)).toContainText("You declined SY-R7.");
+  expect(d.sent.at(-1)).toMatchObject({ outcome: "drop", note: "The stage has light." });
   // The next proposal opens, to be read before it is answered.
   await expect(titleOf(page)).toHaveText("Keep time with a clock");
   await requirements(page);
@@ -964,11 +971,11 @@ test("the owner answers two proposals quickly, and both are saved (B62)", async 
   await open(page, d);
   const answer = slowly(d);
   await press(await proposal(page, "Fold flat"), "Approve the requirement");
-  await press(await openRow(page, "Keep time with a clock"), "Drop");
+  await decline(await openRow(page, "Keep time with a clock"));
   answer();
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toHaveText([/Charge over USB-C/]);
-  await expect(bar(page)).toContainText(/^\s*You dropped SY-R\d\./);
+  await expect(bar(page)).toContainText(/^\s*You declined SY-R\d\./);
   await expect(bar(page).getByRole("alert")).toHaveCount(0);
   expect(d.sent).toEqual([
     expect.objectContaining({ type: "settle", outcome: "accept" }),
@@ -993,9 +1000,9 @@ test("a double-click on Accept leaves the next proposal for the owner to read (B
   await button(pane(page), "Approve the requirement").hover();
   await page.mouse.down({ clickCount: 2 });
   await page.mouse.up({ clickCount: 2 });
-  // It answered nothing, so the owner can still read this one, and here they drop it.
-  await press(pane(page), "Drop");
-  await expect(bar(page)).toContainText("You dropped SY-R3.");
+  // It answered nothing, so the owner can still read this one, and here they turn it down.
+  await decline(pane(page));
+  await expect(bar(page)).toContainText("You declined SY-R3.");
   expect(d.sent).toEqual(
     ["accept", "accept", "drop"].map((outcome) => expect.objectContaining({ outcome })),
   );
@@ -1050,7 +1057,7 @@ test("a change answered in the Inbox after its form was begun ends that form's d
   await press(await proposal(page, "Stay in tune for an hour"), "Edit…");
   const accept = form(page, "Edit and approve the change to SY-R1");
   await box(accept, "Title").fill("Hold the pitch");
-  await press(await proposal(page, "Stay in tune for an hour"), "Keep current text");
+  await decline(await proposal(page, "Stay in tune for an hour"));
   await expect(bar(page)).toContainText("You kept the current text of SY-R1.");
   await requirements(page);
   await chip(page, "SY-R1").click();

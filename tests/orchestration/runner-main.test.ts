@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,9 +14,10 @@ import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ofWindows } from "../../apps/runner/find";
+import { programEnv } from "../../apps/runner/keys";
 import { endCommand, system } from "../../apps/runner/processes";
 import { emptyState, lockState, writeState } from "../../apps/runner/state";
-import { evilMark, until, type World, world } from "./fixtures/runnerWorld";
+import { evilMark, git, until, type World, world } from "./fixtures/runnerWorld";
 
 /*
  * The runner as the owner starts it (B122): built into one file, as its own process, with made-up
@@ -44,7 +46,11 @@ function begin(
   writeFileSync(file, JSON.stringify({ ...w.settings, ...more }));
   const words = [...under, process.execPath, ...node, script, "--settings", file, ...flags];
   const child = spawn(words[0] ?? "", words.slice(1), {
-    env: { ...process.env, OPENAI_API_KEY: "made-up-value", PROJECT_HUB_KEY: "made-up-value" },
+    // Without this computer's own keys, since the runner names each one that it leaves out.
+    env: {
+      ...programEnv(process.env, false).env,
+      ...{ OPENAI_API_KEY: "made-up-value", PROJECT_HUB_KEY: "made-up-value" },
+    },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const said = { out: "", err: "" };
@@ -62,6 +68,7 @@ test(
   "a dry run says what it would do and leaves nothing, and bad settings start nothing (B122)",
   async () => {
     const w = await world();
+    for (const name of ["GH_TOKEN", "GITHUB_TOKEN"]) vi.stubEnv(name, "made-up-value");
     try {
       const id = w.add();
       const state = join(w.dir, "never made");
@@ -84,6 +91,46 @@ test(
       expect(await nowhere.over).toBe(2);
       expect(nowhere.said.err).toContain("isn't a Git repository");
       expect(w.reports.runs()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test(
+  "a project that can't be used is left out with a reason, and the others start (PH-176)",
+  async () => {
+    const w = await world();
+    try {
+      const id = w.add();
+      const there = w.add({}, w.other);
+      const folder = join(w.dir, "another");
+      cpSync(w.repo, folder, { recursive: true });
+      git(folder, "config", "includeIf.onbranch:x.path", "more");
+      const projects = [
+        { id: w.other, folder },
+        { id: w.id, folder: w.repo },
+      ];
+      const left = `Left out: The runner can't work in project ${w.other}. The project's .git/config has an includeIf, and the runner can't see what that would start. Take it out of there first. Once that's right, start the runner again.`;
+      const dry = begin(w, ["--dry-run"], { projects });
+      expect(await dry.over, dry.said.err).toBe(0);
+      expect(dry.said.out).toContain(left);
+      expect(dry.said.out).toContain("1 project, at most");
+      expect(dry.said.out).toContain(`${w.key(id)}: would start a worker (claude)`);
+      expect(dry.said.out).toContain(
+        `${w.key(there, w.other)}: would not start, because its project is left out for now.`,
+      );
+      w.everyone({ exit: 1 });
+      const real = begin(w, ["--once", "--for", "1h"], { projects });
+      expect(await real.over, real.said.err).toBe(0);
+      expect(real.said.out).toContain(left);
+      expect(w.reports.runs()).toMatchObject([{ item: id, state: "failed" }]);
+      // Without any project there is nothing to do.
+      const none = begin(w, ["--no-limit"], { projects: projects.slice(0, 1) });
+      expect(await none.over).toBe(2);
+      expect(none.said.err).toContain("has an includeIf");
     } finally {
       await w.close();
     }
@@ -180,6 +227,37 @@ test(
       expect(once.said.out).toContain("ended with an error");
     } finally {
       for (const { child } of started) child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test(
+  "its last lines name what an agent left running, which goes on (PH-120)",
+  async () => {
+    const w = await world();
+    let left: number[] = [];
+    try {
+      const id = w.add();
+      w.everyone({ apart: true, exit: 0 });
+      const { over, said } = begin(w, ["--once", "--for", "1h"]);
+      const code = await over;
+      const [run = ""] = w.reports.runs().map((r) => r.run);
+      left = JSON.parse(readFileSync(join(w.plans, `${run}.apart`), "utf8")) as number[];
+      const [own, lost] = left;
+      const last = said.out.trim().split("\n");
+      expect(last.pop()).toMatch(/ Stopped\.$/);
+      // This computer may have others that nobody can tell from it.
+      expect(last.pop()).toMatch(new RegExp(`can't tell whether an agent .*\\(${lost}\\)`));
+      if (process.platform === "win32") {
+        const its = `${w.key(id)}: node.exe (${own}), which its agent started, is still running.`;
+        expect(last.pop()).toContain(`${its} To end it, type: taskkill /F /T /PID ${own}`);
+        expect(code).toBe(1);
+      }
+      for (const pid of left) expect(await system.startedAt(pid)).toBeTypeOf("number");
+    } finally {
+      for (const pid of left) process.kill(pid, "SIGKILL");
       await w.close();
     }
   },

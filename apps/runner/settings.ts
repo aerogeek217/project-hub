@@ -76,7 +76,11 @@ export type Program = {
   atOnce: number;
   model?: string;
 };
-export type Settings = Omit<Read, "services"> & { services: Partial<Record<Service, Program>> };
+export type Settings = Omit<Read, "services"> & {
+  services: Partial<Record<Service, Program>>;
+  /** Projects that can't be used as they are. Nothing starts there, and agents may still work in them. */
+  leftOut?: Read["projects"];
+};
 export type ProjectSettings = Settings["projects"][number];
 
 /** Something the owner has to change. Its message is a whole sentence for them. */
@@ -238,9 +242,13 @@ export function readSettings(path: string): Settings {
 }
 
 /** Where agents work and leave files, so no program is ever taken from there by its name (B212). */
-export const workFolders = ({ state, projects }: Pick<Settings, "state" | "projects">) => [
+export const workFolders = ({
   state,
-  ...projects.map((p) => p.folder),
+  projects,
+  leftOut = [],
+}: Pick<Settings, "state" | "projects" | "leftOut">) => [
+  state,
+  ...[...projects, ...leftOut].map((p) => p.folder),
 ];
 
 /** The service and the grant a role runs with, or nothing when it isn't set up. */

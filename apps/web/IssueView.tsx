@@ -78,6 +78,7 @@ import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { type CameBy, IdeaView } from "./IdeaView";
 import { IssueTalk, type TalkAim } from "./IssueTalk";
+import { IssueText } from "./IssueText";
 import { Markdown } from "./Markdown";
 import { AnswerFirst, OpenAsks, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { BugPictures } from "./Pictures";
@@ -245,7 +246,9 @@ export function IssueView({
       {item.suggestion === "dismissed" && (
         <EntryStanding project={project} item={item} send={send} select={select} />
       )}
-      {item.description && <Markdown className="panel-text" text={item.description} />}
+      {item.description && (
+        <IssueText item={item} show={(text) => <Markdown className="panel-text" text={text} />} />
+      )}
       <BugPictures project={project} item={id} />
       {page}
       {idea ? (
@@ -1118,7 +1121,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
           );
         }
         const { at, work, revision } = entry;
-        const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
+        const { text, names } = entrySaid(entry, (one) => nameOf(project, one), undefined, project);
         const wrote = noteOf({ revision, note: work.note });
         return (
           <article key={revision}>

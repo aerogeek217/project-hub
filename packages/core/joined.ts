@@ -42,17 +42,17 @@ export const named = (name: string): string => quoted(withoutCode(name));
 
 export const joinPrompt = (address: string, name: string) => ({
   message: `Join the server at ${address}?`,
-  detail: `Hub sends it this computer's name, ${named(name)}, and nothing of your projects. Only join a server that you or someone you trust runs, because whoever runs it can read each project that you sync later.`,
+  detail: `Hub sends the server this computer's name, ${named(name)}, but nothing about your projects. Only join a server run by you or someone you trust, because whoever runs it can read every project you sync later.`,
   yes: "Join",
 });
 export const approvePrompt = (name: string, code: string) => ({
   message: `Let ${named(name)} join?`,
-  detail: `From then on it can read and change every project that you sync, as you can here. Only let it in if it's in front of you and shows the code ${code} on its own screen.`,
+  detail: `It will be able to read and change every project you sync, just as you can here. Only let it join if it's in front of you and shows the code ${code} on its own screen.`,
   yes: "Let it join",
 });
 export const confirmPrompt = (name: string, code: string) => ({
   message: `Is ${named(name)} your computer?`,
-  detail: `From then on, what is done on it counts here as done by you, and so does every computer that you confirm on it. Only go on if it's yours and shows the code ${code} on its own screen.`,
+  detail: `If you confirm, Hub on this computer will treat anything done there as done by you. The same goes for every computer you confirm on it. Only confirm it if it's yours and shows the code ${code} on its own screen.`,
   yes: "It's mine",
 });
 /**
@@ -64,13 +64,15 @@ export type OnlyThere = { moved: readonly string[]; unnamed: number; lone: reado
 function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
   const [away, alone] = [moved.length + unnamed, lone.length];
   const more =
-    unnamed === 1 ? "one project that isn't here" : `${unnamed} projects that aren't here`;
+    unnamed === 1
+      ? "one project that isn't on this computer"
+      : `${unnamed} projects that aren't on this computer`;
   const names = nameList([...moved.map(named), ...(unnamed ? [more] : [])], 8);
   const [it, was, there] = away === 1 ? ["it", "was", "this project"] : ["them", "were", "these"];
   return [
     ...(away
       ? [
-          `${upper(names)} ${was} moved to that computer. Your other computers don't have what changed in ${it} since then, and won't get it after this. If you can, move ${there} back first.`,
+          `${upper(names)} ${was} moved to that computer. Your other computers don't have the changes made in ${it} since then, and won't get them after this. If you can, move ${there} back first.`,
         ]
       : []),
     ...(alone
@@ -82,21 +84,33 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
 }
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const nothingThere: OnlyThere = { moved: [], unnamed: 0, lone: [] };
-/** `keys`: so many keys that were made on it are in use. */
-export const removePrompt = (name: string, keys = 0, only = nothingThere) => ({
-  message: `Remove ${named(name)} from the server?`,
+/**
+ * `keys`: so many keys that were made on it are in use, or got a project there where `changed` says
+ * so. `hasLeft`: it isn't in the server any more, as when it left by itself, and only this computer
+ * still has to know that it's out.
+ */
+export const removePrompt = (
+  name: string,
+  keys = 0,
+  only = nothingThere,
+  hasLeft = false,
+  changed = false,
+) => ({
+  message: hasLeft
+    ? `Remove ${named(name)} from your computers?`
+    : `Remove ${named(name)} from the server?`,
   detail: `${onlyThereWords(only)
     .map((one) => `${one}\n\n`)
     .join(
       "",
-    )}It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
+    )}${hasLeft ? "Your server says that it's no longer there. Once you remove it here too, nothing new from it counts, and Hub stops asking you about it." : "From now on, it can't send or receive any changes."} Its copies of your projects stay on it, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? `An agent key that was made${changed ? " or changed" : ""} on it` : `${keys} agent keys that were made${changed ? " or changed" : ""} on it`} will keep working. If you no longer trust that computer, revoke ${keys === 1 ? "that key" : "those keys"} under Agent access.` : ""}`,
   yes: "Remove",
 });
 export const leavePrompt = (last: boolean) => ({
   message: "Leave the server?",
   detail: last
-    ? "Your projects stay on this computer. No other computer has joined, so to come back, someone has to put a new code into the server's settings."
-    : "Your projects stay on this computer. To come back, it needs to be let in again by another one.",
+    ? "Your projects stay on this computer. No other computer has joined, so the only way to come back is to put a new code in the server's settings."
+    : "Your projects stay on this computer. To come back, you'll have to add it again on one of your other computers.",
   yes: "Leave",
 });
 
@@ -104,47 +118,55 @@ export const leavePrompt = (last: boolean) => ({
 export function serverWords(stop: ServerStop, minutes = 0): string {
   const off = Math.abs(minutes);
   return {
-    address: "That isn't the address of a server. It looks like https://hub.example.com.",
+    address: "That isn't a server address. It should look like https://hub.example.com.",
     offline:
       "Hub couldn't reach the server. Check the address and your connection, then try again.",
     strange:
-      "Something answers at that address, but it isn't Hub's server, or it's another version.",
+      "There's something at that address, but it isn't a Hub server, or it's a different version.",
     unclear:
       "Something went wrong on the server, so Hub can't tell whether that worked. Try again.",
-    today: `Today's free limit on Cloudflare is used up. Try again in ${off < 100 ? "an hour or two" : `about ${Math.ceil(off / 60)} hours`}.`,
+    today: `You've reached today's free limit on Cloudflare. Try again in ${off < 100 ? "an hour or two" : `about ${Math.ceil(off / 60)} hours`}.`,
     clock: `This computer's clock is ${off} minutes ${minutes < 0 ? "slow" : "fast"}, so the server doesn't accept what it sends. Set the clock, then try again.`,
     unsealed:
-      "This computer can't join, because Hub has no safe way here to keep its key. That works on macOS and Windows.",
+      "This computer can't join, because Hub has no safe way to store its key here. That works on macOS and Windows.",
     key: "Hub can no longer open this computer's key. That happens when Hub's files came from another computer. Leave the server or stop waiting, then join again.",
     unsaved: "Hub couldn't save that on this computer. Try again.",
-    code: "That isn't a whole code. It has twelve letters and digits.",
+    code: "That code isn't complete. It should have twelve letters and digits.",
     nobody:
       "No computer with that code is asking to join. Check the code, and leave Settings open on the other computer while you do this.",
-    ownCode: "That's the code of this computer. Enter the one that the other computer shows.",
+    ownCode: "That's this computer's code. Enter the one you see on the other computer.",
     noneHas:
-      "None of the computers that joined has that code. Look at the code on the other computer again. If it's the same there, don't go on, because something between the two isn't as it should be.",
+      "None of the computers that have joined has that code. Check the code on the other computer again. If it's the same there, don't continue, because something isn't right between the two.",
     inName:
-      "That code, or most of it, is in a name or title that came from your server, so Hub doesn't take it. That can be chance, or somebody got into your server. Read the code on that computer's own screen. If it's the same there, choose Stop waiting or Leave the server on it, then join again. It gets a new code.",
+      "That code, or most of it, is in a name or title that came from your server, so Hub won't accept it. That may be a coincidence, or someone may have gotten into your server. Read the code on that computer's own screen. If it's the same there, choose Stop waiting or Leave the server on that computer, then join again to get a new code.",
     tooMuch:
-      "Your server has sent so many names and titles that Hub can't check codes any more. Quit Hub and open it again, then try once more. If you see this again soon, somebody may have got into your server. Then choose Leave the server and set up a new one.",
+      "Your server has sent so many names and titles that Hub can no longer check codes. Quit Hub, open it again and try once more. If you see this again soon, someone may have gotten into your server. In that case, choose Leave the server and set up a new one.",
     before:
       "That computer was removed before. Choose Start again on it, and enter the new code that it shows.",
-    many: "Twenty computers have joined, which is the most. Remove one first.",
+    many: "Twenty computers have joined, and that's the limit. Remove one first.",
     crowded:
-      "Too many computers are asking to join right now, so the server takes no more. Try again in a few minutes.",
+      "Too many computers are asking to join right now, so the server won't accept any more. Try again in a few minutes.",
     often:
-      "Twenty computers were let in within a day, which is the most. Look through the list for any that you don't know. To add yours today, put its code into the server's settings as HUB_SETUP_CODE.",
+      "Twenty computers were let in within a day, and that's the limit. Check the list for any you don't recognize. To add yours today, put its code in the server's settings as HUB_SETUP_CODE.",
     gone: "That computer is no longer there.",
     refused: "The server didn't accept that. Try again.",
     left: "This computer has left. Hub couldn't tell the server, so remove it on another computer too.",
     keyNamed: "Another agent has that name already. Choose a different one.",
     keyMisleads: "Other agents would take that name for you or for Hub. Choose a different one.",
-    keyMany: "A hundred keys are in use, which is the most. Revoke one first.",
+    keyMany: "A hundred keys are in use, and that's the limit. Revoke one first.",
     keyOften:
-      "Twenty keys were made within a day, which is the most. Look through the list for any that you don't know, and make yours tomorrow.",
+      "Twenty keys were made within a day, and that's the limit. Check the list for any you don't recognize, and make yours tomorrow.",
     keyEnds: "The last day has to be today or later, and within a year.",
     keyProjects: "One of those projects is no longer on the server. Try again.",
-    keyGone: "That key was revoked or has ended.",
+    keyGone: "That key was revoked or has expired.",
+    keyOlder:
+      "Your server needs a newer version of Hub before you can change a key's projects. Until then, make another key.",
+    keyNone: "A key needs at least one project. If nobody should use it any more, revoke it.",
+    keyFull: "A key can have at most 50 projects.",
+    keyChanges:
+      "Keys got or lost projects two hundred times within a day, and that's the limit. Check the list for changes you don't recognize, and try again tomorrow.",
+    keyMoved:
+      "The projects of that key were just changed on another computer. Look at what it can open now, then try again.",
   }[stop];
 }
 
@@ -187,7 +209,7 @@ export function newComputersText(news: readonly JoinedComputer[]): string {
     ...say(
       news.filter(({ removed }) => removed !== undefined),
       (one) =>
-        `joined your server and ${one ? "was" : "were"} removed again. If that wasn't you, look in Settings at who let ${one ? "it" : "them"} in, and remove that computer.`,
+        `joined your server and ${one ? "was" : "were"} removed again. If that wasn't you, check in Settings which computer let ${one ? "it" : "them"} in, and remove that computer.`,
     ),
   ].join(" ");
 }

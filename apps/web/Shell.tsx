@@ -6,8 +6,10 @@ import {
   ListChecks,
   Search,
   StickyNote,
+  TextSearch,
 } from "lucide-react";
 import {
+  Fragment,
   type ReactNode,
   useContext,
   useEffect,
@@ -19,12 +21,16 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
+import type { FindReply } from "../../packages/contracts/find";
 import type { Item } from "../../packages/contracts/work";
 import type { TalkAt } from "../../packages/core/answers";
+import { dayOf } from "../../packages/core/dates";
+import { itemKeys } from "../../packages/core/keys";
 import { namesOf } from "../../packages/core/names";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
 import { whenName, whenOf } from "../../packages/core/picture";
 import { agentMark, stageText } from "../../packages/core/project";
+import { requirementKey, requirements } from "../../packages/core/requirements";
 import {
   noteSearch,
   type PaletteHit,
@@ -542,6 +548,8 @@ function paletteStage(p: Project, item: Item, places: Parameters<typeof whenName
 
 /** The pause after typing before docs are searched. */
 const docSearchDelayMs = 150;
+/** The same before it goes through all that is written. */
+const textSearchDelayMs = 300;
 /**
  * Ctrl+K palette over projects, items by key or title, docs, notes and safe commands. A
  * command does only what its button does; delete, move, launch and grant actions are never
@@ -557,6 +565,9 @@ export function Palette({
   openDetails,
   openItem,
   searchDocs,
+  searchTexts,
+  chosen,
+  openTopic,
   openDoc,
   openNote,
   openRequirement,
@@ -577,6 +588,11 @@ export function Palette({
    * and the open project, never every project (B66).
    */
   searchDocs?: (query: string) => Promise<DocHit[]>;
+  /** What is written in descriptions, decisions and messages, desktop only (PH-107). */
+  searchTexts?: (query: string) => Promise<FindReply>;
+  /** Whether that looks only in the projects that are chosen. */
+  chosen?: boolean;
+  openTopic?: (p: Project, topic: string, message?: string) => void;
   openDoc?: (p: Project, doc: string) => void;
   /** Hub's own notes, the Knowledge documents, searched in memory. */
   openNote?: (p: Project, note: string) => void;
@@ -594,6 +610,8 @@ export function Palette({
   const [active, setActive] = useState<{ id: string | undefined; for?: string }>();
   const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
   const [searching, setSearching] = useState(false);
+  const [texts, setTexts] = useState<{ query: string } & FindReply>();
+  const [reading, setReading] = useState(false);
   useEffect(() => {
     showDialog(ref.current);
   }, []);
@@ -617,11 +635,32 @@ export function Palette({
       clearTimeout(timer);
     };
   }, [asked, searchDocs]);
+  // What is written is longer to go through, so it waits until the owner stops for a moment.
+  useEffect(() => {
+    setReading(false);
+    if (!searchTexts || asked.length < 3) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      setReading(true);
+      searchTexts(asked)
+        .then(
+          (reply) => live && setTexts({ query: asked, ...reply }),
+          () => live && setTexts({ query: asked, hits: [] }),
+        )
+        .finally(() => live && setReading(false));
+    }, textSearchDelayMs);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [asked, searchTexts]);
   type Row = {
     id: string;
     label: string;
     hint: string;
-    kind: "project" | "requirement" | "doc" | "note" | "command";
+    kind: "project" | "requirement" | "doc" | "note" | "command" | "text";
+    /** The words in what is written, for a result from there. */
+    line?: string | undefined;
     run: () => void;
   };
   const all = useMemo<Row[]>(() => {
@@ -711,6 +750,49 @@ export function Palette({
         kind: c.hint === undefined ? ("command" as const) : ("project" as const),
         run: c.run,
       }));
+    const known = new Set(hits.map(({ id }) => id));
+    const written = (texts?.query === query.trim() ? texts.hits : []).flatMap((h): Row[] => {
+      const p = byId.get(h.project);
+      if (!p) return [];
+      const { at } = h;
+      const date = h.date && dayOf(h.date);
+      const row = (id: string, label: string, run: () => void, also?: string): Row[] => [
+        {
+          ...{ id, label, run, line: h.line, kind: "text" },
+          hint: [p.title, also, date].filter(Boolean).join(", "),
+        },
+      ];
+      if ("item" in at) {
+        const item = workspace(p).items.get(at.item);
+        if (!item || known.has(`i${p.id}:${at.item}`)) return [];
+        const key = itemKeys(p).get(at.item);
+        return row(
+          `t${p.id}:${at.item}:${h.title ?? ""}`,
+          `${key ? `${key} ` : ""}${h.title ?? item.title}`,
+          () => (at.topic && openTopic ? openTopic(p, at.topic, at.message) : openItem(p, at.item)),
+          paletteStage(p, item, prefs),
+        );
+      }
+      if ("requirement" in at) {
+        if (!openRequirement || needs.some(({ id }) => id === at.requirement)) return [];
+        const view = requirements(p).get(at.requirement);
+        if (!view) return [];
+        const label = `${requirementKey(p, view)} ${view.record.title}`;
+        return row(`t${at.requirement}`, label, () => openRequirement(p, at.requirement));
+      }
+      if ("document" in at) {
+        const doc = workspace(p).documents.get(at.document);
+        if (!openNote || !doc || notes.some(({ id }) => id === `n${p.id}:${doc.id}`)) return [];
+        return row(`t${doc.id}`, doc.title, () => openNote(p, doc.id), "Note");
+      }
+      if (!openTopic) return [];
+      return row(
+        `t${at.topic}`,
+        h.title ?? "Message",
+        () => openTopic(p, at.topic, at.message),
+        "Message",
+      );
+    });
     return [
       ...needs.filter((h) => h.exact).map(needRow),
       ...hits,
@@ -718,6 +800,7 @@ export function Palette({
       ...needs.filter((h) => !h.exact).map(needRow),
       ...[...docs, ...notes].slice(0, docRowsShown),
       ...matching,
+      ...written,
     ];
   }, [
     projects,
@@ -728,11 +811,14 @@ export function Palette({
     openDetails,
     openItem,
     found,
+    texts,
+    prefs,
+    openTopic,
     openDoc,
     openNote,
     openRequirement,
   ]);
-  const answer = `${query}\n${found?.query === query.trim()}`;
+  const answer = `${query}\n${found?.query === query.trim()}\n${texts?.query === query.trim()}`;
   const rows = useHeldRows(all, answer);
   const stays = active?.for === undefined || active.for === answer;
   const current = Math.max(
@@ -797,35 +883,51 @@ export function Palette({
       </label>
       <div className="palette-list" role="listbox" id={`${id}-list`} aria-label="Results">
         {rows.map((row, i) => (
-          <button
-            key={row.id}
-            id={`${id}-${i}`}
-            type="button"
-            tabIndex={-1}
-            role="option"
-            aria-selected={i === current}
-            onMouseMove={() => setActive({ id: row.id })}
-            onClick={() => choose(row)}
-          >
-            {row.kind === "command" ? (
-              <Command size={14} />
-            ) : row.kind === "doc" ? (
-              <FileText size={14} />
-            ) : row.kind === "note" ? (
-              <StickyNote size={14} />
-            ) : row.kind === "requirement" ? (
-              <ListChecks size={14} />
-            ) : (
-              <FolderKanban size={14} />
+          <Fragment key={row.id}>
+            {row.kind === "text" && rows[i - 1]?.kind !== "text" && (
+              <small className="palette-group" role="presentation">
+                {texts?.some
+                  ? "Texts with some of these words"
+                  : "In descriptions, decisions and messages"}
+                {chosen ? ", in the projects you've chosen" : ""}
+              </small>
             )}
-            <span>{row.label}</span>
-            <small>{row.hint}</small>
-          </button>
+            <button
+              id={`${id}-${i}`}
+              type="button"
+              tabIndex={-1}
+              role="option"
+              aria-selected={i === current}
+              onMouseMove={() => setActive({ id: row.id })}
+              onClick={() => choose(row)}
+            >
+              {row.kind === "command" ? (
+                <Command size={14} />
+              ) : row.kind === "doc" ? (
+                <FileText size={14} />
+              ) : row.kind === "note" ? (
+                <StickyNote size={14} />
+              ) : row.kind === "text" ? (
+                <TextSearch size={14} />
+              ) : row.kind === "requirement" ? (
+                <ListChecks size={14} />
+              ) : (
+                <FolderKanban size={14} />
+              )}
+              <span>
+                {row.label}
+                {row.line && <span className="palette-line">{row.line}</span>}
+              </span>
+              <small>{row.hint}</small>
+            </button>
+          </Fragment>
         ))}
-        {!rows.length && !searching && <small className="empty-row">Nothing found.</small>}
-        {searching && (
+        {!rows.length && !searching && !reading && (
+          <small className="empty-row">Nothing found.</small>
+        )}
+        {(searching || reading) && (
           <small className="empty-row" role="status">
-            Searching documents…
+            {searching && !reading ? "Searching documents…" : "Searching…"}
           </small>
         )}
       </div>

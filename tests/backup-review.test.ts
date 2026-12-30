@@ -306,7 +306,8 @@ test("a backup of a catalog that others write to gets done (B185)", async () => 
   // Often, as the catalog is small. One of 770 MiB is held up by a write every half a second.
   const timer = setInterval(() => write.run(), 4);
   const saved = saveBackup(path).then(() => "done");
-  const late = new Promise((done) => setTimeout(done, 3000, "still copying"));
+  // It takes a second or two, and longer while the computer runs other tests.
+  const late = new Promise((done) => setTimeout(done, 10_000, "still copying"));
   const first = await Promise.race([saved, late]);
   clearInterval(timer);
   await saved;

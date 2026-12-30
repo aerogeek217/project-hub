@@ -1,12 +1,15 @@
 import { z } from "zod";
+import type { BackupReply, BackupRequest } from "./backups";
 import { type Access, type AccessState, session } from "./clients";
 import type { CommitsRequest, CommitsResult } from "./commits";
 import { keyId } from "./computers";
 import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
+import type { FindReply, FindRequest } from "./find";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { PlaceRequest, PlaceResult } from "./places";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
+import type { PlanReply, PlanRequest } from "./plans";
 import { type Preferences, priorityKey, statusKey } from "./preferences";
 import { standing } from "./takenBack";
 import { type WorkCommand, workEvent } from "./work";
@@ -158,13 +161,15 @@ export type Had = z.infer<typeof had>;
  * A project whose saved state isn't what its history gives (B160). With `lost` it is the details of
  * a folder or a launch that don't fit the history (B104), and nothing can work those out again.
  * With `damaged` the history can't be read, so there is nothing to compare the state with, and the
- * project comes from its state.
+ * project comes from its state. With `changed` the state is as Hub wrote it, so that it is most
+ * likely the history that isn't as it was (PH-141). The project comes from the history all the same.
  */
 const differing = z.strictObject({
   id: z.string(),
   title: z.string(),
   lost: z.literal(true).optional(),
   damaged: z.literal(true).optional(),
+  changed: z.literal(true).optional(),
 });
 export type Differing = z.infer<typeof differing>;
 /**
@@ -290,8 +295,15 @@ export const discoveryResult = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("error"),
     reason: z.enum([
+      // Why a provider was asked for a suggestion and none came: it refused, it doesn't have the model
+      // (PH-105), it took too long, nobody got through to it, or its answer was cut off or nothing
+      // Hub can use (PH-119).
       "provider",
+      "gone",
+      "late",
+      "unreached",
       "cut",
+      "unusable",
       "credential",
       "quota",
       "disabled",
@@ -356,7 +368,12 @@ export interface Portfolio {
   list(had?: Had): Promise<CatalogNews>;
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;
-  backup(): Promise<boolean>;
+  /** Saving a backup, and the folder for them (PH-158); desktop only, not a client method. */
+  backups?(input: BackupRequest): Promise<BackupReply>;
+  /** The owner's search in what is written (PH-107); desktop only, not a client method. */
+  find?(input: FindRequest): Promise<FindReply>;
+  /** A project's plan as a file (PH-144); desktop only, not a client method. */
+  exportPlan?(input: PlanRequest): Promise<PlanReply>;
   /** Whether the saved states are what the histories give (B160); desktop only, not a client method. */
   states?(input: StateRequest): Promise<StateResult>;
   /** Long notes of a history, whole (B160); desktop only, since agents have reads of their own. */

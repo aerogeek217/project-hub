@@ -17,6 +17,8 @@ import {
 } from "../../packages/core/syncShown";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { HowFar } from "./HowFar";
+import { KeyOffer } from "./KeyOffer";
 import { firstClick } from "./press";
 import { useProjectSync } from "./projectSync";
 import { Named } from "./Said";
@@ -76,6 +78,10 @@ export function SyncSwitch({ project }: { project: Project }) {
       >
         {beside && <Named text={beside} name={state.is === "away" ? state.computer : undefined} />}
       </span>
+      <HowFar
+        percent={state.is === "sending" ? state.percent : undefined}
+        label={`Syncing ${project.title}`}
+      />
       {asks && <SyncDialog project={project} actions={actions} close={() => ask(false)} />}
     </div>
   );
@@ -92,6 +98,7 @@ export function SyncLine({ project }: { project: Project }) {
   return (
     <>
       <StateLine project={project} />
+      <KeyOffer project={project} />
       {unsaved.slice(0, unsavedShown).map((one) => (
         <UnsavedLine key={one.id} project={project} one={one} />
       ))}
@@ -255,9 +262,9 @@ function SyncDialog({
         {offer && (
           <>
             <dl>
-              <dt>Gets sent</dt>
+              <dt>What gets sent</dt>
               <dd>{sentWords(offer)}</dd>
-              <dt>Stays here</dt>
+              <dt>What stays here</dt>
               <dd>{staysWords}</dd>
             </dl>
             <p>{alongWords(offer)}</p>
@@ -285,7 +292,7 @@ function SyncDialog({
               ))}
             </fieldset>
             <fieldset>
-              <legend>May agents here do work that comes from the cloud?</legend>
+              <legend>Let agents on this computer do work that comes from the cloud?</legend>
               {[false, true].map((yes) => (
                 <label key={`${yes}`}>
                   <input

@@ -888,7 +888,7 @@ test("a key near its end says so, and one past it is not sent by itself", async 
   const soon = await status();
   expect(soon).toMatchObject({ key: { state: "soon", endsAt } });
   expect(keyWords(soon.key as never)).toBe(
-    "Your GitHub key for demo expires on 1 January 2027. Make a new one and save it.",
+    "Your GitHub key for demo expires on January 1, 2027. Make a new one and save it.",
   );
   clock.now = endsAt;
   pass(0);
@@ -1380,8 +1380,8 @@ test("each way setting up can stop has its line and its next step", () => {
   const say = (state: GithubKey["state"], more = {}) =>
     keyState({ account: "demo", state, ...more });
   expect(say("saved")).toBe("Saved");
-  expect(say("saved", { endsAt })).toBe("Saved, ends 21 March 2027");
-  expect(say("soon", { endsAt })).toBe("Saved, ends 21 March 2027");
+  expect(say("saved", { endsAt })).toBe("Saved, ends March 21, 2027");
+  expect(say("soon", { endsAt })).toBe("Saved, ends March 21, 2027");
   expect(say("ended", { endsAt })).toBe("Has ended");
   expect(say("refused")).toBe("Refused by GitHub");
   expect(say("missing")).toBe("Can't be read");
@@ -1431,7 +1431,7 @@ test("the owner reads one notice at a time, with the way on", () => {
   expect(notice(problem("limited"))).toEqual({ text: problemWords.limited });
   const until = new Date(2026, 11, 22, 14, 20).getTime();
   expect(notice({ problem: { reason: "limited", at: noon, until } })).toEqual({
-    text: "GitHub's hourly limit has been reached. Try again after 14:20.",
+    text: "GitHub's hourly limit has been reached. Try again after 2:20 PM.",
   });
 });
 

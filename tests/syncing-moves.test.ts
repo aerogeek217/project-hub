@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
@@ -610,6 +610,69 @@ describe("the pictures of a project", () => {
     expect(said).toHaveProperty("project");
     return sha(picture);
   }
+
+  test("one that wasn't kept is on the computer it was added on, and the others say so (PH-177)", async () => {
+    const { desk, laptop, id } = await two();
+    const deskOf = (at: On) =>
+      pictureDesk({
+        ...{ root: evaluationRoot(at.dir, "Project Hub"), catalog: at.store },
+        ...{ through: at.desk.through, elsewhere: at.desk.wroteThere },
+      }).request;
+    const [picture, bug] = [png(0x40), crypto.randomUUID()];
+    const report = { id: bug, projectId: id, title: "It sticks", description: "" };
+    await deskOf(desk)({ type: "report", ...report, pictures: [picture] });
+    await laptop.desk.look();
+    await laptop.knows();
+    const about = { projectId: id, request: bug, image: 0 };
+    const sees = async (at: On) => {
+      const seen = await deskOf(at)({ type: "read", ...about });
+      const { type: _, ...rest } = "picture" in seen ? { type: 0, kept: seen.picture.kept } : seen;
+      return rest;
+    };
+    expect(await sees(desk)).toEqual({ kept: "no" });
+    expect(await sees(laptop)).toEqual({ problem: "elsewhere", computer: "Desk" });
+    // Nothing of it left the desk.
+    expect(desk.net.bodies.join().includes(Buffer.from(picture).toString())).toBe(false);
+
+    // The owner keeps it there. The entry comes first, and the picture with the next look.
+    const kept = { ...about, id: crypto.randomUUID(), digest: sha(picture) };
+    expect(await deskOf(desk)({ type: "keep", ...kept })).toHaveProperty("project");
+    laptop.net.before = (request) => {
+      if (request.url.includes("/pictures")) throw brokenConnection();
+    };
+    await laptop.desk.look();
+    expect(await sees(laptop)).toEqual({ problem: "coming" });
+    laptop.net.before = undefined;
+    for (let n = 0; n < 2; n++) await laptop.desk.look();
+    expect(await sees(laptop)).toEqual({ kept: "yes" });
+  });
+
+  test("one of this computer that is gone says so, also once its key is new (PH-177)", async () => {
+    const { desk, laptop, id } = await two();
+    const root = evaluationRoot(desk.dir, "Project Hub");
+    const elsewhere = (of: string, revision: number) => desk.desk.wroteThere(of, revision);
+    const { request } = pictureDesk({
+      ...{ root, catalog: desk.store, through: desk.desk.through, elsewhere },
+    });
+    const adds = async (title: string) => {
+      const bug = crypto.randomUUID();
+      const report = { id: bug, projectId: id, title, description: "" };
+      await request({ type: "report", ...report, pictures: [png(0x40)] });
+      rmSync(root, { recursive: true });
+      return () => request({ type: "read", projectId: id, request: bug, image: 0 });
+    };
+    const reads = await adds("It sticks");
+    const gone = { type: "read", problem: "gone" };
+    expect(await reads()).toEqual(gone);
+    await desk.rejoins(laptop);
+    expect(await reads()).toEqual(gone);
+    // Here alone, what is written isn't on the server, and no computer signed it.
+    const more = await two();
+    good(await more.desk.desk.copying.away(more.id, true));
+    expect(more.desk.desk.wroteThere(more.id, more.desk.get(more.id).revision)).toBeUndefined();
+    await more.desk.does(more.id, comment(more.item, "Alone"));
+    expect(more.desk.desk.wroteThere(more.id, more.desk.get(more.id).revision)).toBeUndefined();
+  });
 
   test("they go once more with a project that comes back after nothing was kept", async () => {
     const { desk, laptop, id, server } = await two();

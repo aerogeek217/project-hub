@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,9 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { initialAI } from "../packages/contracts/discovery";
+import {
+  type Candidate,
+  type Discovery,
+  discovery,
+  initialAI,
+} from "../packages/contracts/discovery";
 import { classify } from "../packages/core/discovery";
-import { fitted } from "../packages/core/suggest";
+import { fitted, oldModel } from "../packages/core/suggest";
 import { readPreview, scan } from "../packages/platform/discovery";
 import { readme } from "../packages/platform/readme";
 import { openCatalog } from "../packages/sqlite";
@@ -68,12 +74,17 @@ test("review ignores instruction text and links, ranks images and imports only t
 
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { ask as askOwner, type Caller, Sessions } from "../apps/desktop/agents";
 import { discoverySession } from "../apps/desktop/discovery";
+import { failure, noSuggestion } from "../apps/web/discoveryWords";
 import type { Location } from "../packages/contracts/locations";
 import { cached } from "../packages/core/discovery";
+import { Gate } from "../packages/core/inbox";
 import { gitStatus } from "../packages/platform/git";
 import { inspectLocation } from "../packages/platform/locations";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { asker } from "./fixtures/agentCalls";
 
 test("offline comparison detects staged, modified and extra files without updating the index or executing config", async () => {
   const cwd = temp();
@@ -325,11 +336,11 @@ test("one-shot housekeeping sends only reviewed inputs and rejects unsafe output
   });
   expect(calls).toBe(1);
   const claude = { ...options, key: () => `sk-ant-${"x".repeat(22)}` };
-  await expect(
-    ask("Claude", [{ title: "Lamp", signals: [] }], claude, p, async () =>
+  expect(
+    await ask("Claude", [{ title: "Lamp", signals: [] }], claude, p, async () =>
       Response.json({ content: [{ type: "text", text: '["../move"]' }] }),
     ),
-  ).rejects.toThrow();
+  ).toEqual({ kind: "error", reason: "unusable" });
 });
 
 test("private branch comparison discloses only the approved target and a one-use token", async () => {
@@ -702,7 +713,7 @@ test("a model that thinks first has room for its answer, and one that is cut off
     expect(used().unconfirmed).toBe(before.unconfirmed + 1);
     // One that only thought and says that it's done gave no answer.
     reply = said(provider);
-    await expect(title()).rejects.toThrow();
+    expect(await title()).toEqual({ kind: "error", reason: "unusable" });
   }
 });
 
@@ -821,9 +832,9 @@ test("a title is suggested once the owner turned titles on and saved a key, and 
 
     // What isn't a title, or has the key in it, never comes through. Each still counts.
     reply = '["The lamp hums"]';
-    expect(await title()).toEqual({ kind: "error", reason: "provider" });
+    expect(await title()).toEqual({ kind: "error", reason: "unusable" });
     reply = JSON.stringify({ title: `Use ${key}` });
-    expect(await title()).toEqual({ kind: "error", reason: "provider" });
+    expect(await title()).toEqual({ kind: "error", reason: "unusable" });
     expect(await title()).toEqual({ kind: "error", reason: "quota" });
     expect(sent).toHaveLength(4);
     expect(await title({ text: "  " })).toEqual({ kind: "error", reason: "invalid" });
@@ -933,7 +944,7 @@ test("a project's details are suggested from its form and its readme, once the o
     const readmes = sent.splice(2).map((one) => JSON.parse(one).readme);
     expect(readmes).toEqual([expect.stringContaining("Fits a pocket."), ""]);
     reply = ["A synth."];
-    expect(await details()).toEqual({ kind: "error", reason: "provider" });
+    expect(await details()).toEqual({ kind: "error", reason: "unusable" });
     expect(await details({ projectId: crypto.randomUUID() })).toEqual({
       kind: "error",
       reason: "changed",
@@ -1096,6 +1107,372 @@ test("one-time bulk folder corrections, exclusion and undo stay inside the scan"
     expect(fresh.report.items.map((c) => c.title)).toEqual(["Firmware", "Firmware", "Firmware"]);
     expect(await adjust("Exclude", id("Clock"))).toMatchObject({ kind: "error" });
     expect(await adjust("Undo")).toMatchObject({ kind: "error" });
+  } finally {
+    db.close();
+  }
+});
+
+test("an agent gets nothing sent that the owner didn't confirm, whatever it asks of discover (PH-106)", async () => {
+  const root = temp();
+  const profile = temp();
+  const git = temp();
+  for (const name of ["Clock", "Lamp", "Radio"]) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, "package.json"), "{}");
+    writeFileSync(join(root, name, "cover.png"), "image");
+  }
+  const db = await openCatalog(":memory:");
+  const keys = { OpenAI: `sk-${"o".repeat(28)}`, Claude: `sk-ant-${"c".repeat(28)}` } as const;
+  let copied = "";
+  let sent = 0;
+  const replies: Record<string, unknown> = {
+    "https://api.github.com/repos/demo/sample": {
+      ...{ full_name: "demo/sample", private: false, default_branch: "main" },
+      ...{ open_issues_count: 3, stargazers_count: 7 },
+    },
+    "https://api.github.com/repos/demo/sample/git/ref/heads/main": {
+      ...{ ref: "refs/heads/main", object: { sha: "b".repeat(40) } },
+    },
+  };
+  const discover = discoverySession(
+    db,
+    async (task) =>
+      task.kind === "scan"
+        ? scan(task.root)
+        : {
+            ...{ branch: "main", state: "Clean" },
+            tracking: { name: "origin", repo: "demo/sample", branch: "main", tip: "a".repeat(40) },
+          },
+    async (url) => {
+      sent++;
+      return Response.json(replies[String(url)] ?? { output: [], content: [] });
+    },
+    {
+      profile,
+      key: () => copied,
+      vault: {
+        encrypt: async (plain) => Buffer.from(plain).reverse(),
+        decrypt: async (bytes) => Buffer.from(bytes).reverse().toString(),
+      },
+    },
+  );
+  const owner = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const settings = {
+    ...{ ...initialAI(), enabled: true, titles: true, details: true },
+    ...{ attempts: 100, dailyCents: 1000 },
+  };
+  await discover({ action: "saveAI", settings }, owner);
+  for (const provider of ["OpenAI", "Claude"] as const) {
+    copied = keys[provider];
+    await discover({ action: "storeKey", provider }, owner);
+  }
+  const { id: projectId } = db.importCandidate(
+    { ...(await inspectLocation(git, "folder")), kind: "git" },
+    { title: "Pocket Synth" },
+  );
+  const at = () => {
+    const p = db.get(projectId);
+    return { projectId, revision: p?.revision, locationId: p?.locations[0]?.id };
+  };
+  const on = () => {
+    const { locationId: _, ...target } = at();
+    return target;
+  };
+  // An agent's request waits in the Inbox, as main has it, and here the owner answers it at once.
+  const gate = new Gate();
+  const sessions = new Sessions(
+    db,
+    (caller: Caller, _method, input) =>
+      discover(input, {
+        authorize: caller.authorize,
+        choose: async () => root,
+        confirm: (message, detail) => askOwner(gate, caller, message, detail, async () => true),
+      }),
+    ...([Date.now, undefined, gate] as const),
+  );
+  const { secret } = await sessions.open({ type: "session", name: "Helper" } as never);
+  const agent = asker(secret);
+  /** What comes of it when the owner says yes to that many questions, and no to all after. */
+  async function call(input: object, yes = Number.POSITIVE_INFINITY) {
+    const had = sent;
+    let asked = 0;
+    let done: Record<string, unknown> | undefined;
+    const reply = agent("desktop", { method: "discover", input }).then((said) => {
+      done = said;
+    });
+    while (!done) {
+      for (const { id } of gate.list())
+        if (asked++ < yes) await gate.approve(id);
+        else gate.deny(id);
+      await Promise.race([reply, new Promise((tick) => setTimeout(tick, 2))]);
+    }
+    return { asked, sent: sent - had, reply: done };
+  }
+  let found: string[] = [];
+  const chosen = (n: number) => found[n] ?? "";
+  const provider = "OpenAI" as const;
+  /** One call of each action, or more where they differ. What changes the settings back is last. */
+  const calls: Record<Discovery["action"], (() => object)[]> = {
+    ai: [() => ({})],
+    saveAI: [() => ({ settings })],
+    testAI: [() => ({ provider }), () => ({ provider: "Claude" })],
+    storeKey: [() => ({ provider: "Claude" })],
+    title: [() => ({ of: "bug", text: "It hums." }), () => ({ of: "idea", text: "A lamp" })],
+    details: [() => ({ title: "Synth", brief: "", nextAction: "", projectId })],
+    design: [() => ({ provider, ...on() })],
+    scan: [() => ({})],
+    arrange: [() => ({ operation: "Undo", ids: [] })],
+    image: [() => ({ candidateId: chosen(0), imageId: chosen(1), approveRender: true })],
+    group: [
+      () => ({ provider, ids: [chosen(0)] }),
+      () => ({ provider, ids: [chosen(0)], feature: "tags" }),
+    ],
+    import: [() => ({ candidateId: chosen(0), selection: { title: "Clock" } })],
+    batch: [() => ({ rows: [{ id: chosen(2) }] })],
+    status: [at],
+    compare: [at],
+    sync: [() => ({ ...on(), repo: "demo/sample" })],
+    unlink: [on],
+    removeKey: [() => ({ provider: "Claude" })],
+    discard: [() => ({})],
+  };
+  try {
+    // Every action there is has to be here, so a new one fails this until somebody thinks of it.
+    const { oneOf = [] } = z.toJSONSchema(discovery, { io: "input" });
+    const all = oneOf.flatMap((one) => {
+      const action = (one as { properties: Record<string, { const?: string; enum?: string[] }> })
+        .properties.action;
+      return action?.enum ?? [action?.const];
+    });
+    expect(all.length).toBeGreaterThan(15);
+    expect(Object.keys(calls).sort()).toEqual(all.sort());
+
+    const seen: Record<string, [asked: number, sent: number]> = {};
+    const ledger = join(profile, "requests-v1.json");
+    for (const [action, inputs] of Object.entries(calls))
+      for (const input of inputs) {
+        const what = { action, ...input() };
+        // However far the owner goes along with it, one no is enough for nothing to go out.
+        const { asked } = await call(what, 0);
+        for (let yes = 0; yes < asked; yes++)
+          expect([action, yes, (await call(what, yes)).sent]).toEqual([action, yes, 0]);
+        const last = await call(what);
+        seen[action] = [last.asked, last.sent];
+        if (action === "scan") {
+          const { result } = last.reply as { result: { report: { items: Candidate[] } } };
+          const [first, , third] = result.report.items;
+          found = [first?.location.id ?? "", first?.images[0]?.id ?? "", third?.location.id ?? ""];
+        }
+        if (action === "title") {
+          expect(last.reply).toMatchObject({ ok: false, reason: "forbidden" });
+          expect(last.reply.why).toContain("Only the owner can ask for a suggested title");
+          expect(existsSync(ledger)).toBe(false);
+        }
+      }
+    // Asked, and then sent. What sends something asks first, and the rest sends nothing.
+    expect(seen).toEqual({
+      ...{ ai: [0, 0], saveAI: [1, 0], storeKey: [1, 0], removeKey: [1, 0], testAI: [1, 1] },
+      ...{ title: [0, 0], details: [1, 1], design: [1, 1], group: [1, 1] },
+      ...{ scan: [0, 0], arrange: [0, 0], image: [0, 0], import: [1, 0], batch: [1, 0] },
+      ...{ status: [1, 0], compare: [2, 1], sync: [1, 1], unlink: [1, 0], discard: [0, 0] },
+    });
+    expect(JSON.parse(readFileSync(ledger, "utf8")).count).toBe(4);
+    // The owner's own button works as before, and asks nothing more.
+    const asks = vi.fn(async () => true);
+    const said = await discover(
+      { action: "title", of: "bug", text: "It hums." },
+      { ...owner, confirm: asks },
+    );
+    expect(said.kind).toBe("error");
+    expect([asks.mock.calls.length, JSON.parse(readFileSync(ledger, "utf8")).count]).toEqual([
+      0, 5,
+    ]);
+  } finally {
+    sessions.close();
+    db.close();
+  }
+});
+
+test("each kind of suggestion says the same of the same problem, and not that a folder is wrong (PH-119)", async () => {
+  const profile = temp();
+  const root = temp();
+  writeFileSync(join(root, "package.json"), "{}");
+  const db = await openCatalog(":memory:");
+  const keys = { OpenAI: `sk-${"o".repeat(28)}`, Claude: `sk-ant-${"c".repeat(28)}` } as const;
+  let copied = "";
+  let answer: (signal: AbortSignal) => Promise<Response> = async () => Response.json({});
+  const { timeout } = AbortSignal;
+  const patience = vi.spyOn(AbortSignal, "timeout");
+  const call = discoverySession(
+    db,
+    async () => scan(root),
+    (_url, init) => answer(init?.signal as AbortSignal),
+    {
+      profile,
+      key: () => copied,
+      vault: {
+        encrypt: async (plain) => Buffer.from(plain).reverse(),
+        decrypt: async (bytes) => Buffer.from(bytes).reverse().toString(),
+      },
+    },
+  );
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const settings = {
+    ...{ ...initialAI(), enabled: true, titles: true, details: true },
+    ...{ attempts: 100, dailyCents: 1000 },
+  };
+  /** Waits until Hub gives up, as a provider that says nothing does. */
+  const silent = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  const text = (said: string) =>
+    Response.json({
+      output: [{ content: [{ type: "output_text", text: said }] }],
+      content: [{ type: "text", text: said }],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  const problems: [string, typeof answer][] = [
+    ["late", silent],
+    [
+      "late",
+      async (signal) =>
+        new Response(new ReadableStream({ pull: () => silent(signal) }), { status: 200 }),
+    ],
+    [
+      "unreached",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+    [
+      "unreached",
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull: (stream) => stream.error(new TypeError("terminated")),
+          }),
+        ),
+    ],
+    ["unusable", async () => text("Sorry, I can't help with that.")],
+    ["unusable", async () => text('{"something":"else"}')],
+    ["unusable", async () => text("7")],
+    ["unusable", async () => Response.json({})],
+    ["unusable", async () => Response.json(null)],
+    ["unusable", async () => new Response("<html>")],
+    ["unusable", async () => new Response(null)],
+    ["gone", async () => Response.json({ error: { type: "not_found_error" } }, { status: 404 })],
+    ["gone", async () => new Response("Not found", { status: 404 })],
+    ["gone", async () => Response.json({ error: { code: "model_not_found" } }, { status: 400 })],
+    ["provider", async () => Response.json({}, { status: 401 })],
+    ["provider", async () => Response.json({}, { status: 529 })],
+  ];
+  try {
+    patience.mockImplementation(() => timeout.call(AbortSignal, 5));
+    for (const provider of ["OpenAI", "Claude"] as const) {
+      copied = keys[provider];
+      await call({ action: "saveAI", settings: { ...settings, preferred: provider } }, p);
+      await call({ action: "storeKey", provider }, p);
+    }
+    const { id: projectId, revision } = db.importCandidate(
+      await inspectLocation(temp(), "folder"),
+      { title: "Lamp" },
+    );
+    const found = await call({ action: "scan" }, p);
+    if (found.kind !== "scan") throw Error("No match");
+    const ids = found.report.items.map((one) => one.location.id);
+    for (const provider of ["OpenAI", "Claude"] as const) {
+      await call({ action: "saveAI", settings: { ...settings, preferred: provider } }, p);
+      // Each of these requests counts, and all of them are more than a day allows.
+      rmSync(join(profile, "requests-v1.json"), { force: true });
+      const kinds = [
+        { action: "group", provider, ids, feature: "categories" },
+        { action: "group", provider, ids, feature: "tags" },
+        { action: "design", provider, projectId, revision },
+        { action: "title", of: "bug", text: "It hums." },
+        { action: "details", title: "Lamp", brief: "", nextAction: "", projectId },
+      ];
+      for (const [i, [reason, does]] of problems.entries()) {
+        answer = does;
+        for (const kind of kinds) {
+          const said = await call(kind, p);
+          // Details may be anything, so an object without them leaves all of it empty.
+          if (kind.action === "details" && i === 5) expect(said.kind).toBe("details");
+          else expect([kind, said]).toEqual([kind, { kind: "error", reason }]);
+        }
+      }
+    }
+    expect(new Set(patience.mock.calls.map(([wait]) => wait))).toEqual(new Set([60_000]));
+  } finally {
+    patience.mockRestore();
+    db.close();
+  }
+  // Whatever may have to be paid says so, and none of it leads to a folder.
+  for (const reason of ["late", "unreached", "cut", "unusable", "gone", "provider"] as const) {
+    const said = failure({ kind: "error", reason }, "Claude");
+    expect(said).toBe(noSuggestion("Claude")[reason]);
+    expect(said).toMatch(/Claude/);
+    expect(said).toMatch(/[Tt]ry again|Choose another model in Settings, under AI providers/);
+    expect(said).not.toMatch(/folder|file/);
+    const free = reason === "provider" || reason === "gone";
+    expect([reason, /still be charged/.test(said)]).toEqual([reason, !free]);
+  }
+});
+
+test("Hub starts with current models, and says of a saved one that its provider turns it off (PH-105)", async () => {
+  const fresh = initialAI();
+  // Both think first, so Hub asks them to do little of it.
+  const { thinksLittle, saveSetting } = await import("../apps/desktop/housekeeping");
+  for (const provider of ["OpenAI", "Claude"] as const) {
+    expect(oldModel(provider, fresh[provider])).toBeUndefined();
+    expect(thinksLittle(provider, fresh[provider].model)).toBe(true);
+  }
+  expect([fresh.OpenAI, fresh.Claude]).toEqual([
+    { model: "gpt-6-luna", input: 0.1, output: 0.5 },
+    { model: "claude-haiku-5-5", input: 0.1, output: 0.5 },
+  ]);
+  const before = { model: "gpt-4.1-mini", input: 0.4, output: 1.6 };
+  const on = (day: string) => new Date(`${day}T09:00`).getTime();
+  expect(oldModel("OpenAI", before, on("2026-12-29"))).toEqual({
+    says: expect.stringMatching(/^OpenAI turns gpt-4\.1-mini off on .*2027.*\. After that,/),
+    now: fresh.OpenAI,
+  });
+  expect(oldModel("OpenAI", before, on("2027-01-13"))?.says).toContain("turns");
+  expect(oldModel("OpenAI", before, on("2027-01-14"))?.says).toMatch(
+    /^OpenAI turned gpt-4\.1-mini off on .*, so Hub gets no suggestions from it\.$/,
+  );
+  // Anthropic has given no day yet, only one before which it won't be.
+  const sonnet = { model: "claude-sonnet-4-6", input: 3, output: 15 };
+  for (const day of ["2026-12-29", "2027-06-01"])
+    expect(oldModel("Claude", sonnet, on(day))).toEqual({
+      says: expect.stringMatching(/^Anthropic has promised to keep claude-sonnet-4-6 only until /),
+      now: fresh.Claude,
+    });
+  // What the owner chose themselves is theirs.
+  expect(oldModel("Claude", { ...sonnet, model: "claude-opus-5-6" })).toBeUndefined();
+  expect(oldModel("Claude", { ...sonnet, model: "gpt-4.1-mini" })).toBeUndefined();
+
+  // Saved settings stay as they were, and the test of the connection says when the model is gone.
+  const profile = temp();
+  const file = join(profile, "housekeeping.json");
+  const saved = { ...fresh, enabled: true, OpenAI: before, Claude: sonnet };
+  saveSetting(file, saved);
+  const db = await openCatalog(":memory:");
+  let status = 404;
+  const call = discoverySession(
+    db,
+    undefined,
+    async () => Response.json({ error: { message: "No such model" } }, { status }),
+    { profile, key: () => `sk-${"o".repeat(28)}` },
+  );
+  const p = { authorize() {}, choose: async () => undefined, confirm: async () => true };
+  try {
+    expect(await call({ action: "ai" }, p)).toMatchObject({ settings: saved });
+    const check = { action: "testAI", provider: "OpenAI" };
+    expect(await call(check, p)).toEqual({ kind: "error", reason: "gone" });
+    status = 401;
+    expect(await call(check, p)).toEqual({ kind: "error", reason: "provider" });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(saved);
   } finally {
     db.close();
   }

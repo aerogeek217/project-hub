@@ -1,5 +1,6 @@
 import type { App, BrowserWindow } from "electron";
 import type { Held } from "../../packages/contracts";
+import { startsProgram } from "./programs";
 
 /**
  * Hub stays open without its window, when the owner wants that (B118, ADR 0065): closing the
@@ -131,7 +132,11 @@ export function background({
   });
   win.on("session-end", quits);
   app.on("activate", show);
-  app.on("second-instance", show);
+  // The owner started Hub again. An app that started one of Hub's programs in a wrong way did not
+  // (PH-146), and a Hub that isn't as new as this one still tells of that.
+  app.on("second-instance", (_event, argv) => {
+    if (!startsProgram(argv)) show();
+  });
   // This is the last to hear of a close: a move of folders comes first, and may have stopped it.
   win.on("close", (event) => {
     if (event.defaultPrevented) {

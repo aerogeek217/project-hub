@@ -1734,11 +1734,13 @@ export function trustingDesk(o: TrustingOptions) {
     const marked = new Map(had.marks.map(({ key, at }) => [key, at]));
     const spokenOf = (about: string) =>
       (statements.get(about) ?? []).filter(({ by }) => all.has(by));
+    /** What the notes on every page name as not confirmed, so each of these has a row here. */
+    const unsettled = new Set([...others().keys()].filter((key) => !all.has(key)));
     // Those that the owner can know go first, since a removed one can have made up any number.
     const own = lists.find(({ by }) => by === me)?.all ?? [];
     const keys = [
       ...new Set([
-        ...[me, ...joined.map(({ key }) => key), ...[...all.keys()].filter(isIn)],
+        ...[me, ...joined.map(({ key }) => key), ...[...all.keys()].filter(isIn), ...unsettled],
         ...[...own.map(({ about }) => about), ...all.keys()],
         ...[...statements.keys()].filter((about) => spokenOf(about).length),
       ]),
@@ -1767,7 +1769,7 @@ export function trustingDesk(o: TrustingOptions) {
       const at = (statements.get(key) ?? [])
         .filter((one) => one.kind === "removes" && removedBy.includes(one.by))
         .map((one) => one.at);
-      const said = all.get(key)?.name || spokenOf(key)[0]?.name;
+      const said = all.get(key)?.name || (spokenOf(key)[0] ?? statements.get(key)?.[0])?.name;
       const confirmedThis =
         confirms?.has(key) ||
         !!statements.get(me)?.some((one) => one.by === key && one.kind === "trusts");
@@ -1778,11 +1780,12 @@ export function trustingDesk(o: TrustingOptions) {
         ...(at.length ? { removedAt: Math.min(...at) } : {}),
         confirmedThis,
         ...(counts === "counts" && !confirmedThis && goesByThis(key) ? { throughOther: true } : {}),
+        ...(counts === "unknown" && unsettled.has(key) ? { unsettled: true } : {}),
         ...(marked.has(key) && key !== me ? { heard: marked.get(key) } : {}),
         leaves: counts === "counts" || counts === "disputed" ? leaves(had, key) : [],
       };
     });
-    const others = computers.filter(({ key }) => key !== me);
+    const rest = computers.filter(({ key }) => key !== me);
     return {
       code: codeFor(me),
       // Of one that is out, or was this one before, there's nothing to confirm.
@@ -1790,9 +1793,9 @@ export function trustingDesk(o: TrustingOptions) {
         joined.some(
           ({ key, removed }) =>
             key !== me && removed === undefined && countsOf(key) !== "removed" && !isFormer(key),
-        ) && !others.some(({ counts }) => counts === "counts"),
+        ) && !rest.some(({ counts }) => counts === "counts"),
       computers,
-      gone: others
+      gone: rest
         .filter(
           ({ key, counts, removedBy }) =>
             counts === "removed" && !removedBy.includes(me) && !had.seen.includes(key),
@@ -1869,6 +1872,19 @@ export function trustingDesk(o: TrustingOptions) {
       return !!said?.projects[id] && !apart(id).some(({ by }) => by === key);
     },
     strange,
+    /**
+     * Whether this computer has that key, or had it before. Once it has said up to where an old one
+     * counts, that's known from its own removal of a computer with its own name.
+     */
+    isOwn(key: string, name?: string): boolean {
+      const had = load();
+      if (!had) return false;
+      const mine = had.lists.find(({ by }) => by === had.key)?.all ?? [];
+      const isOut = mine.some(
+        (one) => one.kind === "removes" && one.about === key && one.name === name,
+      );
+      return key === had.key || had.former.some((one) => one.key === key) || isOut;
+    },
     view,
     shared,
     /**

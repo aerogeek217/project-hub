@@ -6,7 +6,7 @@ import { buildSync } from "esbuild";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ask, Sessions } from "../apps/desktop/agents";
 import { access, tools } from "../packages/contracts/clients";
-import { connectSetup, connectWhere, hostsFor, serverName } from "../packages/core/connect";
+import { connectSetup, connectSteps, hostsFor, serverName } from "../packages/core/connect";
 import { openCatalog } from "../packages/sqlite";
 import { acceptAll } from "./fixtures/requirements";
 
@@ -54,12 +54,13 @@ test("its setup is an entry for mcp_config.json without the key (B147, A04)", ()
       .command,
   ).toBe(windows);
 
-  expect(connectWhere("antigravity", "app")).toContain("~/.gemini/config/mcp_config.json");
-  expect(connectWhere("antigravity", "app", true)).toContain(
+  const steps = (...of: Parameters<typeof connectSteps>) => connectSteps(...of).join(" ");
+  expect(steps("antigravity", "app")).toContain("~/.gemini/config/mcp_config.json");
+  expect(steps("antigravity", "app", { windows: true })).toContain(
     "%USERPROFILE%\\.gemini\\config\\mcp_config.json",
   );
-  expect(connectWhere("antigravity", "folder")).toContain(".agents/mcp_config.json");
-  expect(connectWhere("antigravity", "folder")).toContain("out of Git");
+  expect(steps("antigravity", "folder")).toContain(".agents/mcp_config.json");
+  expect(steps("antigravity", "folder")).toContain("out of Git");
   // Google's documentation names no setup for a single run.
   const ids = (reach: Parameters<typeof hostsFor>[0]) => hostsFor(reach).map((h) => h.id);
   expect(ids("app")).toEqual(["claude", "codex", "claude-code", "antigravity"]);

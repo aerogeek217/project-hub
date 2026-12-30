@@ -6,6 +6,7 @@ import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
 import { projectsDesk } from "../apps/desktop/projects";
 import { instruction } from "../apps/runner/programs";
+import type { Project } from "../packages/contracts";
 import { tools } from "../packages/contracts/clients";
 import { type RulesResult, type RuleText, ruleLimits } from "../packages/contracts/rules";
 import { agentGuide } from "../packages/core/guide";
@@ -21,6 +22,7 @@ import {
   waitsSaid,
 } from "../packages/core/rulesText";
 import { issueStandard } from "../packages/core/standard";
+import { callOwner } from "../packages/platform/channel";
 import { scan } from "../packages/platform/discovery";
 import { asker, calls, plain, type Reply, windowOf } from "./fixtures/agentCalls";
 import { type RemovedHub, removedHub, synthFolder, uuid, word } from "./fixtures/removed";
@@ -515,6 +517,152 @@ test("an agent suggests, keeps to what counts, and hears what came of it (done w
       ...{ ok: false, reason: "conflict" },
       why: expect.stringContaining("at version 2 by now"),
     });
+  });
+});
+
+test("the owner's answer comes with the next reply, once, and wakes an agent that waits (B231, PH-125)", async () => {
+  await hub(async (h) => {
+    h.save(shared, boatyard);
+    const { secret } = await h.sessions.open({ type: "session", name: "Builder" });
+    const other = await h.sessions.open({ type: "session", name: "Scout" });
+    const [ask, elsewhere] = [asker(secret), asker(other.secret)];
+    const at = { projectId: h.synth };
+    const change = { of: "shared", version: 1, may: "- Varnish.", why: "It rains less now" };
+    const id = uuid();
+    await ask("suggest", change, id);
+    await elsewhere("list", at);
+    const waits = async (key: string, looked: number) => {
+      const { revision, history } = h.store.get(h.synth) as Project;
+      const after = `${revision}:${Date.parse(history.at(-1)?.at ?? "")}`;
+      const payload = { ...at, kinds: ["answers"], after, looked };
+      const reply = await callOwner(key, {
+        ...{ schemaVersion: 1, operation: "wait", requestId: uuid(), session: "waits", payload },
+      });
+      return (reply as { news: object[] }).news;
+    };
+    const before = Date.now() - 1;
+    expect(rulesOf(await ask("list", at))).toBeUndefined();
+    expect(await waits(secret, before)).toEqual([]);
+    const answer = { type: "answer", requestId: uuid(), suggestion: id, approve: false, read: 1 };
+    h.put({ ...answer, note: "Only from May" });
+    expect(await waits(secret, before)).toEqual([
+      {
+        about: "your suggestion for the rules of every project",
+        what: "answered, and the tool rules has the answer",
+        by: "Owner",
+      },
+    ]);
+    // Neither an agent that asked for nothing nor one that has looked since hears of it.
+    expect(await waits(other.secret, before)).toEqual([]);
+    expect(await waits(secret, Date.now() + 1)).toEqual([]);
+    const said = (await ask("list", at)).rules as Said & { suggestions?: object[] };
+    expect(said.says).toContain("The owner has answered a suggestion of yours.");
+    expect(said.suggestions).toMatchObject([{ id, state: "kept", note: "Only from May" }]);
+    expect(rulesOf(await ask("list", at))).toBeUndefined();
+    expect(rulesOf(await elsewhere("list", at))).toBeUndefined();
+    // After a yes it comes with the new text.
+    const next = uuid();
+    await ask("suggest", { ...change, may: "- Dive." }, next);
+    h.put({ ...answer, requestId: uuid(), suggestion: next, approve: true });
+    const both = (await ask("list", at)).rules as Said & { suggestions?: object[] };
+    expect(both.text).toContain("Dive");
+    expect(both.suggestions).toMatchObject([{ id: next, state: "approved" }]);
+  });
+});
+
+test("an agent hears what the owner answered to a requirement it suggested, once and with why (B231)", async () => {
+  await hub(async ({ sessions, store, synth, radio }) => {
+    const { secret } = await sessions.open({ type: "session", name: "Builder" });
+    const other = await sessions.open({ type: "session", name: "Scout" });
+    const at = { projectId: synth };
+    const revision = () => store.get(synth)?.revision ?? 0;
+    const ask = asker(secret);
+    const suggest = async (fields: object) => {
+      const reply = await ask("propose", {
+        ...at,
+        expectedRevision: revision(),
+        why: "Asked",
+        ...fields,
+      });
+      expect(reply.ok, String(reply.why)).toBe(true);
+      const work = store.get(synth)?.history.at(-1)?.work;
+      return work?.type === "requirement" ? work.requirement.id : "";
+    };
+    const answer = (id: string, outcome: string, more: object = {}) => {
+      const last = store
+        .get(synth)
+        ?.history.filter(({ work }) => work?.type === "requirement" && work.requirement.id === id);
+      const read = last?.at(-1)?.revision;
+      const asked = last
+        ?.filter(({ work }) => work?.type === "requirement" && work.act === "propose")
+        .at(-1);
+      const accepts = outcome === "accept" ? { read } : {};
+      const action = {
+        type: "settle",
+        id,
+        proposal: asked?.revision,
+        outcome,
+        ...accepts,
+        ...more,
+      };
+      store.work(
+        { projectId: synth, requestId: uuid(), expectedRevision: revision(), action } as never,
+        "desktop-owner",
+      );
+    };
+    const said = async (run = ask, operation = "list", payload: object = at) =>
+      (await run(operation, payload)).suggested as { says: string; answers: object[] } | undefined;
+    const dropped = await suggest({ title: "Glow in the dark" });
+    const taken = await suggest({ title: "Runs for a week" });
+    expect(await said()).toBeUndefined();
+    answer(dropped, "drop", { note: "Nobody sees it at night" });
+    // Neither another project's reply nor another agent has it.
+    expect(await said(ask, "list", { projectId: radio })).toBeUndefined();
+    expect(await said(asker(other.secret))).toBeUndefined();
+    const first = await said();
+    expect(first?.says).toContain(
+      "The owner has answered a suggestion of yours for the requirements.",
+    );
+    expect(first?.answers).toEqual([
+      {
+        requirement: expect.stringMatching(/^SYN-R\d+$/),
+        ...{ title: "Glow in the dark", state: "dropped", note: "Nobody sees it at night" },
+      },
+    ]);
+    expect(await said()).toBeUndefined();
+    answer(taken, "accept");
+    expect((await said(ask, "queue"))?.answers).toMatchObject([{ state: "accepted" }]);
+    // A change to one: a no keeps the text, and a newer suggestion in its place is no answer.
+    const { requirement } = (await ask("requirements", { ...at, id: taken })) as {
+      requirement: { key: string };
+    };
+    await suggest({ of: requirement.key, title: "Runs for two weeks" });
+    answer(taken, "keep");
+    expect((await said())?.answers).toEqual([
+      { requirement: requirement.key, title: "Runs for a week", state: "kept" },
+    ]);
+    // What the owner writes while it waits answers nothing. Only their answer does.
+    const write = (more: object) =>
+      store.work(
+        {
+          ...{ projectId: synth, requestId: uuid(), expectedRevision: revision() },
+          action: { type: "requirement", id: taken, ...more },
+        } as never,
+        "desktop-owner",
+      );
+    await suggest({ of: requirement.key, title: "Runs for three weeks" });
+    write({ fields: { statement: "On one battery." } });
+    write({ state: "deferred" });
+    write({ state: "accepted" });
+    expect(await said()).toBeUndefined();
+    answer(taken, "keep", { note: "A week is enough" });
+    expect((await said())?.answers).toMatchObject([{ state: "kept", note: "A week is enough" }]);
+    // One that is dropped takes the suggestion along.
+    await suggest({ of: requirement.key, title: "Runs for a month" });
+    write({ state: "dropped" });
+    expect((await said())?.answers).toMatchObject([{ state: "dropped" }]);
+    // A session that wasn't there before the answer has nothing to be told.
+    expect(await said(asker(secret, "two"))).toBeUndefined();
   });
 });
 

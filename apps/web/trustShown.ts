@@ -53,6 +53,11 @@ export function rowsOf({ key: me, computers, trust }: JoinedState): Rows {
       ) || "another computer",
   };
 }
+/**
+ * Whether one that is out can still be removed here: nobody signed that it's out, so the notes on
+ * every page go on asking about it, also where it left the server by itself.
+ */
+export const canStillRemove = ({ counts, unsettled }: Row) => counts === "unknown" && !!unsettled;
 /** Whether there is one that the owner could confirm. */
 export const canConfirm = (rows: Rows) => rows.inside.some(({ counts }) => counts === "unknown");
 
@@ -73,7 +78,7 @@ export function rowSays(
     );
     // One that counted here only because of this one, so it's out itself since it removed it.
     if (!isEach)
-      return `Removed on ${who(removedBy)}, which only this one had confirmed. So nothing new from either counts here. If ${who(removedBy)} is yours, confirm it. If it isn't, remove it.`;
+      return `Removed on ${who(removedBy)}, which only this one had confirmed, so nothing new from either counts here. If ${who(removedBy)} is yours, confirm it. If it isn't, remove it.`;
     return `It and ${who(removedBy)} removed each other, so nothing new from either counts here. Remove the one that isn't yours.`;
   }
   if (counts === "removed")
@@ -85,7 +90,7 @@ export function rowSays(
     return "The server says that it was removed, but none of your computers did that.";
   const quiet =
     row.heard !== undefined && now - row.heard > quietAfter
-      ? ` Nothing heard from it since ${dayOf(row.heard)}.`
+      ? ` Hub hasn't heard from it since ${dayOf(row.heard)}.`
       : "";
   return `Confirmed on ${who(confirmedBy.includes(me) ? [me] : confirmedBy)}.${confirmedThis ? "" : " It hasn't confirmed this one yet."}${unlisted}${quiet}`;
 }
@@ -102,7 +107,10 @@ export function outSays(row: Row, all: readonly JoinedComputer[], { who }: Rows)
     return `Removed${at === undefined ? "" : ` on ${dayOf(at)}`}, by ${who(removedBy)}. What was done on it before that still counts.`;
   }
   const on = listed && removedOn(listed, all, dayOf(listed.removed ?? listed.joined));
-  return [on, "Nothing done on it counts here."].filter(Boolean).join(" ");
+  const still = canStillRemove(row)
+    ? "Another of your computers may still count it as yours, so remove it here too."
+    : "";
+  return [on, "Nothing done on it counts here.", still].filter(Boolean).join(" ");
 }
 
 /** Under this computer's own code: where the owner has to enter it. */
@@ -159,8 +167,8 @@ export const leavesTitle = ({ leaves }: Row) =>
   leaves.length === 1 ? "Is this one yours too?" : "Which of these are yours too?";
 export const leavesSays = ({ leaves }: Row) =>
   leaves.length === 1
-    ? "It only counts here from now on if you select it."
-    : "Only those that you select count here from now on.";
+    ? "From now on, it only counts here if you select it."
+    : "From now on, only the ones you select count here.";
 /** Why the owner is asked about it. */
 export const leftBy = (row: Row, was: "confirmed" | "removed") =>
   `Only ${named(row.name)} ${was} it.`;
@@ -169,10 +177,14 @@ export const leftBy = (row: Row, was: "confirmed" | "removed") =>
 export function trustNews(was: ServerStanding, is: ServerStanding): string {
   if (was.state !== "joined" || is.state !== "joined" || !was.trust || !is.trust) return "";
   const before = new Map(was.trust.computers.map(({ key, counts }) => [key, counts]));
+  // Of one that goes from the server as well, `serverNews` says it.
+  const left = new Set(was.computers.filter(({ removed }) => removed).map(({ key }) => key));
   return is.trust.computers
     .flatMap(({ key, name, counts }) => {
       const had = before.get(key);
       if (counts === "counts" && had && had !== "counts") return [`${named(name)} is confirmed.`];
+      if (counts === "removed" && had && had !== "removed" && left.has(key))
+        return [`${named(name)} was removed.`];
       return counts === "unknown" && had === "counts"
         ? [`${named(name)} is no longer confirmed.`]
         : [];
@@ -186,11 +198,11 @@ export function removalSays({ by, at, signed }: Removal, address: string): strin
   if (!signed)
     return [
       `The server at ${address} says that ${who ? `${who} removed this computer` : "this computer was removed"}, but none of your computers confirms that.`,
-      "Your projects are still here. Look on another computer before you join again.",
+      "Your projects are still here. Check on another of your computers before you join again.",
     ];
   return [
     `${who ? `${who} removed this computer` : "This computer was removed"} from the server at ${address}. Hub noticed on ${dayOf(at)}. Your projects are still here.`,
-    `If that wasn't you, remove ${who ?? "the one that did it"} on another computer of yours. To join again, this one gets a new code.`,
+    `If that wasn't you, remove ${who ?? "the computer that did it"} on another of your computers. If you join again, this computer gets a new code.`,
   ];
 }
 /** The same as long as the owner hasn't put it away, for the line above every page. */

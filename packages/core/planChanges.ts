@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { wholeText } from "./checks";
+import { plainWords } from "./plainWords";
 import { fullName, nameOf, planCovers, reworded, writesTo } from "./planPage";
 import { aside, isPlan } from "./plans";
 import { listed, type Request, requests } from "./requests";
@@ -159,7 +160,7 @@ export function planChanges(p: Project, r: Request): PlanChanges | undefined {
   const earlier = isPlan(r) ? answeredBefore(p, r) : undefined;
   if (!earlier) return undefined;
   const [was, is] = [earlier.raise.decide, r.raise.decide];
-  const { lines, changes } = lineChanges(was?.why ?? "", is?.why ?? "");
+  const { lines, changes } = lineChanges(plainWords(was?.why ?? ""), plainWords(is?.why ?? ""));
   const brief = was && was.question !== is?.question ? was.question : undefined;
   return {
     earlier,

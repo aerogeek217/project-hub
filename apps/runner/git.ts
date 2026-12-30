@@ -6,7 +6,7 @@ import { programEnv } from "./keys";
  * filter, no pager, and nothing that fetches or signs in. It gets no keys either.
  */
 /** A path where nothing can ever be, since a program is no folder. */
-const nowhere = `${process.execPath}/none`;
+export const nowhere = `${process.execPath}/none`;
 /** Hooks are in a folder, or since Git 2.54 in the settings. */
 export const gitWords = [
   ...["--no-pager", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${nowhere}`],
@@ -36,12 +36,12 @@ export function gitEnv(): NodeJS.ProcessEnv {
 /**
  * Asks for the filters, and for the hooks that Git 2.54 can only switch off one by one. Their names
  * can be anything. The settings can also include a file on a condition, such as on one branch, and
- * then this doesn't show what counts elsewhere. The answer always has the folder of hooks from above,
- * so an empty one is an error.
+ * then this doesn't show what counts elsewhere. With `attr.tree` Git goes by other .gitattributes than
+ * those of the commit. The answer always has the folder of hooks from above, so an empty one is an error.
  */
 export const askPrograms = [
   ...["config", "--show-scope", "--name-only", "-z", "--get-regexp"],
-  "^(filter|hook|includeif)\\.|^core\\.hookspath$",
+  "^(filter|hook|includeif)\\.|^core\\.hookspath$|^attr\\.tree$",
 ];
 export type Programs = {
   /** The filters that change files. */
@@ -61,6 +61,9 @@ export function programsIn(out: string): Programs {
     if (key.startsWith("includeif.") && /^(?:local|worktree)$/.test(scope))
       why ??=
         "The project's .git/config has an includeIf, and the runner can't see what that would start. Take it out of there first.";
+    if (key === "attr.tree")
+      why ??=
+        "Git's settings have an attr.tree here, and the runner can't write files as Git does with that. Take it out of there first.";
     const [, kind, name, what] = /^(filter|hook)\.(.*)\.([^.]*)$/s.exec(key) ?? [];
     if (name === undefined) continue;
     // `-c` takes what comes after the first of these as the value.
@@ -76,4 +79,5 @@ export function programsIn(out: string): Programs {
   return { filters, off, ...(why ? { why } : {}) };
 }
 /** A name that an agent may have made up, for a line in the owner's terminal. */
-export const shown = (name: string) => name.replace(/[^\x20-\x7e]/g, "?").slice(0, 100);
+export const shown = (name: string, most = 100) =>
+  name.replace(/[^\x20-\x7e]/g, "?").slice(0, most);

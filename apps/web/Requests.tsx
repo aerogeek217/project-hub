@@ -12,6 +12,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
+import { besideAdvice } from "../../packages/core/advice";
 import {
   addMoreWords,
   approveWords,
@@ -54,6 +55,7 @@ import { keptWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { stoppedBy } from "../../packages/core/newer";
 import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
+import { plainWords } from "../../packages/core/plainWords";
 import { isPlan } from "../../packages/core/plans";
 import {
   doneByWords,
@@ -77,6 +79,7 @@ import {
   shares,
 } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
+import { Against, useAgainst } from "./Against";
 import { AnswerForm, InBar, More, useInSheet, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { NewLine, openedAsNew, StopLine } from "./asRead";
@@ -105,13 +108,17 @@ const shown = [600, 12] as const;
 
 /** An agent's text as it was written: no Markdown, links or images. */
 export function PlainText({
-  text,
+  text: written,
   max = shown,
+  own = false,
 }: {
   text: string;
   max?: readonly [chars: number, lines: number];
+  /** The owner wrote it, or it is a wording they approve, so it stays the way it was typed. */
+  own?: boolean;
 }) {
   const [all, setAll] = useState(false);
+  const text = useMemo(() => (own ? written : plainWords(written)), [own, written]);
   const cut = cutText(text, ...max);
   return (
     <span className="req-said">
@@ -140,7 +147,7 @@ export function PlainText({
 export function OwnText({ text }: { text: string }) {
   return (
     <div className="req-own">
-      <PlainText text={text} />
+      <PlainText own text={text} />
     </div>
   );
 }
@@ -149,7 +156,7 @@ export function PlanText({ text }: { text: string }) {
   return (
     <span className="req-said">
       <span className="req-text">
-        <KeyText text={wholeText(text)} />
+        <KeyText text={wholeText(plainWords(text))} />
       </span>
     </span>
   );
@@ -666,9 +673,9 @@ export function Handed({ project, request: r }: { project: Project; request: Req
         <bdi>{by}</bdi>
         {words.slice(by.length)}
       </p>
-      {r.note && (
+      {besideAdvice(r.note) && (
         <Section title={`${by}'s note`}>
-          <PlainText text={r.note} />
+          <PlainText text={besideAdvice(r.note) ?? ""} />
         </Section>
       )}
     </>
@@ -814,6 +821,8 @@ export function VerifyAnswer({
   const leaves = new Set(draft.leave);
   const { titles, unfit } = followUpsIn(draft);
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
+  // A look at closed work approves nothing, so it asks nothing more.
+  const against = useAgainst(project, isSpot(r) ? [] : [item.id]);
   const closes = bugs.open.filter((b) => !leaves.has(b.id));
   const pulls = useOpenPulls(project, [item.id]);
   const stands = useStands(project);
@@ -852,9 +861,11 @@ export function VerifyAnswer({
           const bugged = { id: crypto.randomUUID(), title: bugTitle(bug) };
           if (note) give(replied(failAction(r, note, bugged), reply));
         } else if (left && !news) toQuestion(form.current);
-        else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
+        else if (!item.hold && !news && !(adding && unfit))
+          against.first(() => pass(adding ? titles : []));
       }}
     >
+      {against.asking}
       {item.hold && !inSheet && (
         <p className="req-stopped">
           {item.heldFor
@@ -1014,6 +1025,7 @@ export function WaitAnswer({
   const held = inSheet && !!item.hold;
   const stopped = news ? id : left && `${id}-asked`;
   const says = !item.hold && !stopped && `${id}-next`;
+  const against = useAgainst(project, [item.id]);
   // From a check of the owner's before this one, and an agent's has no fields for it.
   const more = keptWords({ bug: draft.bug, followUps: draft.followUps });
   if (under) return <InBar>{saving}</InBar>;
@@ -1039,9 +1051,11 @@ export function WaitAnswer({
         if (back) {
           if (note) give(replied(returnAction(r, note), reply));
         } else if (left && !news) toQuestion(form.current);
-        else if (!item.hold && !news) give(replied(acceptAction(r), reply));
+        else if (!item.hold && !news)
+          against.first(() => void give(replied(acceptAction(r), reply)));
       }}
     >
+      {against.asking}
       {item.hold && !inSheet && (
         <p className="req-stopped">
           {item.heldFor
@@ -1302,6 +1316,7 @@ function ItemCheck({ project, request: r, item }: Asked) {
     return (
       <>
         <AsksOf project={project} request={r} />
+        <Against project={project} items={[r.on]} />
         {concerns}
         <PartOfLines project={project} check={alone(r)} />
         <WaitAnswer project={project} request={r} item={item} news={news} />
@@ -1310,6 +1325,7 @@ function ItemCheck({ project, request: r, item }: Asked) {
   return (
     <>
       <AsksOf project={project} request={r} />
+      <Against project={project} items={[r.on]} />
       <Handed project={project} request={r} />
       {concerns}
       <PartOfLines project={project} check={alone(r)} main={alongside && !spot} />

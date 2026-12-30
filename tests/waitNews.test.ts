@@ -231,3 +231,22 @@ test("an access to one project is told when nothing it chose can come to it (B18
   const some = await wait(b, `${file}.one`, { kinds: ["work", "messages"], minutes: 1 });
   expect(some.code).toBe(0);
 });
+
+test("the owner's answer to a requirement it suggested wakes an agent, and says why (B231, PH-125)", async () => {
+  const { b, place, since } = await desk();
+  const propose = async (title: string, who = "Claude") => {
+    await b.call(who, "waits", "propose", { title, why: "Players asked." });
+    const { history } = b.store.get(b.project) as Project;
+    const work = history.at(-1)?.work;
+    if (work?.type !== "requirement") throw Error("no requirement");
+    return { id: work.requirement.id, proposal: history.length };
+  };
+  const [clock, glow] = [await propose("Keep time"), await propose("Glow", "Antigravity")];
+  const at = await place();
+  b.owner({ type: "settle", ...glow, outcome: "drop" });
+  expect(await since(at)).toEqual([]);
+  b.owner({ type: "settle", ...clock, outcome: "drop", note: "It has one." });
+  expect(await since(at)).toEqual(["DE-R1: your suggestion was answered, by Owner"]);
+  const { requirement } = await b.call("Claude", "waits", "requirements", { id: "DE-R1" });
+  expect(requirement).toMatchObject({ answer: { note: "It has one." } });
+});

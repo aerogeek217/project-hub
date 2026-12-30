@@ -318,13 +318,7 @@ function PauseAll({
     else say("Your agents are paused.");
   }
   return (
-    <button
-      type="button"
-      className="soft"
-      aria-pressed={paused}
-      disabled={busy}
-      onClick={() => void toggle()}
-    >
+    <button type="button" className="soft" disabled={busy} onClick={() => void toggle()}>
       {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
       {paused ? "Resume agents" : "Pause all agents"}
     </button>

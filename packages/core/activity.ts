@@ -3,9 +3,11 @@ import { helperLimit } from "../contracts/requests";
 import type { RequirementEvent } from "../contracts/requirements";
 import type { Item, ReviewLevel, WorkEvent } from "../contracts/work";
 import type { SessionEvent } from "../contracts/workSession";
+import { adviceGiven, adviceIn, advices } from "./advice";
 import { workerName } from "./agentsPage";
 import { dayOf, moment, zoneOf } from "./dates";
-import { quoted, whoDid } from "./requests";
+import { startOf } from "./notes";
+import { entriesOf, quoted, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
 import { putAwayBy, putsAway, tookBack } from "./undo";
@@ -75,7 +77,9 @@ function asked({ work, actor }: ItemEntry, it: string) {
   const [said] = work.resolve ?? [];
   const { outcome, choice, decision } = said ?? {};
   if (outcome === "approved")
-    return actor === "Owner" ? `approved ${it}` : `reviewed ${it} and said it looks good`;
+    return actor === "Owner"
+      ? `approved ${it}`
+      : `reviewed ${it} and ${adviceIn(startOf(work.note)) ? "advised against approving it" : "said it looks good"}`;
   // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
   if (outcome === "ended") return `left the review of ${it} to you`;
   if (outcome === "dismissed") return `dismissed the question about ${it}`;
@@ -166,18 +170,41 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
   }
 }
 
+/** Who advised against approving the work that an entry closed. */
+function wentAgainst(p: Project, { work: { type, item }, revision }: ItemEntry) {
+  if (item.stage !== "Done" || (type !== "close" && type !== "edit" && type !== "answer"))
+    return [];
+  const all = advices(p, item.id, revision - 1);
+  if (!all.length) return all;
+  // Whatever is written on it later is no new approval.
+  const before = entriesOf(p, item.id).filter((one) => one.revision < revision);
+  return before.at(-1)?.work.item.stage === "Done" ? [] : all;
+}
+
 /**
  * The sentence for an entry about some work, without the full stop, and the names in it, for
- * `Named`. `it` is what the work is called there, and `name` gives the name of other work.
+ * `Named`. `it` is what the work is called there, and `name` gives the name of other work. With `p`
+ * it also says that work was approved though someone advised against that (PH-80).
  */
-export function entrySaid(entry: ItemEntry, name: (id: string) => string, it = "this") {
+export function entrySaid(
+  entry: ItemEntry,
+  name: (id: string) => string,
+  it = "this",
+  p?: Project,
+) {
   const who = whoDid(entry);
   const { type, doneBy, item } = entry.work;
   const helper = doneBy
     ? `. ${who} says ${quoted(doneBy, helperLimit)} ${type === "triage" ? "reported it" : "did the work"}`
     : "";
   const to = type === "handoff" && item.worker ? [workerName(item.worker)] : [];
-  return { text: `${who} ${did(entry, it, name)}${helper}`, names: [who, ...to] };
+  const against = p ? wentAgainst(p, entry) : [];
+  // From a list or the board only the status changes, and that alone wouldn't say what it did.
+  const does = type === "edit" && against.length ? `marked ${it} as done` : did(entry, it, name);
+  return {
+    text: `${who} ${does}${adviceGiven(against)}${helper}`,
+    names: [who, ...to, ...against.map(({ by }) => by)],
+  };
 }
 
 const acts = {
@@ -250,7 +277,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
   }
   if (ofItem(entry)) {
     const { item, type } = entry.work;
-    const { text } = entrySaid(entry, title, quoted(item.title));
+    const { text } = entrySaid(entry, title, quoted(item.title), p);
     if (type !== "assign" || !item.assignment) return text;
     const to = item.assignee ? workerName(item.assignee) : "anyone";
     return `${text}, to ${to} for ${item.assignment.minutes} minutes`;

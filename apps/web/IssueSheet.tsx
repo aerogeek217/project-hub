@@ -5,8 +5,6 @@ import {
   CircleDashed,
   Info,
   Lightbulb,
-  Maximize2,
-  Minimize2,
   Pause,
   TriangleAlert,
   UserRound,
@@ -45,6 +43,7 @@ import { inactiveStatuses } from "../../packages/core/next";
 import { drawnAsIdea, pictureId } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
 import { statusMoves } from "../../packages/core/statusMoves";
+import { talkRows, wroteSince } from "../../packages/core/talkHere";
 import { takenIn, waitsInTriage } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { sentBack } from "../../packages/core/work";
@@ -57,9 +56,11 @@ import { FromCloud } from "./CloudWork";
 import { CommitLine } from "./Commits";
 import { forget, resultIn, useKept } from "./DiscussionForm";
 import { FoldsOf, talkFold, useOpens } from "./Fold";
+import { FullWidth } from "./FullWidth";
 import { type CameBy, IdeaView } from "./IdeaView";
 import { useMoves } from "./IssueMoves";
 import { IssueTalk, type TalkAim, type Wrote } from "./IssueTalk";
+import { IssueText } from "./IssueText";
 import { type Asks, Facts, Folds, type IssueProps, isYou, Part, Rows, Troubles } from "./IssueView";
 import { LeftNote } from "./LeftNote";
 import { Markdown } from "./Markdown";
@@ -438,6 +439,22 @@ function Sheet({
     return !!to && !!openRow;
   };
   useWorkNote(project, item, ended ? undefined : row && requestOf(row));
+  /** What somebody wrote since it was handed in, unless that is what they came for. */
+  const talks = topics.talks?.get(project.id);
+  const newer = useMemo(
+    () => wroteSince(project, item, talkRows(project, talks, id)),
+    [project, item, talks, id],
+  );
+  const [toward, setToward] = useState<{ aim: TalkAim; led: number | undefined }>();
+  const aim = toward && toward.led === talk?.turn ? toward.aim : talk;
+  const turns = useRef(0);
+  function toNewer() {
+    if (newer?.is !== "message") return setDetails(true);
+    // Never a turn that something else led here with.
+    turns.current -= 1;
+    const { topic, message } = newer;
+    setToward({ aim: { topic, message, turn: turns.current }, led: talk?.turn });
+  }
   const Icon = sent ? Check : stands.turn === "On hold" ? Pause : icons[stands.tone];
   const facts = <Facts {...about} sheet when={false} openClaim={openClaim} />;
   return (
@@ -465,23 +482,7 @@ function Sheet({
           <Info size={15} aria-hidden="true" /> {details ? "Back" : "Details"}
           {!details && steps > 0 && <span className="sheet-new">{steps} new</span>}
         </button>
-        <button
-          type="button"
-          className="soft sheet-wide"
-          title={wide ? undefined : "Full width"}
-          onClick={() => setWide(!wide)}
-        >
-          {wide ? (
-            <>
-              <Minimize2 size={15} aria-hidden="true" />{" "}
-              {where === "inbox" ? "Beside the list" : "Beside the page"}
-            </>
-          ) : (
-            <>
-              <Maximize2 size={15} aria-hidden="true" /> <span>Full width</span>
-            </>
-          )}
-        </button>
+        <FullWidth on={wide} set={setWide} />
         {tail}
       </header>
       {error && (
@@ -592,6 +593,17 @@ function Sheet({
                 <Line is={stands.more} />
               </p>
             )}
+            {newer && pane !== "discuss" && !sent && (
+              <p className="sheet-more" data-newer>
+                <Named
+                  text={`${newer.by} wrote about this ${atTime(newer.at, { now })}, after it was handed in.`}
+                  name={newer.by}
+                />{" "}
+                <button type="button" className="text-link" onClick={toNewer}>
+                  {newer.is === "message" ? "Read the message" : "Open Details"}
+                </button>
+              </p>
+            )}
           </section>
           <div className="ip-scroll sheet-work" ref={scroll} hidden={details}>
             <div className="ip-body">
@@ -632,7 +644,10 @@ function Sheet({
               {!own && item.description && (
                 <section className="sheet-text">
                   <h3>Description</h3>
-                  <Markdown className="panel-text" text={item.description} />
+                  <IssueText
+                    item={item}
+                    show={(text) => <Markdown className="panel-text" text={text} />}
+                  />
                 </section>
               )}
               {!own && <BugPictures project={project} item={id} />}
@@ -702,7 +717,7 @@ function Sheet({
           key={id}
           {...{ project, item, now, topics, openTopic, select, wrote }}
           sheet={{ side, shows: pane === "discuss" ? shows : undefined, inbox: where === "inbox" }}
-          aim={talk}
+          aim={aim}
           told={row?.id}
           lift={() => void send({ type: "unhold", id })}
         />

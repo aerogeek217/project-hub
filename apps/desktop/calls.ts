@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reached } from "../../packages/contracts/sync";
 import type { ComputerKey } from "../../packages/platform/signing";
 import { signedHeaders } from "../../packages/platform/signing";
 
@@ -142,6 +143,11 @@ export const refusing = z.object({
   now: z.number().optional(),
   /** When it goes on, where today's limit is why. */
   until: z.number().optional(),
+  /** How far the project is there, or the copy of it that this was a part of. */
+  at: z
+    .object({ ...reached.shape, whole: z.boolean().optional() })
+    .optional()
+    .catch(undefined),
 });
 export type Refusing = z.infer<typeof refusing>;
 /** What came back isn't from Hub's server, or not in a way that this Hub knows. */

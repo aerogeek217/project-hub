@@ -1301,7 +1301,8 @@ test("Pause all agents holds every agent, and says so while it does (B35, H27)",
   await expect(did(page)).toContainText("Your agents are paused.");
   await expect(pane(page)).toContainText("Agents are paused.");
   const resume = pane(page).getByRole("button", { name: "Resume agents" });
-  await expect(resume).toHaveAttribute("aria-pressed", "true");
+  // Its words say what a press does, so nothing says "pressed" as well (PH-148).
+  await expect(resume).not.toHaveAttribute("aria-pressed");
   await expect(resume).toBeFocused();
   // The menu says it on every page, without the colour of what waits for the owner.
   await goTo(page, "Issues");
@@ -1342,7 +1343,10 @@ test("an agent's own text is only ever text (H27)", async ({ page }) => {
   });
   await expect(agent(page, /^Tester/)).toContainText("<b>Best</b>");
   await openAgent(page, "Tester");
-  await expect(part(page, "Working on").locator(".agents-log p").first()).toHaveText(`“${words}”`);
+  // Without Markdown's marks, and with every word and address (PH-147).
+  await expect(part(page, "Working on").locator(".agents-log p").first()).toHaveText(
+    '“<img src=x onerror="alert(1)"> press (https://example.com) bold”',
+  );
   await expect(pane(page).locator("img,a,strong")).toHaveCount(0);
 });
 

@@ -431,11 +431,18 @@ export class NotTaken extends Error {
 }
 /** A file that isn't in the form, by its name. */
 export type LeftOut = { why: NotTakenWhy; name: string };
-const notTaken: Record<NotTakenWhy, string> = {
+/** A reason, or two where it reads otherwise for several files at once. */
+const notTaken: Record<NotTakenWhy, string | readonly [one: string, several: string]> = {
   "not-image": "Pictures have to be PNG, JPEG or WebP, and can't be animated.",
   "too-large": `Pictures can be up to ${mb(givenLimits.bytes)}, ${Math.floor(givenLimits.pixels / 1e6)} megapixels and ${givenLimits.side.toLocaleString("en-US")} pixels a side.`,
-  broken: "Hub couldn't open the file. It may be damaged.",
-  unread: "Hub couldn't read the file. Try adding it again.",
+  broken: [
+    "Hub couldn't open the file. It may be damaged.",
+    "Hub couldn't open these files. They may be damaged.",
+  ],
+  unread: [
+    "Hub couldn't read the file. Try adding it again.",
+    "Hub couldn't read these files. Try adding them again.",
+  ],
   many: `A bug can have up to ${reportImages} pictures.`,
   saving: "The bug was already being saved.",
 };
@@ -445,7 +452,9 @@ export const notTakenWords = (all: readonly LeftOut[]) =>
     .map((why) => {
       const names = all.filter((one) => one.why === why).map(({ name }) => quoted(name, 40));
       const which = names.length > 3 ? `${names.length} files` : listed(names);
-      return `${which} ${names.length === 1 ? "wasn't" : "weren't"} added. ${notTaken[why]}`;
+      const reason = notTaken[why];
+      const said = typeof reason === "string" ? reason : reason[names.length === 1 ? 0 : 1];
+      return `${which} ${names.length === 1 ? "wasn't" : "weren't"} added. ${said}`;
     })
     .join(" ");
 /** Which pictures had to be made smaller, by their place in the form. Empty when none had to. */

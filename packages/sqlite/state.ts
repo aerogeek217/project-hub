@@ -42,9 +42,10 @@ export const perBlock = 256;
 /**
  * A saved state that isn't what the history says: from which entry on, and when that was found. With
  * `lost` it is what belongs to the computer that doesn't fit the history (B104), and the state can
- * be as it should, unless it has `lines` as well.
+ * be as it should, unless it has `lines` as well. With `changed` the line there is as Hub wrote it,
+ * by its digest, so that it is most likely the history that changed since (PH-141).
  */
-export type Wrong = { revision: number; at: string; lost?: true; lines?: true };
+export type Wrong = { revision: number; at: string; lost?: true; lines?: true; changed?: true };
 /** Whether the lines themselves are wrong. Nothing may come from them then, whatever is damaged. */
 const badLines = (one: Wrong | undefined) => !!one && (!one.lost || !!one.lines);
 /** With `damaged` it is the history that can't be read, and the project comes from its state. */
@@ -55,12 +56,16 @@ export const digestOf = (projectId: string, block: number, lines: string) =>
   hash("sha256", `${projectId} ${block} ${lines}`, "base64");
 type Row = Record<string, unknown>;
 const idOf = ({ id }: Row) => String(id);
-/** The lines don't fit the history from this entry on, or with `ungiven` the disk didn't give them. */
+/**
+ * The lines don't fit the history from this entry on, or with `ungiven` the disk didn't give them.
+ * With `changed` they are whole and say something else than the history.
+ */
 class Unfit extends Error {
   readonly lost: boolean = false;
   constructor(
     readonly revision: number,
     readonly ungiven = false,
+    readonly changed = false,
   ) {
     super(`The saved state differs from entry ${revision} on`);
   }
@@ -227,11 +232,13 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
    * starts. Where that can't be written it is said all the same, and found again after a start. What
    * was said first stays, and what turns out to be lost, or to be wrong in the lines, is added.
    */
-  function differ(projectId: string, revision: number, lost = false) {
+  function differ(projectId: string, revision: number, how?: "lost" | "changed") {
     const had = wrong.get(projectId);
+    const lost = how === "lost";
     if (had && (lost ? had.lost : badLines(had))) return;
     const both = had ? { lost: true as const, lines: true as const } : lost ? { lost } : {};
-    wrong.set(projectId, { revision, at: at(), ...both });
+    const changed = how === "changed" || had?.changed ? { changed: true as const } : {};
+    wrong.set(projectId, { revision, at: at(), ...both, ...changed });
     if (db.isTransaction) loose.add(projectId);
     mark(projectId);
     found(projectId);
@@ -256,7 +263,12 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   const busy = (error: unknown) => ofSqlite(error) && !unreadable(error);
   function differFrom(projectId: string, unfit: Unfit) {
     if (unfit.ungiven) ungiven.add(projectId);
-    else differ(projectId, unfit.revision, unfit.lost);
+    else
+      differ(
+        projectId,
+        unfit.revision,
+        unfit.lost ? "lost" : unfit.changed ? "changed" : undefined,
+      );
   }
   /** Says that a history can't be read. Nothing of it is kept, since the next look finds it again. */
   function tear(projectId: string, revision: number) {
@@ -396,7 +408,8 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
       } catch {
         return tear(projectId, revision);
       }
-      differ(projectId, revision);
+      // The state was looked at as it was read.
+      differ(projectId, revision, "changed");
     },
     /** After a write was taken back: what it found is kept and said all the same. */
     takenBack() {
@@ -631,6 +644,44 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
       store();
       if (at !== revisionOf.get(projectId)?.revision) throw Error("Missing history");
     },
+    /** The rows of a state as they are, without what the disk doesn't give (PH-141). */
+    rows(projectId: string): Row[] {
+      const given = <T>(read: () => T): T | undefined => {
+        try {
+          return twice(db, read);
+        } catch (error) {
+          if (!unreadable(error)) throw error;
+          return undefined;
+        }
+      };
+      const all = "SELECT block FROM state_block WHERE projectId=? ORDER BY block";
+      return (given(() => db.prepare(all).all(projectId)) ?? []).flatMap(({ block }) => {
+        const row = given(() => blockOf.get(projectId, Number(block)));
+        return row ? [{ block, ...row }] : [];
+      });
+    },
+    /**
+     * The entries of which these rows say something else than the history, each as both have it. It
+     * goes as far as the rows are whole, since a line needs those before it.
+     */
+    against(projectId: string, rows: readonly Row[]) {
+      const seen = seenNothing();
+      const out: { revision: number; state: Entry; history: Entry | null }[] = [];
+      for (const [block, row] of rows.entries())
+        try {
+          if (row.block !== block) return out;
+          const from = block * perBlock;
+          const now = records.all(projectId, from, from + perBlock).map(entryIn);
+          for (const [i, line] of linesIn(row, projectId, block).entries()) {
+            const revision = from + i + 1;
+            const [state, history] = [entryOf(line, revision, seen), now[i] ?? null];
+            if (!history || !same(state, inLine(history))) out.push({ revision, state, history });
+          }
+        } catch {
+          return out;
+        }
+      return out;
+    },
     /** Counts as right again, once what `build` wrote is saved. */
     right(projectId: string) {
       const { lost } = wrong.get(projectId) ?? {};
@@ -691,10 +742,12 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
           for (const row of rows) {
             const entry = ofHistory(() => entryIn(row));
             if (entry.revision !== at) return new Torn(at);
-            // The history keeps the marker alone. What it stands for is the computer's.
-            if (apart(entry).kind) return new Unfit(at);
             const line = lines[at - from - 1];
-            if (!line || !same(line, lineOf(entry, writes))) return new Unfit(at);
+            // The digest of the block fits, so nobody but Hub wrote the line.
+            const unfit = () => new Unfit(at, false, !!line);
+            // The history keeps the marker alone. What it stands for is the computer's.
+            if (apart(entry).kind) return unfit();
+            if (!line || !same(line, lineOf(entry, writes))) return unfit();
             if (!same(entryOf(line, at, lineReads), inLine(entry))) return new Unfit(at);
             try {
               withDetails(entry, kept);
@@ -856,10 +909,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
 /** What a mark says, or nothing where it can no longer be read. */
 function wrongIn(text: string): Wrong | undefined {
   try {
-    const { revision, at, lost, lines } = JSON.parse(text);
+    const { revision, at, lost, lines, changed } = JSON.parse(text);
     if (!Number.isSafeInteger(revision) || typeof at !== "string") return undefined;
     const more = lines === true ? { lines } : {};
-    return { revision, at, ...(lost === true ? { lost, ...more } : {}) };
+    const both = changed === true ? { changed } : {};
+    return { revision, at, ...(lost === true ? { lost, ...more } : {}), ...both };
   } catch {
     return undefined;
   }

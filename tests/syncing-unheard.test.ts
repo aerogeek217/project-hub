@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { canStillRemove, rowsOf } from "../apps/web/trustShown";
 import { unconfirmedNote, unreachedNote } from "../packages/core/cloudSays";
 import { computerOn, type On, two } from "./fixtures/syncDesk";
 import { confirms, looks, pause, removes, rounds, three } from "./fixtures/syncShared";
@@ -33,14 +34,14 @@ test("a pause that doesn't reach a computer says so, until the code is entered t
   for (const at of all) await at.knows();
   await rounds(3, ...all);
   const here =
-    "This computer doesn't know “Laptop” and “Desk” yet, so pausing one may not stop the agents on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you don't use any more. Read each code on the screen of the computer it belongs to.";
+    "You haven't confirmed “Laptop” and “Desk” on this computer yet, so pausing agents on one may not stop them on the others. Enter their codes here and this computer's code on each of them, in Settings under Sync, or remove any you no longer use. Read each code on the screen of the computer it belongs to.";
   expect(await says(kitchen)).toEqual([undefined, here]);
   // Nothing is paused, so there is nothing to say on the others yet.
   for (const at of [desk, laptop]) expect(await says(at)).toEqual(quiet);
 
   pause(laptop, true);
   const there =
-    "“Kitchen” doesn't know this computer yet, so pausing here won't stop the agents there. Enter this computer's code on “Kitchen”, in Settings under Sync, or remove “Kitchen” if you don't use it any more.";
+    "You haven't confirmed this computer on “Kitchen” yet, so pausing here won't stop the agents there. Enter this computer's code there, in Settings under Sync, or remove “Kitchen” if you no longer use it.";
   await looks(laptop);
   expect(await says(laptop)).toEqual([there, undefined]);
   await rounds(2, ...all);
@@ -137,6 +138,54 @@ test("the window hears once a computer that it read as not confirmed turns out t
   await looks(laptop);
   expect(laptop.own.news).toBeGreaterThan(0);
   expect(await says(laptop)).toEqual(quiet);
+});
+
+/** The names beside which the Sync page has a button to remove them. */
+function removable(at: On): string[] {
+  const { name, me, address } = at;
+  const trust = at.desk.trust.view(name, me.key);
+  const base = { state: "joined" as const, address, name, key: me.key, fresh: [] };
+  const none = { agents: [], freshAgents: [], projects: [] };
+  const rows = rowsOf({
+    ...base,
+    ...none,
+    computers: [...at.computers()],
+    ...(trust && { trust }),
+  });
+  const inside = rows.inside.filter(({ key }) => key !== me.key);
+  const all = [...inside, ...rows.out.filter(canStillRemove)].map((one) => one.name);
+  return [...new Set(all)].sort();
+}
+test("whoever a note asks to remove can be removed, also once it left by itself (PH-174)", async () => {
+  const { server, desk, laptop, kitchen } = await three();
+  const all = [desk, laptop, kitchen];
+  // The kitchen knew both only through the desk's old key.
+  await desk.rejoins(laptop);
+  await looks(desk);
+  await confirms(laptop, desk);
+  for (const at of all) await at.knows();
+  await rounds(3, ...all);
+  expect((await statusOf(kitchen)).unconfirmed).toEqual(["Laptop", "Desk"]);
+  // The laptop leaves the server, and nobody else said that it's out.
+  good(await server.signed("POST", "/v1/computers/remove", { key: laptop.me.key }, laptop.me));
+  await kitchen.knows();
+  await looks(kitchen);
+  expect((await statusOf(kitchen)).unconfirmed?.sort()).toEqual(["Desk", "Laptop"]);
+  expect(removable(kitchen)).toEqual(["Desk", "Laptop"]);
+  // Whatever the server lists.
+  const listed = kitchen.computers();
+  kitchen.lists(listed.filter(({ key }) => key !== laptop.me.key));
+  expect((await statusOf(kitchen)).unconfirmed?.sort()).toEqual(["Desk", "Laptop"]);
+  expect(removable(kitchen)).toEqual(["Desk", "Laptop"]);
+  kitchen.lists(listed);
+
+  await kitchen.desk.trusts.removes(laptop.me.key, laptop.name, []);
+  await looks(kitchen);
+  expect((await statusOf(kitchen)).unconfirmed).toEqual(["Desk"]);
+  expect(removable(kitchen)).not.toContain("Laptop");
+  await confirms(kitchen, desk);
+  await looks(kitchen);
+  expect(await says(kitchen)).toEqual(quiet);
 });
 
 test("what the server says of who is in doesn't take the note away", async () => {

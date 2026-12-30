@@ -30,6 +30,7 @@ import { RoleChoice } from "./RoleMessage";
 import { RuleBeside, RuleShownText } from "./RuleSaid";
 import type { Rules } from "./rulesData";
 import { Named } from "./Said";
+import { panelOf, Tabs, tabOf } from "./Tabs";
 
 /** Where the owner writes their rules and documents (B156). What they typed stays until they save or cancel. */
 
@@ -125,6 +126,7 @@ export function RuleEditor({
   const id = useId();
   const { about, text, read, over, from } = draft;
   const [preview, setPreview] = useState(false);
+  const tabs = useId();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const here = useIsHere();
@@ -205,19 +207,28 @@ export function RuleEditor({
         <h2 tabIndex={-1}>
           <bdi>{title}</bdi>
         </h2>
-        <button
-          type="button"
-          className="soft"
-          aria-pressed={preview}
-          onClick={() => setPreview(!preview)}
-        >
-          Preview
-        </button>
       </div>
+      <Tabs
+        id={tabs}
+        label="Document"
+        all={[
+          ["write", "Write"],
+          ["preview", "Preview"],
+        ]}
+        at={preview ? "preview" : "write"}
+        choose={(tab) => setPreview(tab === "preview")}
+      />
       {preview ? (
-        <RuleShownText text={text} />
+        <div role="tabpanel" id={panelOf(tabs, "preview")} aria-labelledby={tabOf(tabs, "preview")}>
+          <RuleShownText text={text} />
+        </div>
       ) : (
-        <div className="rule-fields">
+        <div
+          className="rule-fields"
+          role="tabpanel"
+          id={panelOf(tabs, "write")}
+          aria-labelledby={tabOf(tabs, "write")}
+        >
           {!!draft.others?.length && (
             <div className="rule-warns">
               {draft.others.map(({ says, name }) => (

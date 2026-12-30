@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   canConfirm,
+  canStillRemove,
   codeSays,
   goneSays,
   type JoinedState,
@@ -64,7 +65,7 @@ test("each computer says in a line whether what is done on it counts here", () =
   const heard = (days: number) => ({ heard: Date.now() - days * 24 * 60 * 60_000 });
   expect(says(of(laptop, heard(1)))).toBe("Confirmed on this computer.");
   expect(says(of(laptop, heard(3)))).toMatch(
-    /^Confirmed on this computer\. Nothing heard from it since \w+ \d+/,
+    /^Confirmed on this computer\. Hub hasn't heard from it since \w+ \d+/,
   );
   expect(says(of(laptop, { confirmedThis: false }))).toBe(
     "Confirmed on this computer. It hasn't confirmed this one yet.",
@@ -79,7 +80,7 @@ test("each computer says in a line whether what is done on it counts here", () =
     "It and “Attic” removed each other, so nothing new from either counts here. Remove the one that isn't yours.",
   );
   expect(says(disputed(laptop, attic), {}, of(attic, unknown))).toBe(
-    "Removed on “Attic”, which only this one had confirmed. So nothing new from either counts here. If “Attic” is yours, confirm it. If it isn't, remove it.",
+    "Removed on “Attic”, which only this one had confirmed, so nothing new from either counts here. If “Attic” is yours, confirm it. If it isn't, remove it.",
   );
   const rows = rowsOf(at([here, of(laptop)]));
   expect(rows.inside[0]).toMatchObject({ key: desk });
@@ -149,6 +150,22 @@ test("one that is out says by whom, and whether what it did counts", () => {
   ]);
 });
 
+test("one that left by itself can still be removed while Hub asks about it (PH-174)", () => {
+  const gone = [listed(desk), listed(laptop, { removed: day, removedBy: laptop })];
+  const unknown: Partial<TrustedComputer> = { counts: "unknown", confirmedBy: [] };
+  const shown = (more: Partial<TrustedComputer>, computers = gone) => {
+    const rows = rowsOf(at([here, of(laptop, { ...unknown, ...more })], { computers }));
+    const [row] = rows.out;
+    return row && [canStillRemove(row), outSays(row, computers, rows)];
+  };
+  const quiet = /^Removed on .+, by itself\. Nothing done on it counts here\.$/;
+  expect(shown({})).toEqual([false, expect.stringMatching(quiet)]);
+  const asks = / Another of your computers may still count it as yours, so remove it here too\.$/;
+  expect(shown({ unsettled: true })).toEqual([true, expect.stringMatching(asks)]);
+  // One that the server doesn't list is among the others, which have a button anyway.
+  expect(shown({ unsettled: true }, [listed(desk)])).toBeUndefined();
+});
+
 test("under the code stands where it's still to be entered", () => {
   const say = (...computers: TrustedComputer[]) => codeSays(rowsOf(at([here, ...computers])));
   const not = { confirmedThis: false };
@@ -199,9 +216,9 @@ test("before one goes, the owner is asked about those that only it confirmed or 
     { key: attic, was: "removed" as const },
   ];
   expect(leavesTitle(row(first))).toBe("Is this one yours too?");
-  expect(leavesSays(row(first))).toBe("It only counts here from now on if you select it.");
+  expect(leavesSays(row(first))).toBe("From now on, it only counts here if you select it.");
   expect(leavesTitle(row(first, second))).toBe("Which of these are yours too?");
-  expect(leavesSays(row(first, second))).toBe("Only those that you select count here from now on.");
+  expect(leavesSays(row(first, second))).toBe("From now on, only the ones you select count here.");
   expect(leftBy(row(first), "confirmed")).toBe("Only “Laptop” confirmed it.");
   expect(leftBy(row(second), "removed")).toBe("Only “Laptop” removed it.");
 });
@@ -213,6 +230,11 @@ test("a change in who counts is said for somebody who hears the page", () => {
   expect(trustNews(unknown, good)).toBe("“Laptop” is confirmed.");
   expect(trustNews(good, unknown)).toBe("“Laptop” is no longer confirmed.");
   expect(trustNews(good, good)).toBe("");
+  // It had left by itself, so the server has no news of it when the owner removes it here (PH-174).
+  const computers = [listed(desk), listed(laptop, { removed: day, removedBy: laptop })];
+  const out = at([here, of(laptop, { counts: "removed", removedBy: [desk] })], { computers });
+  expect(trustNews({ ...unknown, computers }, out)).toBe("“Laptop” was removed.");
+  expect(trustNews(unknown, out)).toBe("");
   // One that is new was let in just now, and that is said already.
   expect(trustNews(at([here]), good)).toBe("");
   const { trust: _, ...before } = unknown;
@@ -228,14 +250,14 @@ test("a computer that was removed says by whom, and whether only the server says
   const removal = { by: "Tower", at: day, signed: true, read: false };
   expect(removalSays(removal, address)).toEqual([
     "“Tower” removed this computer from the server at https://hub.example.com. Hub noticed on January 4, 2027. Your projects are still here.",
-    "If that wasn't you, remove “Tower” on another computer of yours. To join again, this one gets a new code.",
+    "If that wasn't you, remove “Tower” on another of your computers. If you join again, this computer gets a new code.",
   ]);
   expect(removalSays({ at: day, signed: true, read: true }, address)[1]).toMatch(
-    /^If that wasn't you, remove the one that did it on another/,
+    /^If that wasn't you, remove the computer that did it on another/,
   );
   expect(removalSays({ ...removal, signed: false }, address)).toEqual([
     "The server at https://hub.example.com says that “Tower” removed this computer, but none of your computers confirms that.",
-    "Your projects are still here. Look on another computer before you join again.",
+    "Your projects are still here. Check on another of your computers before you join again.",
   ]);
   const state = (more: object): ServerState => ({
     secure: true,

@@ -3,6 +3,7 @@ import type { Item, ReviewSetting } from "../contracts/work";
 import type { AgentReviewRow } from "./checks";
 import { agentReviews, requestRowId, sentBy } from "./checks";
 import { asksFor, goesToCoordinator, namedGoes, waitsOn } from "./coordinators";
+import { anyAgent } from "./focus";
 import { itemKeys } from "./keys";
 import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
 import { perMoment } from "./moments";
@@ -27,7 +28,7 @@ import { workspace } from "./work";
 
 /*
  * What the owner's screens say of work that waits for a coordinator (B63). It is out of Needs
- * you and its counts: `reviewText` in focus.ts calls it "Waiting for a coordinator", and
+ * you and its counts: `reviewText` in focus.ts calls it "Waiting for another agent to review it", and
  * `uncheckedWords` in requests.ts says who closed it and on whose word. What the agents get
  * is in coordinators.ts.
  */
@@ -60,23 +61,29 @@ export function leftWaiting(
     now,
   }: { standard: ReviewSetting | undefined; coordinator: boolean | undefined; now: number },
 ): LeftWaiting[] {
-  const rows: LeftWaiting[] = [];
-  for (const project of projects) {
-    const { items } = workspace(project);
-    const goesBy = { review: standard, now };
-    for (const item of items.values()) {
-      const request = item.stage === "Review" && openOn(project, item).find(forCoordinator);
-      if (!request || agentTasks(project).has(item.id)) continue;
-      const who = whoAt(project, item, items, goesBy, noAgent);
-      const kept = ownersToClose(project, item) || !!withTheOwner(project, item, who);
-      const theirs = !agentsFirst(who) || kept;
-      const late = now - Date.parse(request.at) > day;
-      const nobody = coordinator === false ? "nobody" : late ? "late" : undefined;
-      const why = theirs ? "yours" : nobody && item.hold ? "held" : nobody;
-      if (why) rows.push({ project, item, request, since: request.at, why });
-    }
-  }
+  const rows = projects.flatMap((project) =>
+    [...workspace(project).items.values()].flatMap(
+      (item) => leftOn(project, item, { standard, coordinator, now }) ?? [],
+    ),
+  );
   return rows.sort((a, b) => a.since.localeCompare(b.since));
+}
+/** The same of one issue. */
+export function leftOn(
+  project: Project,
+  item: Item,
+  { standard, coordinator, now }: Parameters<typeof leftWaiting>[1],
+): LeftWaiting | undefined {
+  const request = item.stage === "Review" && openOn(project, item).find(forCoordinator);
+  if (!request || agentTasks(project).has(item.id)) return undefined;
+  const { items } = workspace(project);
+  const who = whoAt(project, item, items, { review: standard, now }, noAgent);
+  const kept = ownersToClose(project, item) || !!withTheOwner(project, item, who);
+  const theirs = !agentsFirst(who) || kept;
+  const late = now - Date.parse(request.at) > day;
+  const nobody = coordinator === false ? "nobody" : late ? "late" : undefined;
+  const why = theirs ? "yours" : nobody && item.hold ? "held" : nobody;
+  return why && { project, item, request, since: request.at, why };
 }
 /** Finished work only the owner can go on with, though no check of their own is open on it. */
 export type OwnersNow = AgentReviewRow & { waits: WaitsOn };
@@ -164,7 +171,7 @@ export function checkerOf(
   const { items } = workspace(p);
   const waits = waitsOn(p, item, items, standard, there);
   if (waits) return waits.name;
-  return namedGoes(p, item, items, standard, there) === "others" ? "a coordinator" : reviewer;
+  return namedGoes(p, item, items, standard, there) === "others" ? anyAgent : reviewer;
 }
 /** Who has finished work by now that waits for an agent's check: the owner, or an agent by name. */
 export function whoHasIt(

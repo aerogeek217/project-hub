@@ -19,6 +19,7 @@ import {
   messageLinks,
   type Resolution,
 } from "../../packages/core/discussions";
+import { asSaid } from "../../packages/core/plainWords";
 import { agentName, quoted } from "../../packages/core/requests";
 import { toAgents, toOwner } from "../../packages/core/toOwner";
 import {
@@ -334,10 +335,10 @@ const MessageRow = memo(function MessageRow({
               <button type="button" className="talk-to" onClick={() => acts.show(to.id)}>
                 <b>{to.by.kind === "Owner" ? "You" : nameIn(to.by)}</b>
                 <span className="sr-only"> wrote: </span>
-                <bdi>{oneLine(to.body)}</bdi>
+                <bdi>{oneLine(asSaid(to.by, to.body))}</bdi>
               </button>
             )}
-            <Text text={m.body} {...{ ...live, d }} show={acts.show} />
+            <Text text={asSaid(m.by, m.body)} {...{ ...live, d }} show={acts.show} />
             {m.answer && d.kind !== "update" && (
               <small>Meant as the {outcomeName(d).toLowerCase()}</small>
             )}
@@ -449,9 +450,9 @@ function Outcome({
         </small>
         <Marks yours={yours} />
       </p>
-      <Text text={outcome.text} {...text} />
+      <Text text={asSaid(outcome.by, outcome.text)} {...text} />
       <p className="talk-why">Why</p>
-      <Text text={outcome.rationale} {...text} />
+      <Text text={asSaid(outcome.by, outcome.rationale)} {...text} />
       {from && <TakenFrom from={from} show={show} />}
     </li>
   );
@@ -459,7 +460,7 @@ function Outcome({
 const TakenFrom = ({ from, show }: { from: Message; show: Acts["show"] }) => (
   <button type="button" className="text-link talk-to" onClick={() => show(from.id)}>
     Taken from {from.by.kind === "Owner" ? "your message" : `${nameIn(from.by)}'s message`}:{" "}
-    <bdi>{quoted(from.body, 80)}</bdi>
+    <bdi>{quoted(asSaid(from.by, from.body), 80)}</bdi>
   </button>
 );
 
@@ -517,8 +518,8 @@ export function Standing({
         </small>
         <Marks yours={toOwner(d).has(outcome.id)} />
       </p>
-      <Text text={outcome.text} {...text} />
-      <Text text={outcome.rationale} before={<b>Why: </b>} {...text} />
+      <Text text={asSaid(outcome.by, outcome.text)} {...text} />
+      <Text text={asSaid(outcome.by, outcome.rationale)} before={<b>Why: </b>} {...text} />
       {from && <TakenFrom from={from} show={show} />}
       {linked.length > 0 && (
         <p className="talk-issues">
@@ -634,7 +635,9 @@ function Deed({
         </small>{" "}
         {one.is === "reopened" && <Marks yours={yours} />}
       </div>
-      {one.is === "reopened" && <Text text={one.reason} {...{ ...live, d, show }} />}
+      {one.is === "reopened" && (
+        <Text text={asSaid(one.by, one.reason)} {...{ ...live, d, show }} />
+      )}
     </li>
   );
 }

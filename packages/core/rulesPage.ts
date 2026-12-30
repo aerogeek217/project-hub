@@ -42,7 +42,6 @@ export type SuggestionWords = {
   title: string;
   isNew: boolean;
   yes: string;
-  no: string;
   /** What a yes does. */
   next: string;
   /** What access it came with, and that a yes reaches further than that. */
@@ -74,7 +73,7 @@ export function suggestionWords(
     return {
       row: `${by} suggests a new document, ${quoted(what)}`,
       says: `${by} suggests a new document.`,
-      ...{ title: what, isNew: true, yes: "Add the document", no: "Drop" },
+      ...{ title: what, isNew: true, yes: "Add the document" },
       next: "If you add it, agents will see it in their list and can open it.",
       access,
     };
@@ -84,8 +83,8 @@ export function suggestionWords(
     row: document
       ? `${by} suggests a change to ${quoted(what)}`
       : `${by} suggests a change to your rules`,
-    says: `${by} suggests a change to ${document ? "this document" : "your rules"}.`,
-    ...{ title: what, isNew: false, yes: "Approve the change", no: "Keep current text" },
+    says: `${by} suggests a change to ${document ? "this document" : about.kind === "project" ? "your rules for this project" : "your rules for every project"}.`,
+    ...{ title: what, isNew: false, yes: "Approve the change" },
     next: `If you approve it, agents get the new text from then on.${role ? ` It's also your message for ${roleNames[role]}.` : ""}`,
     access,
   };
@@ -103,7 +102,7 @@ export function answeredWords(approve: boolean, { isNew, title }: SuggestionWord
   const what = quoted(title);
   if (!approve)
     return isNew
-      ? `You dropped ${what}. Nothing was added.`
+      ? `You declined ${what}. Nothing was added.`
       : `You kept the current text of ${what}.`;
   const said = isNew
     ? `You added ${what}. Agents will see it in their list.`

@@ -468,4 +468,15 @@ export function suggestionsOf(
       };
     });
 }
+/** Those of one access that wait for the owner, and when each of the others was answered. */
+export function answersOf(view: RulesView, who: Suggester, hides: (project: string) => boolean) {
+  const own = [...view.suggestions.values()].filter(
+    ({ entry }) =>
+      sameAccess(entry, who) && (entry.about.kind !== "project" || !hides(entry.about.project)),
+  );
+  return own.map(({ entry: { id, about, session }, answer }) => ({
+    ...{ id, about, session, at: answer?.at },
+    document: view.texts.get(aboutKey(about))?.number,
+  }));
+}
 export type { RuleDocument };

@@ -150,6 +150,25 @@ export function useTypedNames(fits: (form: string) => boolean): readonly string[
   const all = useSyncExternalStore(hear, () => typedIn(fits).join("\n"));
   return useMemo(() => (all ? all.split("\n") : []), [all]);
 }
+/** Remembers that what is typed in a form was typed in the Inbox, which says where it is later. */
+export const typedInInbox = (form: string) => {
+  if (!keptAs<boolean>(`${form}:inbox`, false)) keep(`${form}:inbox`, true);
+};
+/** The names of what was typed in the Inbox and is still there, whose name fits. */
+export function useFromInbox(fits: (form: string) => boolean): ReadonlySet<string> {
+  const all = useSyncExternalStore(hear, () =>
+    [...kept]
+      .flatMap(([name, value]) => {
+        // A form that is empty again has nothing in it. The one that edits an issue is gone then.
+        const has = Array.isArray((value as Partial<Draft> | undefined)?.fields)
+          ? textIn(name)
+          : value;
+        return has && fits(name) && keptAs<boolean>(`${name}:inbox`, false) ? [name] : [];
+      })
+      .join("\n"),
+  );
+  return useMemo(() => new Set(all ? all.split("\n") : []), [all]);
+}
 /**
  * Puts what was typed in one form into another, with what goes with it. Where that has a text of its
  * own both stay, one below the other. A form whose text is on its way keeps it until Hub answers.

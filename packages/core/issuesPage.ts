@@ -1,9 +1,9 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
-import { hasNow, idleWords, putBack, stepLeft, workedLast } from "./assignments";
+import { hasNow, idleWords, putBack, quietWords, stepLeft, workedLast } from "./assignments";
 import { type Choice, chosenOnly, type LeftOut } from "./choice";
-import { awaitingDecision, onHold, returnedWords, waiting } from "./focus";
+import { awaitingDecision, inAgentReview, onHold, returnedWords, waiting } from "./focus";
 import { isBug, owner, personId } from "./issuePanel";
 import { itemNumbers, parseKey } from "./keys";
 import { knownKeys } from "./keyText";
@@ -27,6 +27,7 @@ import { awayWords } from "./triagePage";
 import { ownName } from "./typeName";
 import { putAway } from "./undo";
 import { type WaitsNow, waitNote } from "./wakePage";
+import { reviewNote } from "./whatNext";
 import { blockedBy } from "./work";
 
 /*
@@ -534,12 +535,13 @@ export function countWords(
 
 /**
  * What an issue waits for or was sent back for, in a few words, or that nobody goes on with it.
- * `wait` is for the owner to act on, and `ready` stands out because only someone to do it is missing.
+ * `wait` is for the owner to act on, `ready` stands out because only someone to do it is missing, and
+ * `stuck` is work that has stopped, as the red of its own page (PH-118).
  */
 export function noteOf(
   row: IssueRow,
   at: WaitsNow,
-): { text: string; wait?: true; ready?: true } | undefined {
+): { text: string; wait?: true; ready?: true; stuck?: true } | undefined {
   const { item, project, open, under, away } = row;
   if (!open || away) return undefined;
   if (awaitingDecision(item)) return { text: "Waiting for your answer", wait: true };
@@ -548,8 +550,11 @@ export function noteOf(
   if (asks === "plan") return { text: "Waiting for you to read a plan", wait: true };
   if (asks === "question") return { text: "Waiting for your answer", wait: true };
   if (waiting(item) && !under) return { text: "Waiting for you", wait: true };
+  if (inAgentReview(item)) return reviewNote(project, item, at);
   const waits = waitNote(project, item, at);
   if (waits) return waits;
+  const quiet = quietWords(project, item, at.standard.now);
+  if (quiet) return { text: quiet, stuck: true };
   const blocked = waitsForText(blockersOf(row).map((id) => facts(project).keys.get(id) ?? id));
   if (blocked) return { text: blocked };
   if (facts(project).returned.has(item.id)) return { text: returnedWords };

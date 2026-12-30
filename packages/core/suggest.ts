@@ -1,4 +1,11 @@
-import type { AIState, Provider, SuggestedDetails } from "../contracts/discovery";
+import {
+  type AISettings,
+  type AIState,
+  initialAI,
+  type Provider,
+  type SuggestedDetails,
+} from "../contracts/discovery";
+import { dayOf } from "./dates";
 import { clip } from "./index";
 
 /*
@@ -17,6 +24,37 @@ export function askedFor(
   if (!settings.enabled || !settings[what]) return undefined;
   const other: Provider = settings.preferred === "Claude" ? "OpenAI" : "Claude";
   return [settings.preferred, other].find((one) => stored[one]);
+}
+
+/**
+ * The models Hub started with before, and until when their providers have them, as far as they said on
+ * 29 December 2026 (PH-105). `ends` is a day that is fixed. The other is the first it could be.
+ */
+const old: Record<Provider, { model: string; ends?: string; keeps?: string }> = {
+  OpenAI: { model: "gpt-4.1-mini", ends: "2027-01-14" },
+  Claude: { model: "claude-sonnet-4-6", keeps: "2027-02-17" },
+};
+/**
+ * What to say of saved settings with one of them, and what Hub starts with now. It only says so:
+ * the settings change when the owner takes the new one.
+ */
+export function oldModel(
+  provider: Provider,
+  { model }: AISettings[Provider],
+  now: number = Date.now(),
+) {
+  const was = old[provider];
+  if (model !== was.model) return undefined;
+  const day = (of: string) => dayOf(`${of}T12:00`, { now });
+  const over = was.ends && now >= new Date(`${was.ends}T00:00`).getTime();
+  return {
+    says: was.ends
+      ? over
+        ? `OpenAI turned ${model} off on ${day(was.ends)}, so Hub gets no suggestions from it.`
+        : `OpenAI turns ${model} off on ${day(was.ends)}. After that, Hub gets no suggestions from it.`
+      : `Anthropic has promised to keep ${model} only until ${day(was.keeps ?? "")}.`,
+    now: initialAI()[provider],
+  };
 }
 
 /** One line, with nothing in it that doesn't show. */

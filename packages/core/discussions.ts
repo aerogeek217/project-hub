@@ -10,6 +10,7 @@ import {
 import { drawsNothing } from "../contracts/requests";
 import { author, Conflict, clip } from "./index";
 import type { Judged } from "./levels";
+import { plainWords } from "./plainWords";
 import { agentTasks, ownerOf } from "./tiers";
 import { applyWork, workspace } from "./work";
 
@@ -175,7 +176,7 @@ const lineLimit = 100;
 const marks = /^\s*(?:(?:#{1,6}|[-*>])\s+)+/;
 /** What stands for the subject of a topic that has none: the first line that says something. */
 export function firstLine(body: string) {
-  const plain = body.split(/[\r\n\u2028\u2029]+/).map((one) => one.replace(marks, ""));
+  const plain = body.split(/[\r\n\u2028\u2029]+/).map((one) => plainWords(one.replace(marks, "")));
   const line = plain.find((one) => !drawsNothing(one)) ?? body;
   const said = line.replace(/\s+/g, " ").trim();
   return said.length > lineLimit ? `${clip(said, lineLimit - 1).trimEnd()}…` : said;

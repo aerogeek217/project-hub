@@ -57,6 +57,7 @@ import { InBar, More, useInSheet } from "./AnswerForm";
 import { type Told, useAnswerDesk } from "./Answers";
 import { NewMark, StopLine } from "./asRead";
 import { AlsoShown } from "./CheckShown";
+import { IssueText } from "./IssueText";
 import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
 import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
@@ -321,8 +322,12 @@ export function EntryPane({
           {advice.gone && <p className="hint">{advice.gone}</p>}
         </div>
       )}
-      {item.description &&
-        (mine ? <OwnText text={item.description} /> : <PlainText text={item.description} />)}
+      {item.description && (
+        <IssueText
+          item={item}
+          show={(text) => (mine ? <OwnText text={text} /> : <PlainText text={text} />)}
+        />
+      )}
       <BugPictures project={project} item={item.id} />
       <More>
         {servedBy(project, item).map((view) => (

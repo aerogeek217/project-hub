@@ -11,6 +11,7 @@ import {
   rowsOf,
   withHeld,
 } from "../packages/core/issueStands";
+import { issueRows, noteOf } from "../packages/core/issuesPage";
 import { planAsk } from "../packages/core/plans";
 import { triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
@@ -187,6 +188,86 @@ describe("what agents have", () => {
       says: "Planner will review what Builder finished, so there's nothing for you to do.",
     });
   });
+  it("says that any other agent has to review it, and why not the one that did it (PH-118)", () => {
+    const b = led("delegated");
+    b.act(choose(null, "delegated"));
+    const id = make(b);
+    send(b, id);
+    const now = stands(b, id);
+    expect(now).toEqual({
+      ...{ tone: "agent", turn: "With another agent", act: "checkSelf" },
+      says: "Another agent will review what Builder finished, so there's nothing for you to do.",
+      more: "Builder can't review its own work.",
+    });
+    const row = issueRows(b.state.p).get(id);
+    const at = { standard: { review: undefined, now: +b.state.now }, there: b.state.there };
+    expect(row && noteOf(row, at)).toEqual({ text: "Waiting for another agent to review it" });
+  });
+  it("says in the list who really has a review by now, as the page does (PH-118)", () => {
+    const gone = (b: Bench) => {
+      b.state.there = here("Third");
+    };
+    const late = (b: Bench) => {
+      b.state.now = later(30);
+    };
+    const none = (b: Bench) => {
+      b.state.coordinator = false;
+      b.state.there = [];
+    };
+    const scout = { reviewer: { kind: "Agent", name: "Scout" } };
+    type Case = { chosen?: true; after?: (b: Bench) => void; more?: object; note: object };
+    const cases: Record<string, Case> = {
+      "another agent": { note: { text: "Waiting for another agent to review it" } },
+      "none connected": {
+        after: none,
+        note: { text: "No agent has picked up the review", stuck: true },
+      },
+      "nobody for a day": {
+        after: late,
+        note: { text: "No agent has picked up the review", stuck: true },
+      },
+      "the chosen one": { chosen: true, note: { text: "Waiting for Planner to review it" } },
+      "the chosen one for a day": {
+        ...{ chosen: true, after: late },
+        note: { text: "Planner has had this for over a day", stuck: true },
+      },
+      "the chosen one gone": {
+        ...{ chosen: true, after: gone },
+        note: { text: "Waiting for you", wait: true },
+      },
+      "a named one gone": {
+        ...{ chosen: true, after: gone, more: scout },
+        note: { text: "Waiting for you", wait: true },
+      },
+    };
+    for (const [name, { chosen, after, more = {}, note }] of Object.entries(cases)) {
+      const b = led("delegated");
+      const id = make(b, "Warn before frost", more);
+      if (!chosen) b.act(choose(null, "delegated"));
+      send(b, id);
+      after?.(b);
+      const { p, there, now } = b.state;
+      const row = issueRows(p).get(id);
+      const at = { standard: { review: undefined, now: +now }, there };
+      expect(row && noteOf(row, at), name).toEqual(note);
+      const { tone } = stands(b, id);
+      expect(tone, name).toBe("stuck" in note ? "stuck" : "wait" in note ? "you" : "agent");
+    }
+  });
+  it("says in the list and on the board as well that an agent went quiet (PH-118)", () => {
+    const b = bench();
+    const id = make(b);
+    claim(b, id, builder);
+    const note = () => {
+      const row = issueRows(b.state.p).get(id);
+      const at = { standard: { review: undefined, now: +b.state.now }, there: b.state.there };
+      return row && noteOf(row, at);
+    };
+    expect(note()).toBeUndefined();
+    b.state.now = later(2);
+    expect(note()).toEqual({ text: "Builder went quiet 2 hours ago", stuck: true });
+    expect(stands(b, id).says).toContain("Builder went quiet 2 hours ago");
+  });
   it("says who sent it back, until that agent starts again", () => {
     const b = bench();
     const id = make(b);
@@ -304,7 +385,9 @@ describe("what the tester found that wasn't so (B181)", () => {
     b.act({ type: "claim", id, worker: { kind: "Human", name: "Owner" } } as WorkInput);
     expect(says(b, id)).toMatch(/^You're working on this until /);
     b.act({ type: "release", id });
-    expect(says(b, id)).toBe("You stopped working on this, so an agent can pick it up.");
+    expect(says(b, id)).toBe(
+      "You stopped working on this, so an agent can pick it up. There's nothing for you to do.",
+    );
   });
   it("says that work comes to the owner after an agent that may not close it (PH-86)", () => {
     const b = bench();
@@ -403,7 +486,7 @@ describe("what the tester found that wasn't so (B181)", () => {
         return whoHasIt(b.state.p, itemOf(b, id), { standard, there: b.state.there });
       };
       expect(stands(b, id)).toMatchObject({ tone: "agent", act: "checkSelf" });
-      expect(has()).toEqual({ mine: false, name: "a coordinator" });
+      expect(has()).toEqual({ mine: false, name: "another agent" });
       b.act(take(id) as WorkInput);
       expect(has().mine).toBe(true);
       expect(stands(b, id)).toEqual({
@@ -478,13 +561,17 @@ describe("what the tester found that wasn't so (B181)", () => {
       "Everything in this milestone is done, so you can mark it as done.",
     );
     change(b, id, { stage: "To do" });
-    expect(says(b, id)).toMatch(/^You reopened this at .+, and nobody has started on it since\.$/);
+    expect(says(b, id)).toMatch(
+      /^You reopened this at .+, and nobody has started on it since\. There's nothing for you to do\.$/,
+    );
     expect(says(b, under)).toBe(
       "Nobody has started on this yet, so there's nothing for you to do.",
     );
     claim(b, id, builder);
     b.act({ type: "release", id }, builder);
-    expect(says(b, id)).toBe("Builder stopped working on this, so another agent can pick it up.");
+    expect(says(b, id)).toBe(
+      "Builder stopped working on this, so another agent can pick it up. There's nothing for you to do.",
+    );
   });
   it("names what is on hold above an agent's own part of it (B59)", () => {
     const b = bench();

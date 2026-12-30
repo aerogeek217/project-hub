@@ -57,7 +57,7 @@ With full access, \`queue\` shows under \`review\` what waits for you, with what
 
 1. Don't claim it. Read what was asked with \`inspect\`, and what the worker says they did with \`requests\`, both with the row's \`projectId\`.
 2. Look at the change itself and run the tests. The worker's word isn't enough.
-3. If it does what was asked, \`close\` it with a \`note\` that says what you checked and how, and what came of it. If it doesn't, \`return\` it with what to correct. When you can't tell, or it touches security or the owner's data, use \`answer\` with \`outcome\` \`approved\` and a note that says why. That is no verdict: it hands the work to the owner, and then only they close it.
+3. If it does what was asked, \`close\` it with a \`note\` that says what you checked and how, and what came of it. If it doesn't, \`return\` it with what to correct. When you can't tell, or it touches security or the owner's data, use \`answer\` with \`outcome\` \`approved\` and a note that says why. That is no verdict: it hands the work to the owner, and then only they close it. If they shouldn't approve it, say why in \`against\`. They read that first.
 
 All three go through \`desktop\`, with \`id\` and \`request\` (if there is one) from the row, and \`revision\` from the row, or from your last reply:
 

@@ -266,15 +266,34 @@ test("no run gets a key of Hub, Cloudflare or GitHub, and the rest of the enviro
     ...{ PUBLISH_KEY: `github_pat_${"a".repeat(30)}`, MINE: `ghp_${"a".repeat(36)}` },
     ...{ HEADER: `Bearer ghp_${"a".repeat(36)}`, QUOTED: `"hub_${any}"`, LINE: ` hub_${any}\r\n` },
     ...{ BOTH: `'bearer ghs_${"a".repeat(20)}.${"b".repeat(20)}'\n` },
+    ...{
+      HEAD: `Authorization: token gho_${"a".repeat(36)}`,
+      LIST: `one,ghu_${"a".repeat(36)},two`,
+    },
+    ...{ ADDRESS: `https://x:ghp_${"a".repeat(36)}@github.com/a/b`, LOUD: `BEARER hub_${any},` },
+    // A letter or a digit right before it can be the end of something else, and more can come behind.
+    ...{
+      QUERY: `u=https%3A%2F%2Fexample.com%3Fkey%3Dhub_${any}`,
+      COLON: `x%3aghp_${"a".repeat(36)}`,
+    },
+    ...{ JSON: JSON.stringify({ a: `x\nghp_${"a".repeat(36)}` }), CODE: `x\\u003dhub_${any}` },
+    ...{ UNDER: `token_ghp_${"a".repeat(36)}`, DASH: `hub_${any}-1`, LONG: `hub_${any}0` },
   };
   const other = {
     HUB_SERVICE: "https://hub.example.com",
     NAME: "hub_name",
     PUBLISH: hex,
     WHO: "Bearer x",
+    PLACE: `/home/x/my-hub_${any}`,
+    WORD: `laughs_${"a".repeat(36)}`,
   };
   expect(programEnv({ ...known, ...other }, false)).toEqual({
     ...{ env: other, left: [], unneeded: Object.keys(known).sort() },
+  });
+  // Git stops with an error when a value is missing that it was told of.
+  const header = { GIT_CONFIG_VALUE_0: known.HEAD };
+  expect(programEnv(header, false)).toEqual({
+    ...{ env: { GIT_CONFIG_VALUE_0: "" }, left: [], unneeded: ["GIT_CONFIG_VALUE_0"] },
   });
 });
 

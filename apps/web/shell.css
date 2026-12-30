@@ -22,6 +22,8 @@ dialog.palette{width:min(620px,94vw);margin-top:12vh;padding:0}
 .palette-list button small{color:#6b7a76;font-size:12px}
 .palette-list [aria-selected=true]{background:#e2efe9}
 .palette-list .empty-row{padding:12px;color:#6b7a76}
+.palette-list .palette-group{padding:12px 10px 4px;color:#4c5f59;font-size:12px;font-weight:600}
+.palette-list .palette-line{display:block;margin-top:2px;color:#4c5f59;font-size:12.5px}
 @media(max-width:650px){.crumbs .prefix{display:none}}
 dialog.palette .palette-input{width:100%;background:none}
 dialog.palette .palette-input input{outline:none;padding:4px 0}

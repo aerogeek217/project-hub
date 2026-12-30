@@ -58,9 +58,7 @@ export function SuggestTitle({
       return;
     }
     const reason = result.kind === "error" ? result.reason : "invalid";
-    say({
-      text: failed(from, reason, "a usable title. Try again, or write one yourself"),
-    });
+    say({ text: failed(from, reason) });
     look(reason);
   }
   const taken = said && "now" in said && said.now === value ? said : undefined;

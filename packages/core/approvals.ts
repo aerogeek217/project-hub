@@ -30,6 +30,8 @@ export function hookOutput(answer: HookAnswer): string {
 }
 
 const hidden = new RegExp(unseen.source, "gu");
+/** Accents beyond the fourth on one letter, which can strike out the line above. No language has them. */
+const piled = /(?<=\p{M}{4})\p{M}/gu;
 /** A direction mark or another hidden character as it's written in code, such as \u202e. */
 const written = (one: string) =>
   one === "\n"
@@ -63,7 +65,7 @@ export function describeTool(tool: string, input: unknown) {
   } catch {
     text = "";
   }
-  text = text.replace(hidden, written);
+  text = text.replace(hidden, written).replace(piled, written);
   const detail =
     text.length > approvalDetailMax
       ? `${text.slice(0, approvalDetailMax)}\n… cut: ${text.length.toLocaleString("en")} characters in all`
@@ -77,7 +79,7 @@ export function describeTool(tool: string, input: unknown) {
   };
 }
 
-/** What fits in the system's own window on a small screen. */
+/** What the owner can read in a question. A longer one scrolls, and Allow comes after its last line. */
 const promptMost = { characters: 4_000, rows: 50, row: 100 };
 /** What the owner reads before a request is allowed. Without `yes` they can't allow it there. */
 export type PermissionPrompt = { message: string; detail: string; yes?: string };

@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { Definition, Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
+import { adviceLine, adviceReasons, advices, adviceTitle } from "./advice";
 import { itWords, whyNot } from "./issueChanges";
 import { asksFirst, heldBy, notYet } from "./settle";
 import { takenIn } from "./tiers";
@@ -79,10 +80,31 @@ export function statusMoves(
   });
 }
 
-/** What the owner is asked once before work is done that nobody has reviewed. */
-export const doneAsks = (p: Project, ids: readonly string[]) => {
+/**
+ * What the owner is asked once before work is done that nobody has approved. Where a reviewer
+ * advised against that, it says so instead, with the reasons in `more` (PH-80).
+ */
+export function doneAsks(p: Project, ids: readonly string[]): { text: string; more?: string[] } {
   const [only] = ids;
-  return ids.length === 1 && only
-    ? `Nobody has reviewed ${nameOf(p, only)} yet. Mark it as done anyway?`
-    : `Nobody has reviewed these ${ids.length} issues yet. Mark them as done anyway?`;
-};
+  const one = ids.length === 1 && only !== undefined;
+  const against = ids.flatMap((id) => {
+    const all = advices(p, id);
+    return all.length ? [{ all, name: nameOf(p, id) }] : [];
+  });
+  const [first] = against;
+  if (first)
+    return one
+      ? {
+          text: `${adviceTitle(first.all, false, first.name)}. Mark it as done anyway?`,
+          more: adviceReasons(first.all),
+        }
+      : {
+          text: `Nobody has approved these ${ids.length} issues yet, and reviewers advise against approving ${against.length} of them. Mark them all as done anyway?`,
+          more: against.map(({ all, name }) => adviceLine(all, name)),
+        };
+  return {
+    text: one
+      ? `Nobody has reviewed ${nameOf(p, only)} yet. Mark it as done anyway?`
+      : `Nobody has reviewed these ${ids.length} issues yet. Mark them as done anyway?`,
+  };
+}

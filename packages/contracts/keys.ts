@@ -79,14 +79,11 @@ export const plainName = (name: string) =>
 export const keyText = z.string().regex(/^hub_[A-Za-z0-9_-]{43}$/);
 /** SHA-256 of a key, as base64url. */
 export const keyHash = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
-export const projectIds = z
-  .string()
-  .min(1)
-  .max(200)
-  .array()
-  .min(1)
-  .max(50)
-  .refine((all) => new Set(all).size === all.length);
+const projectId = z.string().min(1).max(200);
+export const eachOnce = (all: readonly string[]) => new Set(all).size === all.length;
+/** So many projects a key can be for. */
+export const mostProjects = 50;
+export const projectIds = projectId.array().min(1).max(mostProjects).refine(eachOnce);
 const about = {
   name: agentName,
   level,
@@ -105,6 +102,20 @@ export const newKey = z.strictObject({
 });
 export type NewKey = z.infer<typeof newKey>;
 export const endingKey = z.strictObject({ id: keyId });
+/** The projects that a key gets and loses. */
+export const projectChange = {
+  add: projectId.array().max(mostProjects).refine(eachOnce),
+  remove: projectId.array().max(mostProjects).refine(eachOnce),
+};
+type Change = { add: readonly string[]; remove: readonly string[] };
+export const changesSome = ({ add, remove }: Change) =>
+  add.length + remove.length > 0 && !add.some((id) => remove.includes(id));
+/**
+ * What changes about the projects of a key (PH-181), and not what they all are then: so another
+ * computer's change at the same moment stays, and the same one sent twice is one.
+ */
+export const changingKey = z.strictObject({ id: keyId, ...projectChange }).refine(changesSome);
+export type ChangingKey = z.infer<typeof changingKey>;
 /** A key as the server lists it. */
 export const agentKey = z.strictObject({
   id: keyId,
@@ -118,10 +129,40 @@ export const agentKey = z.strictObject({
   last: moment.optional(),
 });
 export type AgentKey = z.infer<typeof agentKey>;
+const when = z.strictObject({ at: moment, by: computerKey });
+/** When a key last got a project and last lost it, by a computer's change. */
+export const keyChange = z.strictObject({
+  id: keyId,
+  project: projectId,
+  added: when.optional(),
+  removed: when.optional(),
+});
+export type KeyChange = z.infer<typeof keyChange>;
+/** The same with the last change that the owner knows of on this computer. */
+export const knownChange = keyChange.extend({ seen: moment.optional() });
+export type KnownChange = z.infer<typeof knownChange>;
+export const lastChange = ({ added, removed }: KeyChange) =>
+  Math.max(added?.at ?? 0, removed?.at ?? 0);
 export const madeAnswer = z.strictObject({ ok: z.literal(true), id: keyId });
-export const keysAnswer = z.strictObject({ ok: z.literal(true), keys: agentKey.array().max(500) });
+/** The projects the key has now, and what is known of the ones that the change named. */
+export const changedAnswer = z.strictObject({
+  ok: z.literal(true),
+  projects: projectIds,
+  changes: keyChange.array().max(2 * mostProjects),
+});
+/**
+ * `changes` comes from a server that can change the projects of a key, and only to a computer that
+ * asks for them, since a Hub from before that takes no answer with more in it than it knows.
+ */
+export const keysAnswer = z.strictObject({
+  ok: z.literal(true),
+  keys: agentKey.array().max(500),
+  changes: keyChange.array().max(10_000).optional(),
+});
+/** Where a computer asks for the keys with their changes. An older server gives the keys alone. */
+export const keysPath = "/v1/keys?changes=1";
 /** The projects that are on the server, by ID. */
 export const projectsAnswer = z.strictObject({
   ok: z.literal(true),
-  projects: z.string().min(1).max(200).array().max(10_000),
+  projects: projectId.array().max(10_000),
 });

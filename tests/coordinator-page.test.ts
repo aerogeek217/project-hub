@@ -506,12 +506,12 @@ function mine() {
   return { b, id, verify, alone, went, send };
 }
 const toLead =
-  "Builder finished PS-1 again, and this time a coordinator will review it, so your answer wasn't saved.";
+  "Builder finished PS-1 again, and this time another agent will review it, so your answer wasn't saved.";
 
 test("a check that goes to a coordinator while the owner fails it leads there with their note (B63)", async () => {
   const said = { form: "fail" as const, wrong: "It hums at 50 Hz" };
   const bug = { id: crypto.randomUUID(), title: said.wrong };
-  const text = "Builder finished PS-1 again, and this time a coordinator will review it.";
+  const text = "Builder finished PS-1 again, and this time another agent will review it.";
   const { b, verify, alone, went, send } = mine();
   const { give, drafts } = bar(b);
   drafts.keep(verify, said);

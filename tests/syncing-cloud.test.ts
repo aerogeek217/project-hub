@@ -11,6 +11,7 @@ import { chained } from "../packages/platform/signing";
 import { writeKept } from "../packages/sqlite/pictures";
 import { png } from "./fixtures/pictures";
 import { folder, type On, two } from "./fixtures/syncDesk";
+import { linked } from "./fixtures/syncing";
 import { good } from "./server/fixtures/cloud";
 
 /*
@@ -25,19 +26,25 @@ const builder = { kind: "Agent", name: "Builder" };
 const itemIn = (at: On, id: string, item: string) => workspace(at.get(id)).items.get(item);
 
 describe("a comment from the cloud stops nothing", () => {
-  test.each(["a review that names a file here", "an agent here", "a folder here"])(
+  const since = "a folder that Hub only knows since";
+  test.each(["a review that names a file here", "an agent here", "a folder here", since])(
     "on work that has %s",
     async (has) => {
       const all = await two();
       const { desk, laptop, id } = all;
-      const resources = has === "a folder here" ? ["C:\\Users\\Pat Example\\shed"] : [];
-      const fields = { ...paint, resources };
+      const here = ["C:\\Users\\Pat Example\\shed"];
+      const resources = has === since ? ["opt/things/shed/hinge.png"] : here;
+      const fields = {
+        ...paint,
+        ...(has === since || has === "a folder here" ? { resources } : {}),
+      };
       const item =
         has === "a review that names a file here"
           ? all.item
           : await desk.does(id, { type: "create", fields });
       if (has === "an agent here")
         await desk.does(id, { type: "claim", id: item, note: "On it", worker: builder }, "Builder");
+      if (has === since) linked(desk.store, "/opt/things/shed");
       const was = itemIn(desk, id, item);
       const lead = await inCloud(all, "coordinate");
       good(await lead.writes("desktop", { type: "comment", id: item, note: "Looks good" }));

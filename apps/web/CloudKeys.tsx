@@ -5,6 +5,7 @@ import { type AgentKey, plainName } from "../../packages/contracts/keys";
 import type { Level } from "../../packages/contracts/server";
 import {
   aboutKey,
+  changedKeys,
   cloudHosts,
   dayIn,
   isGood,
@@ -12,6 +13,7 @@ import {
   keyLevels,
   mostDays,
   oneOfTwo,
+  seenKeys,
   usualDays,
 } from "../../packages/core/cloudKeys";
 import { withoutCode } from "../../packages/core/codeInName";
@@ -30,7 +32,8 @@ type MakeKey = Extract<ServerRequest, { type: "makeKey" }>;
 
 /**
  * The keys of agents in the cloud (B105, A05, A06, ADR 0096): make one, see it once, put it where the
- * agent's app has it, and replace or revoke it. It is beside the access of agents on this computer.
+ * agent's app has it, change its projects (PH-181), and replace or revoke it. It is beside the access
+ * of agents on this computer.
  */
 export function CloudKeys({
   server,
@@ -51,6 +54,11 @@ export function CloudKeys({
   const [failed, fail] = useState(false);
   const [said, say] = useState("");
   const [made, show] = useState<Made>();
+  /** The key whose projects the owner is changing. */
+  const [opened, open] = useState<string>();
+  const opener = useRef<HTMLButtonElement>(null);
+  /** What opened that and gets the focus back, once it can be pressed again. */
+  const back = useRef<HTMLButtonElement>(null);
   const here = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const box = useFocusKept(heading, busy);
@@ -90,6 +98,11 @@ export function CloudKeys({
       if (here.current) wait(false);
     }
   }
+  useEffect(() => {
+    if (busy || !back.current) return;
+    back.current.focus();
+    back.current = null;
+  });
   const joined = state?.at.state === "joined";
   useEffect(() => {
     if (!joined) return;
@@ -107,9 +120,9 @@ export function CloudKeys({
     <h3 ref={heading} tabIndex={-1}>
       Agents in the cloud{" "}
       <Help label="About agents in the cloud">
-        An agent in the cloud works through your server, also while your computers are off. It needs
-        a key, for the projects you choose. No key can change your settings, your rules or who
-        approves finished work, make another key or read another project.
+        An agent in the cloud works through your server, even while your computers are off. It needs
+        a key for the projects you choose. No key can change your settings, your rules or who
+        approves finished work, and no key can make another key or read any other project.
       </Help>
     </h3>
   );
@@ -129,8 +142,12 @@ export function CloudKeys({
   const titles = new Map(projects.map((p) => [p.id, p.title]));
   const good = at.agents.filter((one) => isGood(one, now));
   const over = at.agents.filter((one) => !isGood(one, now));
+  const changed = new Set(changedKeys(state).map(({ agent }) => agent.id));
+  const isNew = (id: string) => at.freshAgents.includes(id) || changed.has(id);
+  const about = { mine: at.key, computers: at.computers, changes: at.changes };
+  const onServer = projects.filter(({ id }) => at.projects.includes(id));
   const row = (one: AgentKey) => {
-    const fresh = at.freshAgents.includes(one.id);
+    const fresh = isNew(one.id);
     const works = isGood(one, now);
     return (
       <li key={one.id}>
@@ -138,8 +155,8 @@ export function CloudKeys({
           <b>
             <bdi>{withoutCode(one.name)}</bdi>
           </b>
-          {fresh && <em>New</em>}
-          <small>{aboutKey(one, titles, { mine: at.key, computers: at.computers }, now)}</small>
+          {fresh && <em>{changed.has(one.id) ? "Changed" : "New"}</em>}
+          <small>{aboutKey(one, titles, about, now)}</small>
         </span>
         {(fresh || works) && (
           <span className="key-steps">
@@ -149,13 +166,24 @@ export function CloudKeys({
                 className="soft"
                 disabled={busy}
                 aria-label={`It was me: ${withoutCode(one.name)}`}
-                onClick={() => void send({ type: "seen", keys: [], agents: [one.id] })}
+                onClick={() => void send({ type: "seen", keys: [], ...seenKeys(state, [one.id]) })}
               >
                 It was me
               </button>
             )}
             {works && (
               <>
+                <button
+                  ref={opened === one.id ? opener : undefined}
+                  type="button"
+                  className="soft"
+                  disabled={busy}
+                  aria-expanded={opened === one.id}
+                  aria-label={`Change the projects of ${withoutCode(one.name)}…`}
+                  onClick={() => open(opened === one.id ? undefined : one.id)}
+                >
+                  Change projects…
+                </button>
                 <button
                   type="button"
                   className="soft"
@@ -178,6 +206,16 @@ export function CloudKeys({
             )}
           </span>
         )}
+        {works && opened === one.id && (
+          <KeyProjects
+            projects={onServer}
+            agent={one}
+            older={at.changes === undefined}
+            busy={busy}
+            save={(add, remove) => void change(one, add, remove)}
+            close={close}
+          />
+        )}
         {works && made?.id !== one.id && (
           <details className="key-setup">
             <summary>Set up {withoutCode(one.name)}</summary>
@@ -187,6 +225,19 @@ export function CloudKeys({
       </li>
     );
   };
+  function close() {
+    back.current = opener.current;
+    open(undefined);
+  }
+  async function change(one: AgentKey, add: string[], remove: string[]) {
+    const next = await send({ type: "changeKeys", keys: [one.id], add, remove });
+    if (next?.at.state !== "joined" || next.stop) return;
+    const now = next.at.agents.find(({ id }) => id === one.id)?.projects ?? [];
+    // The owner said no in Hub's own question, so what they chose stays.
+    if (!add.every((id) => now.includes(id)) || remove.some((id) => now.includes(id))) return;
+    close();
+    say(`The projects of ${withoutCode(one.name)} are changed.`);
+  }
   async function revoke(one: AgentKey) {
     const next = await send({ type: "revokeKey", id: one.id });
     if (next?.at.state !== "joined" || next.stop || isIn(next.at, one.id)) return;
@@ -228,16 +279,14 @@ export function CloudKeys({
         <p>No agent in the cloud has a key.</p>
       )}
       {over.length > 0 && (
-        <details open={over.some(({ id }) => at.freshAgents.includes(id)) || undefined}>
-          <summary>Revoked or ended ({over.length})</summary>
+        <details open={over.some(({ id }) => isNew(id)) || undefined}>
+          <summary>Revoked or expired ({over.length})</summary>
           <ul className="server-computers">{over.map(row)}</ul>
         </details>
       )}
-      {at.asked !== undefined && (
-        <small>Hub asked the server for this list {atTime(at.asked)}.</small>
-      )}
+      {at.asked !== undefined && <small>Last checked {atTime(at.asked)}.</small>}
       <NewKey
-        projects={projects.filter(({ id }) => at.projects.includes(id))}
+        projects={onServer}
         taken={[...names, ...good.map(({ name }) => name)]}
         busy={busy}
         make={async (input) => {
@@ -251,6 +300,72 @@ export function CloudKeys({
 }
 const isIn = (at: Joined, id: string) =>
   at.agents.some((one) => one.id === id && isGood(one, Date.now()));
+
+/** The projects of a key that is there (PH-181). Hub asks before it changes any. */
+function KeyProjects(o: {
+  /** Those that are on the server and here. */
+  projects: readonly Project[];
+  agent: AgentKey;
+  /** The server is from before this. */
+  older: boolean;
+  busy: boolean;
+  save: (add: string[], remove: string[]) => void;
+  close: () => void;
+}) {
+  /** Only what the owner changed, so what another computer changes meanwhile isn't undone by this. */
+  const [picked, pick] = useState<Readonly<Record<string, boolean>>>({});
+  if (o.older) return <p role="alert">{serverWords("keyOlder")}</p>;
+  const { projects: has } = o.agent;
+  const isPicked = (id: string) => picked[id] ?? has.includes(id);
+  const here = o.projects.map(({ id }) => id);
+  const elsewhere = has.filter((id) => !here.includes(id)).length;
+  const add = here.filter((id) => isPicked(id) && !has.includes(id));
+  const remove = here.filter((id) => !isPicked(id) && has.includes(id));
+  const none = has.length + add.length === remove.length;
+  return (
+    <form
+      className="key-projects"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!none && add.length + remove.length) o.save(add, remove);
+      }}
+    >
+      <fieldset>
+        <legend>Projects that {withoutCode(o.agent.name)} has access to</legend>
+        {o.projects.map(({ id, title }) => (
+          <label key={id} className="check">
+            <input
+              type="checkbox"
+              checked={isPicked(id)}
+              onChange={(event) => pick({ ...picked, [id]: event.target.checked })}
+            />
+            <bdi>{title}</bdi>
+          </label>
+        ))}
+      </fieldset>
+      {elsewhere > 0 && (
+        <p>
+          {elsewhere === 1
+            ? "It also has access to a project that isn't on this computer."
+            : `It also has access to ${elsewhere} projects that aren't on this computer.`}
+        </p>
+      )}
+      {none && <p role="alert">{serverWords("keyNone")}</p>}
+      <span className="key-steps">
+        <button
+          type="submit"
+          className="primary"
+          disabled={o.busy || none || !(add.length + remove.length)}
+        >
+          Save…
+        </button>
+        <button type="button" className="soft" disabled={o.busy} onClick={o.close}>
+          Cancel
+        </button>
+      </span>
+    </form>
+  );
+}
 
 /** The only time that Hub shows a key. */
 function MadeKey(o: {
@@ -268,9 +383,9 @@ function MadeKey(o: {
         The key for <bdi>{o.name}</bdi>
       </h4>
       <p>
-        Copy it now. Hub keeps no copy, so it can't show it again. Whoever has the key can use it,
-        so don't put it in a chat or in a file that others see. If your computer keeps a clipboard
-        history, as Windows can, delete the key from there too.
+        Copy the key now. Hub doesn't keep it, so it can't show it to you again. Anyone who has the
+        key can use it, so don't put it in a chat or in a file that others can see. If your computer
+        keeps a clipboard history, as Windows can, delete the key from there too.
       </p>
       <CopyText text={o.made.key} label="the key" />
       <Setup name={o.name} address={o.address} runtime={o.runtime} secret={o.made.key} />
@@ -340,11 +455,11 @@ function Setup(o: { name: string; address: string; runtime: string | undefined; 
             </>
           )}
           <dt>How to check that it works</dt>
-          <dd>{host.check} Then the key's line here says when it was last used.</dd>
+          <dd>{host.check} After that, the list here shows when the key was last used.</dd>
           <dt>How to replace it</dt>
           <dd>
-            Choose Replace… beside the key. The one it has now stops working at once, and you get a
-            new one. {host.replace}
+            Choose Replace… beside the key. The old one stops working right away, and you get a new
+            one. {host.replace}
           </dd>
         </dl>
       )}
@@ -369,7 +484,7 @@ function NewKey(o: {
   const [connector, only] = useState(false);
   if (!o.projects.length)
     return (
-      <p>None of your projects is on the server yet, so there's nothing a key could be for.</p>
+      <p>None of your projects are on the server yet, so there's nothing to make a key for.</p>
     );
   // One project needs no choice.
   const [first, ...others] = o.projects;
@@ -438,7 +553,7 @@ function NewKey(o: {
         </fieldset>
       ) : (
         <p>
-          In the project <bdi>{first?.title}</bdi>, the only one that's on the server.
+          The key works in <bdi>{first?.title}</bdi>, the only project on the server.
         </p>
       )}
       <label>
@@ -459,9 +574,8 @@ function NewKey(o: {
           onChange={(event) => only(event.target.checked)}
         />
         <span>
-          <b>Only from Claude's connectors</b> The key is then refused from anywhere but the
-          addresses that Anthropic publishes for connectors on claude.ai. Leave this off for every
-          other app.
+          <b>Only from Claude's connectors</b> The key then only works from the addresses that
+          Anthropic publishes for connectors on claude.ai. Leave this off for any other app.
         </span>
       </label>
       <button

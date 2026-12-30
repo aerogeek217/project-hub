@@ -587,7 +587,7 @@ describe("a project that two computers had by themselves, and one of them syncs 
           ...{ mode: "stopped", was: "on" },
           why: { doubt: "refused", at: new Date().toISOString() },
         });
-        good(await at.asks({ type: "settle", projectId: id }, "Don't sync here any more"));
+        good(await at.asks({ type: "settle", projectId: id }, "Continue without syncing"));
       }
     } else {
       to = await newServer("https://other.example");
@@ -840,7 +840,7 @@ describe("a project that syncs with a server which this computer isn't in any mo
       expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.leftAway("Laptop") });
       good(await desk.asks(stop(id)));
       expect(desk.mode(id)).toBe("away");
-      good(await desk.asks(stop(id), "Go on here only"));
+      good(await desk.asks(stop(id), "Continue here only"));
       expect(desk.asked.at(-1)).toEqual(goOnPrompt("Garden shed", "Laptop", "left"));
       await isAlone(desk, id, item);
     },
@@ -897,7 +897,7 @@ test("a server that keeps something back isn't asked about a project that anothe
   const { trouble } = desk.desk;
   desk.desk.trouble = () => ({ why: "withheld" });
   const before = sent(desk).length;
-  good(await desk.asks({ type: "takeBack", projectId: id }, "Go on here only"));
+  good(await desk.asks({ type: "takeBack", projectId: id }, "Continue here only"));
   expect(desk.asked.at(-1)).toEqual(goOnPrompt("Garden shed", "Laptop", "withheld"));
   desk.desk.trouble = trouble;
   await desk.does(id, comment(item, "Alone"));
@@ -919,7 +919,7 @@ test("the questions say who gets it and what agents here may do then", () => {
   expect(asks(["Laptop", "Tower"], false)).toContain("“Laptop” and “Tower” get a copy.");
   expect(asks([], false)).toContain("until you allow it");
   // What nobody would think of is said before the first copy, in the window and in the question.
-  const along = "What your texts said before goes too, and so do all your lists in Settings";
+  const along = "Older versions of your texts are sent too, and so are all your lists in Settings";
   const older = " and anything hidden in older pictures, such as where a photo was taken";
   expect(asks([], false)).toContain(`\n\n${along}.\n\n`);
   const at = { address: "https://hub.example", cloudWork: false };
@@ -928,7 +928,7 @@ test("the questions say who gets it and what agents here may do then", () => {
     therePrompt("Garden shed", { ...at, offer: { ...offer, pictures: 2 } }),
   ])
     expect(ask.detail).toContain(`${along}${older}.`);
-  expect(asks([], true)).toContain("will also do what agents in the cloud hand out");
+  expect(asks([], true)).toContain("will also do work that agents in the cloud hand out");
   const { answers, detail } = settlePrompt("Garden shed", "Something is off.");
   expect(answers).toHaveLength(settleAnswers.length);
   // Each answer is explained under its own words.

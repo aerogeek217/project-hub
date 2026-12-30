@@ -68,9 +68,15 @@ export async function bench() {
   /** One call of a tool, by a session of an app. */
   const call = async (name: string, session: string, operation: string, payload: object = {}) => {
     const secret = known.get(name)?.secret;
-    const writes = !["discuss", "queue", "feed", "standard", "discussions", "requests"].includes(
-      operation,
-    );
+    const writes = ![
+      "discuss",
+      "queue",
+      "feed",
+      "standard",
+      "discussions",
+      "requests",
+      "requirements",
+    ].includes(operation);
     const reply = (await callOwner(secret, {
       ...{ schemaVersion: 1, requestId: uuid(), operation, session },
       payload: {

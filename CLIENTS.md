@@ -12,14 +12,14 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 
 ## Access
 
-In the desktop app open **Settings → Agents** and choose **Manage access**. Enter a unique agent name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
+In the desktop app open **Settings → Agents** and choose **Manage access**. For an app, choose it under **What to connect** and follow [its steps](#desktop-apps-remembered-access). For anything else choose **Another program**, enter a unique name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
 
 | Access | What it allows |
 |---|---|
 | **Read one project for 1 hour** | Reading titles, stages and discussions of one project for one hour |
 | **Edit one project for 1 hour** | The issue tools in one project for one hour (a work grant) |
 | **Full access until you quit Hub** | All current and future projects, and what the desktop can do. Only for a trusted agent |
-| **Permanent full access (desktop apps)** | The same, until you revoke it (see below) |
+| **Permanent full access** | The same, until you revoke it. An app from the list always gets this (see below) |
 
 **Revoke** ends one agent's access, and **Revoke all** ends everyone's. All but permanent access ends when Hub closes. Access to one project ends as well when you remove that project from Hub, and every agent then gets the reply it gets for an ID or a key that doesn't exist.
 
@@ -76,15 +76,18 @@ None of these setups was tested in its host, only the protocol. For hosts that u
 
 The desktop apps of Claude, Codex and Antigravity start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Settings → Agents → Manage access**, name the app, for example `Claude`, choose **Permanent full access (desktop apps)** and **Add agent…**, then confirm.
-2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
+1. In Hub open **Settings → Agents → Manage access**, choose the app under **What to connect** and **Add agent…**, then confirm. It gets permanent full access.
+2. Its steps open under its name. **Copy setup** copies paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
    - **Claude Code:** run the copied command once in a terminal.
    - **Antigravity,** its app, its editor and `agy`: add the entry to `mcp_config.json` in `~/.gemini/config`, on Windows `%USERPROFILE%\.gemini\config`. In the app, **Plugins → Installed → MCP Servers → Copy Config File Path** shows where that file is. The **Knowledge Work** layout hides MCP Servers, so choose **Software Engineering** under **Settings → General → Interface Layout** first. If the file lists other servers, add only the `project-hub` part under `mcpServers`.
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
-The app then connects whenever Hub is open, until you revoke the access. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Revoke** deletes the grant file. This has worked in Claude Code in Claude's desktop app on a Mac, and in Antigravity. The setup for Codex hasn't been tried.
+**To put a connection right later,** open **Update the connection** under its name (PH-124). The steps there replace the entry that the app has, since two of them give it Hub twice, or keep Codex from starting. After an update of Hub a restart is enough: Hub compares the tools level that each connector sends with its own, and says **Needs a restart** for as long as an older one calls. An app whose entry points to an older copy of Hub looks the same, and Hub can't tell the two apart. For one that hasn't called since Hub opened, it says that it doesn't know.
+
+
+The app then connects whenever Hub is open, until you revoke the access. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. If the app doesn't pass `ELECTRON_RUN_AS_NODE` on, the client starts all the same and Hub's window stays where it is (PH-146). A `client.cjs` that isn't in this copy of Hub then doesn't run, and the app gets a message that says so. Make a separate one for each app. **Revoke** deletes the grant file. This has worked in Claude Code, also inside Claude's desktop app, and in Codex on Windows, and in Antigravity, all in December 2026. Nobody has tried it for the chats of Claude's desktop app.
 
 **Antigravity** (ADR 0073). Its sessions were seen working in Hub with an installed Antigravity in December 2026. The rest comes from Google's documentation of 24 December 2026.
 
@@ -173,6 +176,8 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 40 | `publish` in `desktop` (ADR 0201). An older app refuses it as `invalid` |
 | 41 | `computerOnly` in `create` and `edit` of `work`, and as a field of `groom`, whose `from` and `to` can be true or false (ADR 0097). It is also in what you read of an issue. An older app refuses it as `invalid` |
 | 42 | `readOnly` in `inspect`, and at `says` in `next` why work of a project is left out (ADR 0100). Nobody on a computer is asked to check what was handed out in the cloud before the owner allows it, and `fromCloud`, `cloudWords` and `cloud` say what was written there (ADR 0098) |
+| 43 | Hub no longer moves folders or writes files for agents (ADR 0203), so `desktop` has no method for either |
+| 44 | `against` with `answer` and `approved`, when a reviewer advises the owner against approving (PH-80). An older connector refuses it as `invalid` |
 
 ## Tools
 
@@ -224,6 +229,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 - **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `work`, `discover`, `manageLocation`, `checkLocations`, `shortcut`, `backup` and `publish`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`preferences`** has the owner's lists from Settings. An agent can add categories and tags to the end of theirs. Any other change is the owner's, and is `forbidden` with a `why`.
+- **`discover`** with the action `title` is `forbidden`, although the schema has it. It costs the owner money, and their own button sends it without asking first. Write the title yourself.
 - **`save` replaces all fields,** so read the project first and send them all.
 - **A native confirmation,** such as for linking a folder, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled`, or `expired` when the owner never confirmed it. If the grant is revoked or Hub closes, the client says `unavailable`.
 - **`publish`** puts a project on the owner's website, for friends (ADR 0201). It takes a `projectId`, and with `check: true` it only says how the project stands there. It is for the coordinator that the owner chose for the project by name, while it may approve all finished work there: `delegated` for the project, and no epic or open work session that says otherwise. Any other agent gets `forbidden`. An upload ends if you lose that right meanwhile. It sends what the owner picked, so build that first, and publish only work that is Done. After 20 seconds it answers even if Hub is still uploading: then ask again with `check`, which `paused` refuses as well. It never gives a link, since those are the owner's.
@@ -242,7 +248,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `{type: "return", id, request, note}` | Sends a review back |
 | `{type: "close", id, request, note, doneBy}` | Closes the owner's work that someone else did (see Delivering work) |
 | `{type: "ask", id, kind: "review", for}` | Asks another agent to review work in Review |
-| `{type: "answer", id, request, outcome: "approved", note}` | Approves a Review that names you, which hands the work to the owner |
+| `{type: "answer", id, request, outcome: "approved", note, against}` | Approves a Review that names you, which hands the work to the owner. With `against`, one sentence of up to 200 characters, you advise them not to approve it. They see it first, and it stands in your note |
 | `hold`, `unhold`, `unreserve` | Puts work on hold with a reason, lifts that, or releases what it has reserved |
 | `{type: "retest", id, dependency, was, candidate, note}` | Moves one retest to another candidate. `was` is the one you read, or `null` for an ordinary prerequisite, and a `candidate` of `null` makes it ordinary again. `mismatch` when it has changed, `started` when the item ever left To do. A fresh retest is then a new issue |
 | `{type: "writes", id, resources, note}` | Sets what an item writes: `[]` for nothing, `null` for unknown. `reserved` or `unscoped` as for a claim |
@@ -258,6 +264,7 @@ The owner can write rules for agents, and longer documents (B156, [ADR 0080](doc
 - **What counts.** A project's rules count over the shared ones, but never over what is under Never. An issue can ask for more care. It allows more only when the owner said so, in an answer to `decide` or to you. Rules open nothing that Hub refuses. They say how to work, and Hub's guide says how to use Hub.
 - **`rules`** gives them again, with `documents`: a number, a title, when to read it and the version. Pass that number as `document` to read one whole, and read it once more when its version isn't the one you read. With full access, `projectId` adds the rules of a project. It works while agents are paused.
 - **`suggest`** asks the owner for a change. `of` is `shared`, `project` or `document`, and `version` is the one you read, or 0 where there is none yet. Give only the parts that change, each whole. Nothing changes before the owner's yes, and `suggestions` in `rules` says what came of it. Twenty from your access can wait. If Hub can't take one right now, try again later. A `conflict` means that the text has changed: read it again.
+- **What came of a requirement you suggested** with `propose` is `suggested` in your next reply about its project, once. `says` puts it in words, and `answers` has a row for each with `requirement`, `title`, `state` (`accepted`, `kept` when the text stays as it was, or `dropped`) and `note`, the reason if the owner gave one. A session that starts later doesn't get it, and neither do agents in the cloud. They read the requirement.
 - **When the owner has restored a backup** you get none, until they have confirmed what came with it. `rules` says so then. Ask them before you change anything. If only the rules of one project wait, you get the rest, and ask before you change anything in that project.
 - **The project's folder.** With full access the connector sends the folder it runs in, or `CLAUDE_PROJECT_DIR`, as it connects, so that the rules of that project come at once. Hub keeps neither.
 
@@ -541,7 +548,7 @@ Show the owner a change instead of describing it (B61).
 - Hub reads each file at once. If it can't use one, it refuses the whole write as `invalid` and says why in `why`. When the folder can't be used or the disk takes over 20 seconds, both answer `unavailable`: try again, or send it without pictures. An `images` field anywhere else is `invalid`, the `work` method included.
 - Don't change a file after naming it, since the owner is told. Save a new one and send the review again.
 - Pictures of your task go in the review of the work above.
-- `requests` with `id` names a request's pictures, so a reviewer can open them. If the project's key has changed since, each has `folder`, beside the one you know, and the request an `imagesNote`.
+- `requests` with `id` names a request's pictures, so a reviewer on the same computer can open them. The folder on another computer doesn't have them. If the project's key has changed since, each has `folder`, beside the one you know, and the request an `imagesNote`.
 - Hub deletes a picture a week after its request is settled, and one that was never named 30 days after it last changed. Only the owner keeps one.
 
 ## Ideas and Later

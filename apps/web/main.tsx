@@ -29,6 +29,7 @@ import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
 import { Messages } from "./Messages";
 import { NewComputers } from "./NewComputers";
+import { OldConnections } from "./OldConnections";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
@@ -65,7 +66,7 @@ import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
 import { lineOf } from "./useSaving";
-import { InCloud, useServer } from "./useServer";
+import { InCloud, type Server, ServerNow, useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
 import "@fontsource-variable/inter/index.css";
@@ -162,7 +163,7 @@ function Providers({
   there,
   leads,
   waiting,
-  cloud,
+  server,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -176,7 +177,7 @@ function Providers({
   there: There | undefined;
   leads: readonly string[] | undefined;
   waiting: DiscussionsWaiting;
-  cloud: boolean;
+  server: Server;
   children: React.ReactNode;
 }) {
   return (
@@ -192,7 +193,9 @@ function Providers({
                       <BecomingOf value={becoming}>
                         <EpicsOf value={epics}>
                           <MovesOf value={moves}>
-                            <InCloud.Provider value={cloud}>{children}</InCloud.Provider>
+                            <InCloud.Provider value={server.state?.at.state === "joined"}>
+                              <ServerNow.Provider value={server}>{children}</ServerNow.Provider>
+                            </InCloud.Provider>
                           </MovesOf>
                         </EpicsOf>
                       </BecomingOf>
@@ -705,6 +708,12 @@ function App() {
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
   );
+  const findTexts = useMemo(() => {
+    const find = window.portfolio?.find;
+    if (!find) return undefined;
+    const only = choice.size ? { projects: [...choice] } : {};
+    return (words: string) => find({ words, agentWork, ...only });
+  }, [choice, agentWork]);
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
   const keys = useRef({ nav, page, editing, removing, discovering });
@@ -877,7 +886,7 @@ function App() {
       there={activity.there}
       leads={activity.leads}
       waiting={discussions}
-      cloud={server.state?.at.state === "joined"}
+      server={server}
     >
       <Menu
         loaded={!!projects}
@@ -904,10 +913,12 @@ function App() {
       <MayBeOld {...keep}>
         <NewComputers
           server={server}
+          projects={projects ?? []}
           openSync={() => showSettings("sync")}
           openAccess={() => openAgentView("access")}
         />
         <SyncNote openSync={() => showSettings("sync")} />
+        <OldConnections grants={activity.state.grants} openAccess={() => openAgentView("access")} />
       </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {!projects && keep.failed && (
@@ -1298,6 +1309,9 @@ function App() {
           openDetails={openDetails}
           openItem={openItem}
           searchDocs={findDocs}
+          searchTexts={findTexts}
+          chosen={choice.size > 0}
+          openTopic={(p, topic, message) => openTopic(p.id, topic, message)}
           openDoc={openDoc}
           openNote={openNote}
           openRequirement={openRequirement}

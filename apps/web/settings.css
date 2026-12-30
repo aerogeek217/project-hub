@@ -31,6 +31,12 @@ dialog.settings[open]{display:grid;grid-template-columns:212px minmax(0,1fr);wid
 .settings .settings-pane>footer{position:static;flex:none;margin:0;padding:12px 28px;border-top:1px solid #e1e8e3}
 .settings .settings-pane>footer [role=alert]{position:static;flex:1;min-width:0;max-height:96px;overflow:auto}
 .settings-backup .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:10px 0}
+.settings-backup .backup-folder{display:grid;gap:2px}
+.settings-backup .backup-folder bdi{overflow-wrap:anywhere;font-weight:600;color:#17221f}
+.settings-backup .backup-folder small{color:#4d655c}
+.settings-backup .backup-older+.backup-older{margin-top:14px}
+.settings-backup .backup-away{margin-top:6px;color:#7a3414}
+.settings-backup .backup-asks{margin:12px 0;padding:12px 14px 4px;border-radius:8px;background:#fbf1dc;overflow-wrap:anywhere}
 
 /* What is set in one line each: its name, and the switch or the button for it. */
 .setting{min-width:0;margin:0;padding:0;border:0}

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import {
   addMoreWords,
   approveWords,
-  needNo,
+  declineWords,
   needYes,
   planYes,
   withMoreWords,
@@ -29,10 +29,9 @@ test("each answer is called by what happens next, and nothing is called Accept (
     addMoreWords(2, { spot: true }),
   ]).toEqual(["Approve with follow-up", "Approve with 2 follow-ups", "Add 2 follow-ups"]);
   expect([planYes(true), planYes(false)]).toEqual(["Approve and start", "Approve the plan"]);
-  expect([needYes(true), needNo(true), needYes(false), needNo(false)]).toEqual([
+  expect([needYes(true), needYes(false), declineWords.opens]).toEqual([
     "Approve the requirement",
-    "Drop",
     "Approve the change",
-    "Keep current text",
+    "Decline…",
   ]);
 });

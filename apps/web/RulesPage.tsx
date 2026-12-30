@@ -486,10 +486,10 @@ function Page({
             confirm={toConfirming}
             send={send}
             edit={(one, read) => startSuggested(one, read)}
-            done={(text) => {
+            done={(_, added) => {
               const row = rowOf(suggested.about);
-              // What came of it stands in the bar, with Undo.
-              wrote(line.includes(row) || text.startsWith("Added") ? row : "shared", "");
+              // What came of it stands in the bar, with Undo. What is new has no row before that.
+              wrote(added || line.includes(row) ? row : "shared", "");
             }}
           />
         </>

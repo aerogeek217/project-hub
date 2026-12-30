@@ -176,7 +176,7 @@ for (const size of sizes) {
     await box.click();
     await expect(box).not.toBeChecked();
     await expect(part.getByRole("status")).toHaveText(
-      "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
+      "Hub has deleted what it knew about sessions in Antigravity and won't show new ones.",
     );
     await expect(part.locator("pre")).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -213,9 +213,9 @@ for (const size of sizes) {
     const setup = d.getByRole("figure", { name: "Setup for Antigravity" });
     await expect(setup).toContainText('"mcpServers"');
     await expect(setup).toContainText("gravity.grant");
-    await expect(d).toContainText("Add this to ~/.gemini/config/mcp_config.json");
+    await expect(d).toContainText("Open ~/.gemini/config/mcp_config.json in a text editor.");
     await expect(d).toContainText(
-      "When Antigravity asks whether it can use Hub's tools, allow it.",
+      "Restart Antigravity. When it asks whether it can use Hub's tools, allow it.",
     );
     await expect(d).toContainText("These steps follow Google's documentation.");
     await expect(d).not.toContainText("Nobody has tried");
@@ -231,7 +231,7 @@ for (const size of sizes) {
     await expect(d).toContainText("The setup is copied.");
     await d.getByRole("radio", { name: "One folder" }).check();
     await expect(d.getByRole("radio", { name: "Antigravity" })).toBeChecked();
-    await expect(d).toContainText("Add this to .agents/mcp_config.json in the folder");
+    await expect(d).toContainText("Open .agents/mcp_config.json in the folder in a text editor.");
     await expect(d).toContainText("Keep that file out of Git");
     await d.getByRole("button", { name: "Copy setup" }).click();
     await expect.poll(() => calls.length).toBe(2);

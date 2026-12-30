@@ -223,7 +223,7 @@ describe("a server that keeps something back", () => {
     expect(tablet.desk.trust.withheld()).toMatchObject([{ by: desk.me.key, what: "says" }]);
     expect(await tablet.shows(id)).toEqual({
       is: "closed",
-      text: expect.stringMatching(/^On “Desk” you changed which computers count as yours, and/),
+      text: expect.stringMatching(/^On “Desk” you changed which computers count as yours, but/),
     });
     expect(notes(tablet, id)).toEqual([]);
     await expect(tablet.does(id, comment(item, "Mine"))).rejects.toMatchObject({

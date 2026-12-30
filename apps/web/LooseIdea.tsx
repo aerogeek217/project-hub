@@ -378,7 +378,7 @@ export function LooseIdea(props: Props) {
           <div className="fold-body">
             {alternatives.length >= 2 && (
               <div className="actions">
-                <button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                <button type="button" onClick={() => setCompare(!compare)}>
                   {compare ? "Hide comparison" : "Compare alternatives"}
                 </button>
               </div>

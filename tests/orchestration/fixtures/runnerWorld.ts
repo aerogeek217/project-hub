@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { freemem, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterAll } from "vitest";
 import { AgentRules } from "../../../apps/desktop/agentRules";
 import { agentName, Sessions, workReply } from "../../../apps/desktop/agents";
@@ -48,6 +48,8 @@ export type Shown = {
   cwd: string;
   env: Record<string, string>;
 };
+/** What the runner says at its end about the rest, which is only for the tests of that. */
+export const aboutRest = /^The runner (?:found nothing still running|didn't look whether)/;
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** Waits for something that another process does. */
 export async function until<T>(
@@ -75,6 +77,19 @@ export function unlisted(folder: string) {
     execFileSync("icacls", [folder, ...args], { stdio: "ignore", windowsHide: true });
   rights("/deny", `${me}:(RD)`);
   return () => void rights("/remove:d", me);
+}
+/** The same for a file, of which nobody may even know how large it is. */
+export function unseen(file: string) {
+  const open = unlisted(dirname(file));
+  if (process.platform !== "win32") return open;
+  const me = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
+  const rights = (...args: string[]) =>
+    execFileSync("icacls", [file, ...args], { stdio: "ignore", windowsHide: true });
+  rights("/deny", `${me}:(RA,REA,R)`);
+  return () => {
+    open();
+    rights("/remove:d", me);
+  };
 }
 
 /** The repository that every test starts from. */
@@ -210,11 +225,12 @@ export async function world(
   const deps = (change: Partial<System> = {}): Deps => ({
     settings,
     hub,
-    system: { ...system, ...change },
+    // What this computer runs is asked only by the tests of that. It takes a second on Windows.
+    system: { ...system, list: async () => [], ...change },
     trees: worktrees(state),
     now: () => clock,
     env: more.env ?? process.env,
-    say: (line) => void lines.push(line),
+    say: (line) => void (aboutRest.test(line) || lines.push(line)),
     wait: async (ms) => {
       // Time goes by faster here, so that a test needn't wait for the 20 seconds of grace.
       clock += ms;
@@ -231,7 +247,6 @@ export async function world(
     const file = join(plans, `${run}.json`);
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Shown) : undefined;
   };
-  const pids = new Set<number>();
   const runners: Runner[] = [];
   return {
     ...{
@@ -313,7 +328,6 @@ export async function world(
     async agents(count: number) {
       const runs = () => reports.runs().flatMap((r) => shown(r.run) ?? []);
       const all = await until(() => runs().length >= count && runs(), `${count} agents`);
-      for (const { pid } of all) pids.add(pid);
       // The newest first, as Hub keeps them.
       return all;
     },
@@ -338,14 +352,11 @@ export async function world(
     async close() {
       for (const runner of runners) runner.kill();
       await until(() => runners.every((r) => !r.running), "every program to end");
-      for (const pid of pids)
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // It has ended.
-        }
       sessions.close();
       db.close();
+      // An agent that is still there ends once this is gone. Nothing is killed by its number, since
+      // Windows soon gives that of one that has ended to any other program.
+      rmSync(plans, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
