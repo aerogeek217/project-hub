@@ -417,7 +417,7 @@ It then connects whenever Hub is open, until you choose **Revoke**. There is no 
 
 **To disconnect an app,** choose **Revoke** in Hub and delete the `project-hub` part from its settings.
 
-- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it moves a folder, starts a program or sends a paid request. The one thing Hub doesn't ask about first is **Suggest a title**, so agents can't use that. Its maker may see what it reads.
+- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it links a folder, starts a program or sends a paid request. The one thing Hub doesn't ask about first is **Suggest a title**, so agents can't use that. Its maker may see what it reads.
 - **Agent access** shows what is running, and **Recent activity** the last 100 requests. **Revoke** ends the access of one, and **Revoke all** of every one, also if it's permanent. Closing Hub ends all but the permanent ones. What an agent changed stays.
 
 ### What agents are told
@@ -779,6 +779,6 @@ To change a dependency use pnpm, review versions and install scripts, and commit
 
 **Chromium.** If /usr/bin/chromium is missing, run `pnpm exec playwright install chromium`, with `--with-deps` on a bare Linux runner.
 
-**The smoke test.** After a build, run `pnpm exec electron . --smoke`, on Linux without a screen with `--ozone-platform=headless` as well. Exit 0 means that creating, editing and history worked. Some sandboxes keep Chromium from starting. Use a computer that allows its sandbox, and never turn that off.
+**The smoke test.** After a build, run `node tests/start.mjs`, on Linux without a screen with `--ozone-platform=headless` as well. It starts the app with a folder of its own, never with your data. Exit 0 means that creating, editing and history worked, and that nothing was asked of the network. Some sandboxes keep Chromium from starting. Use a computer that allows its sandbox, and never turn that off.
 
 **More to read:** [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md), [contributor guidance](AGENTS.md), [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [screens](UX_SPEC.md), [security](SECURITY.md) and [decision records](docs/adr).
