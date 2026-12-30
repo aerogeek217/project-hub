@@ -1,4 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Project } from "../packages/contracts";
+import type { Location } from "../packages/contracts/locations";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, sideways } from "./fixtures/idea-page";
 import { pane } from "./fixtures/inbox";
@@ -594,4 +596,45 @@ test("names that run right to left keep their marks, on a card, in the facts and
   await expect(history.locator("article bdi", { hasText: "case" })).toHaveText(
     '“Print" the "case”',
   );
+});
+
+test("the history says what became of a folder, and which agent linked it (PH-186)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const at = "2026-07-14T09:00:00.000Z";
+  const place = (kind: Location["kind"], fileId: string, path = "D:\\Synth"): Location => ({
+    ...{ id: "3b0d7c52-9f61-4e8a-b2c4-5d6e7f809112", kind, path, platform: "win32" },
+    ...{ rootDevice: "7", device: "7", fileId },
+  });
+  const entry = (what: object, agent?: string) => {
+    const revision = d.p.revision + 1;
+    const data = d.p.history.at(-1)?.after as Project["history"][number]["after"];
+    const who = agent ? { actor: "Agent" as const, agent } : { actor: "Owner" as const };
+    const added = { revision, at, ...who, before: data, after: data, ...what };
+    d.p = { ...d.p, revision, history: [...d.p.history, added] };
+  };
+  const plain = place("folder", "1");
+  // Another folder is at the same path later, and it's still a plain one.
+  const [other, git] = [place("folder", "2"), place("git", "2")];
+  const moved = place("git", "3", "D:\\Synth 2");
+  entry({ location: { before: null, after: plain } });
+  entry({ location: { before: plain, after: other } });
+  entry({ location: { before: other, after: git } }, "Builder");
+  entry({ location: { before: git, after: moved } });
+  d.p = { ...d.p, locations: [moved] };
+  entry({ github: { repo: "demo/synth", branch: "main", issues: 1, stars: 0, at } }, "Builder");
+  await open(page, d);
+  await openProject(page);
+  await projectLink(page, "History");
+  const lines = view(page).locator(".project-history article");
+  await expect(lines.nth(0)).toContainText("Linked to demo/synth on GitHub");
+  await expect(lines.nth(0)).toContainText("Builder");
+  await expect(lines.nth(1)).toContainText("Linked folder changed: D:\\Synth → D:\\Synth 2");
+  await expect(lines.nth(2)).toContainText("Now linked as a Git repository: D:\\Synth");
+  await expect(lines.nth(2)).not.toContainText("→");
+  await expect(lines.nth(2)).toContainText("Builder");
+  await expect(lines.nth(3)).toContainText("Linked folder changed: D:\\Synth → D:\\Synth");
+  await expect(lines.nth(3)).not.toContainText("Builder");
+  await expect(lines.nth(4)).toContainText("Linked: D:\\Synth");
 });

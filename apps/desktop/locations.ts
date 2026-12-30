@@ -7,7 +7,7 @@ import {
   locationAction,
 } from "../../packages/contracts/locations";
 import { Conflict, storageWhy } from "../../packages/core";
-import { previousLocation, propose, sameDirectory } from "../../packages/core/locations";
+import { previousLocation, propose, sameDirectory, samePlace } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
 import { atOnce, type Through } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
@@ -25,6 +25,8 @@ export interface Prompts {
 function describe({ before, after }: LocationDelta) {
   if (!after) return `${before?.path}\n\nYour files stay where they are.`;
   if (!before) return `${after.path}\n\nLinking doesn't copy or change anything in this folder.`;
+  if (before.kind !== after.kind && samePlace(before, after))
+    return `${after.path}\n\nThis is linked as a plain folder now. As a Git repository, Hub can also check whether finished work is merged. Linking doesn't copy or change anything in it.`;
   const identity = sameDirectory(before, after)
     ? "It's the same folder in another location."
     : "This isn't the folder that was linked before. Only continue if you're sure it's the right one.";

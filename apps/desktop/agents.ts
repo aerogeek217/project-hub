@@ -22,7 +22,7 @@ import {
 } from "../../packages/contracts/clients";
 import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery, withoutAsking } from "../../packages/contracts/discovery";
-import { locationAction } from "../../packages/contracts/locations";
+import { agentLocationAction } from "../../packages/contracts/locations";
 import type { WaitReply } from "../../packages/contracts/news";
 import {
   type PlanningEntry,
@@ -228,7 +228,7 @@ export const inputs = {
   plan: planningCommand,
   work: workCommand,
   discover: discovery,
-  manageLocation: locationAction,
+  manageLocation: agentLocationAction,
   checkLocations: z.string().min(1),
   shortcut,
   backup: empty,

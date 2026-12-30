@@ -10,6 +10,7 @@ import {
   projectsRequest,
 } from "../../packages/contracts/projects";
 import { Conflict, storageWhy } from "../../packages/core";
+import { linkIt } from "../../packages/core/agentLinks";
 import { PrefixTaken } from "../../packages/core/keys";
 import { signalsIn } from "../../packages/core/projectFolder";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -17,9 +18,12 @@ import type { openCatalog } from "../../packages/sqlite";
 import { inspectTask } from "./discovery";
 
 /** What came of saving a project's own fields, for the window or an agent. */
-export function saveReply(save: () => Project): Result {
+/** `agent` made the change. One that adds a project hears how to link its folder (PH-186). */
+export function saveReply(save: () => Project, agent?: string): Result & { says?: string } {
   try {
-    return { ok: true, project: save() };
+    const project = save();
+    const bare = agent && project.revision === 1 && !project.locations.length;
+    return { ok: true, project, ...(bare ? { says: linkIt } : {}) };
   } catch (error) {
     const reason =
       error instanceof Conflict ? "conflict" : error instanceof PrefixTaken ? "taken" : "storage";

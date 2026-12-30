@@ -2,7 +2,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { readCommits } from "../../packages/platform/commits";
 import { scan } from "../../packages/platform/discovery";
 import { indexDocs } from "../../packages/platform/docs";
-import { gitStatus } from "../../packages/platform/git";
+import { gitStatus, repositoryOf } from "../../packages/platform/git";
 import { PublishError, readPlace } from "../../packages/platform/publishing";
 import type { PlaceSaid, PlaceToRead } from "./readApart";
 
@@ -26,5 +26,7 @@ const result: Promise<unknown> =
         ? readCommits(workerData.task)
         : workerData.kind === "publish"
           ? publish(workerData.place)
-          : gitStatus(workerData.location);
+          : workerData.kind === "repository"
+            ? repositoryOf(workerData.location).then((repo) => ({ repo }))
+            : gitStatus(workerData.location);
 result.then((value) => parentPort?.postMessage(value)).catch(() => parentPort?.postMessage(null));

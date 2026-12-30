@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { get } from "node:http";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   app,
@@ -65,6 +65,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { readPicture } from "../../packages/sqlite/pictures";
+import { agentLinks } from "./agentLinks";
 import { AgentRules } from "./agentRules";
 import {
   agentName,
@@ -782,7 +783,9 @@ app
       )
         return { ok: false, reason: "invalid" };
       const jpeg = args[1];
-      return through(() => saveReply(() => store.save(parsed.data, jpeg, agentName(event))));
+      return through(() =>
+        saveReply(() => store.save(parsed.data, jpeg, agentName(event)), agentName(event)),
+      );
     });
     register("cover", (event, ...args) => {
       event.authorize();
@@ -825,6 +828,18 @@ app
         await Promise.all(project.locations.map(async (r) => [r.id, await checkLocation(r)])),
       );
     });
+    // What an agent links by itself, for its own project (PH-186, ADR 0207).
+    const linking = agentLinks({
+      store,
+      places: async () => ({
+        home: ownHome,
+        hub: [profile, dirname(hubRoot), hubRoot, ...(await backups.places())],
+      }),
+      withKey: pulls.linkFor,
+      linked: pulls.tidy,
+      request: askGithub,
+      through,
+    });
     register("manageLocation", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || smoke) throw Error("Invalid request");
@@ -850,6 +865,8 @@ app
           });
         },
       };
+      if (event.client && linking.takes(args[0]))
+        return linking.run(event, args[0], prompts.confirm);
       return manageLocation(store, args[0], prompts, through);
     });
     let granting = false;
@@ -1067,7 +1084,8 @@ app
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
-                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is linked, a program is started or a paid request is sent.",
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  `${action.name} doesn't need your yes to link a project to its Git repository on this computer, and to that repository on GitHub. For a private one Hub uses the key you saved, if there is one.`,
                   action.type === "session"
                     ? "The access ends when you revoke it or quit Hub."
                     : "The access lasts until you revoke it. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Revoking the access deletes the file.",

@@ -59,6 +59,7 @@ function* keysIn(value: unknown): Generator<string> {
 }
 /** However it is written: with slashes turned or doubled, once or twice, and in any case. */
 const plain = (text: string) => text.toLowerCase().replace(/[\\/]+/g, "/");
+const shortNumber = /^\d{1,5}$/;
 /**
  * Which of these a value has, as it is and in what it holds. The number of a disk can have two
  * digits, and any ID or time can have those as well, so a short number counts as a whole value.
@@ -67,7 +68,7 @@ function foundIn(value: unknown, wanted: Iterable<string>) {
   const words = new Set([JSON.stringify(value), ...wordsIn(value)].map(plain));
   const texts = [...words];
   return [...wanted].filter((one) =>
-    /^\d{1,5}$/.test(one) ? words.has(one) : texts.some((text) => text.includes(plain(one))),
+    shortNumber.test(one) ? words.has(one) : texts.some((text) => text.includes(plain(one))),
   );
 }
 test("the short number of a disk is found as a value, and not in an ID", () => {
@@ -90,8 +91,10 @@ function secretsOf(db: DatabaseSync, id: string) {
   const place = ({ path: at, ...r }: Row) => {
     for (const one of [at, r.id, r.rootDevice, r.device, r.fileId]) say(one);
     // The folder can have the name of the project, which the owner chose for it. One letter is in any
-    // text, and hosted Windows has its temp folder in such a folder. The whole path is looked for too.
-    for (const part of String(at).split(/[\\/]+/)) if (part.length > 1 && part !== title) say(part);
+    // text, and hosted Windows has its temp folder in such a folder. A short number, such as a day, is
+    // looked for only as the number of a disk. The whole path is looked for too.
+    for (const part of String(at).split(/[\\/]+/))
+      if (part.length > 1 && part !== title && !shortNumber.test(part)) say(part);
   };
   for (const row of db.prepare("SELECT * FROM project_location WHERE projectId=?").all(id))
     place(row);

@@ -1201,9 +1201,10 @@ export async function openCatalog(
           );
         });
       },
-      recordRemote(id: string, revision: number, value: Remote | null) {
+      /** `agent` is the one that linked it by itself, without the owner's yes (PH-186). */
+      recordRemote(id: string, revision: number, value: Remote | null, agent?: string) {
         return transaction(db, () => {
-          const next = recordRemote(get(id), revision, value, new Date().toISOString());
+          const next = recordRemote(get(id), revision, value, new Date().toISOString(), agent);
           record(next, null, null);
           return next;
         });
@@ -1810,13 +1811,15 @@ export async function openCatalog(
       /**
        * `request` names a change that something else depends on, such as where a folder is by then.
        * Whoever asks for that one again hears whether it was made or can still be (B106). `check`
-       * refuses a new one by throwing.
+       * refuses a new one by throwing. `agent` is the one that linked it by itself, without the
+       * owner's yes (PH-186).
        */
       setLocation(
         input: unknown,
         candidate: Location | null,
         request?: string,
         check?: () => void,
+        agent?: string,
       ) {
         const action = locationAction.parse(input);
         const payload = JSON.stringify({ location: action });
@@ -1826,7 +1829,7 @@ export async function openCatalog(
           check?.();
           const current = get(action.projectId);
           if (!current) throw new Conflict();
-          const next = applyLocation(current, action, candidate, new Date().toISOString());
+          const next = applyLocation(current, action, candidate, new Date().toISOString(), agent);
           record(next, request ?? null, request ? payload : null);
           placeAt(next);
           return next;

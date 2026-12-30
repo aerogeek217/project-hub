@@ -35,6 +35,8 @@ type Task =
       depth?: number;
     }
   | { kind: "status"; location: Location }
+  /** The repository on GitHub that a linked Git folder belongs to (PH-186). */
+  | { kind: "repository"; location: Location }
   /** Docs from linked folders (B66): one project's index, within the reader's own time budget. */
   | {
       kind: "docs";
@@ -45,9 +47,9 @@ type Task =
     }
   /** What a project's Git folders say of the commits its issues delivered (B164). */
   | { kind: "commits"; task: CommitsTask };
-export function inspectTask(workerData: Task) {
+export function inspectTask(workerData: Task, script = inspectionFile()) {
   return new Promise<unknown>((resolve, reject) => {
-    const worker = new Worker(inspectionFile(), { workerData });
+    const worker = new Worker(script, { workerData });
     const timer = setTimeout(() => {
       void worker.terminate();
       reject(Error("Timeout"));
