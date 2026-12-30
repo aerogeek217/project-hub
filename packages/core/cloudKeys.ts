@@ -448,7 +448,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       id: "codex-cloud",
       label: "Codex (cloud environment)",
       tried:
-        "This was last tried on December 30, 2026, and Codex found the project in a chat that was already open. Nobody has tried it in a new chat after publishing yet.",
+        "This was last tried on December 30, 2026, and it worked in a new chat and in one that was already open.",
       steps: [
         "In Codex, open Settings, then Codex Cloud, then Environments. Create an environment for the repository, or open the … menu beside one you have and choose Edit.",
         `Beside HTTP secrets, choose Manage. Enter ${variable} as the Key. That's only its name. Enter the key from Hub as the Value and ${hostname} under Allowed domains, then save it.`,
@@ -458,7 +458,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       ],
       setup: { label: "For the install script", text: codexScript(codexSetup) },
       check:
-        "Start a new chat with that environment and ask Codex which projects it finds in Hub. To check in a chat that's already open, choose Apply to this chat first and ask there.",
+        "Start a new chat with that environment and ask Codex which projects it finds in Hub. If it says that it has no such tools, wait until the cloud workspace has finished starting and ask again. To check in a chat that's already open, choose Apply to this chat first and ask there.",
       replace:
         "In the environment, enter the new key as the value of the HTTP secret, save it and choose Republish. In a chat that's already open, choose Apply to this chat.",
       note: `Anyone who can use the environment can use the key, so keep Who can use set to Only me. ${shared} and another environment.`,
