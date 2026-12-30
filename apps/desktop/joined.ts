@@ -562,7 +562,10 @@ export function joinedDesk(o: JoinedOptions) {
         const one = file.agents.find(({ id }) => id === replaces);
         const good = !!one && isGood(one, now());
         if (!good && !again) throw new Stopped("keyGone");
-        if (good && sorted(one.projects) !== sorted(projects)) throw new Stopped("keyMoved");
+        // The question goes by these, so they have to be those of the key that stops working.
+        const isIt = one?.name === name && one.level === level;
+        if (good && !(isIt && sorted(one.projects) === sorted(projects)))
+          throw new Stopped("keyMoved");
         return one;
       };
       const had = await looksAt();

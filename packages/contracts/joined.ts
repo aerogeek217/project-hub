@@ -65,7 +65,7 @@ export const serverRequest = z.discriminatedUnion("type", [
     replaces: keyId.optional(),
   }),
   z.strictObject({ type: z.literal("revokeKey"), id: keyId }),
-  /** Gives a key more projects or takes some away (PH-181). Several keys at once only get one. */
+  /** Gives a key more projects or takes some away (PH-181). Several keys at once only get one more. */
   z
     .strictObject({
       type: z.literal("changeKeys"),
@@ -73,7 +73,7 @@ export const serverRequest = z.discriminatedUnion("type", [
       ...projectChange,
     })
     .refine(changesSome)
-    .refine(({ keys, add, remove }) => keys.length === 1 || add.length + remove.length === 1),
+    .refine(({ keys, add, remove }) => keys.length === 1 || (add.length === 1 && !remove.length)),
 ]);
 export type ServerRequest = z.input<typeof serverRequest>;
 

@@ -15,7 +15,8 @@ import { workspace } from "./work";
 /**
  * A project's plan as one Markdown text for anybody to read, when the owner takes it out of Hub
  * (B228, PH-144, ADR 0206). It has no key, no folder, no session and no name of an access: who wrote
- * something is the owner, an agent or somebody else. What was written in Hub stays text in it, since
+ * something is the owner, an agent or Hub, and that is said wherever it could be taken for the
+ * owner's. What was written in Hub stays text in it, since
  * a page that shows Markdown would load a picture or run HTML that an agent put there. Pure.
  */
 
@@ -326,8 +327,16 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
     decisions++;
   }
   const written = [...documents.values()].filter(({ id }) => !same.has(id));
+  const wroteAt = new Map(p.history.map((entry) => [entry.revision, entry] as const));
+  /** Who wrote a document as it is now, and when. An agent can write one that reads like an answer. */
+  const writer = ({ revision }: { revision: number }) => {
+    const entry = wroteAt.get(revision);
+    return entry && ([whoWrote(entry), day(entry.at)] as const);
+  };
   for (const doc of written.filter(({ kind }) => kind === "Decision")) {
-    decided.push(`- **${title(doc.title)}**`, "", asText(doc.body, "  "), "");
+    const [who, when] = writer(doc) ?? [];
+    const by = who && ` (written by ${inside(who)}, ${when})`;
+    decided.push(`- **${title(doc.title)}**${by ?? ""}`, "", asText(doc.body, "  "), "");
     decisions++;
   }
   if (decided.length) lines.push("## Decisions", "", ...decided);
@@ -347,12 +356,16 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
   const pages = written.filter(({ kind }) => kind !== "Decision");
   if (pages.length) {
     lines.push("## Documents", "");
-    for (const doc of pages) lines.push(`### ${title(doc.title)}`, "", asText(doc.body), "");
+    for (const doc of pages) {
+      const [who, when] = writer(doc) ?? [];
+      const by = who ? [`*Written by ${inside(who)}, ${when}*`, ""] : [];
+      lines.push(...heading(3, `Document: ${title(doc.title)}`), ...by, asText(doc.body), "");
+    }
   }
   const topics = talks.filter((d) => !d.about && !d.resolution);
   if (topics.length) {
     lines.push("## Messages about the project", "");
-    for (const d of topics) lines.push(`### ${title(d.subject)}`, "", ...talk(d, 4));
+    for (const d of topics) lines.push(...heading(3, `Topic: ${title(d.subject)}`), ...talk(d, 4));
   }
   const text = `${lines
     .join("\n")
