@@ -3,14 +3,7 @@ import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
 import { hasNow, idleWords, putBack, quietWords, stepLeft, workedLast } from "./assignments";
 import { type Choice, chosenOnly, type LeftOut } from "./choice";
-import {
-  awaitingDecision,
-  inAgentReview,
-  onHold,
-  returnedWords,
-  reviewText,
-  waiting,
-} from "./focus";
+import { awaitingDecision, inAgentReview, onHold, returnedWords, waiting } from "./focus";
 import { isBug, owner, personId } from "./issuePanel";
 import { itemNumbers, parseKey } from "./keys";
 import { knownKeys } from "./keyText";
@@ -34,6 +27,7 @@ import { awayWords } from "./triagePage";
 import { ownName } from "./typeName";
 import { putAway } from "./undo";
 import { type WaitsNow, waitNote } from "./wakePage";
+import { reviewNote } from "./whatNext";
 import { blockedBy } from "./work";
 
 /*
@@ -556,7 +550,7 @@ export function noteOf(
   if (asks === "plan") return { text: "Waiting for you to read a plan", wait: true };
   if (asks === "question") return { text: "Waiting for your answer", wait: true };
   if (waiting(item) && !under) return { text: "Waiting for you", wait: true };
-  if (inAgentReview(item)) return { text: reviewText(item) };
+  if (inAgentReview(item)) return reviewNote(project, item, at);
   const waits = waitNote(project, item, at);
   if (waits) return waits;
   const quiet = quietWords(project, item, at.standard.now);

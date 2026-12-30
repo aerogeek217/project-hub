@@ -4,7 +4,7 @@ import type { Item, ReviewSetting } from "../contracts/work";
 import { idleWords, letGo, putBack, quietWords } from "./assignments";
 import { backlogIds, barWords } from "./backlog";
 import type { Made } from "./becomes";
-import { counted, inAgentReview, returnedWords, reviewText } from "./focus";
+import { counted, inAgentReview, returnedWords } from "./focus";
 import { whyNot } from "./issueChanges";
 import { claimed } from "./issuePanel";
 import { blockersOf, type IssueRow, issueRows, type Listed, waitsForText } from "./issuesPage";
@@ -22,6 +22,7 @@ import { takenIn, waitsInTriage } from "./tiers";
 import type { There } from "./trail";
 import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./triagePage";
 import { waitNote } from "./wakePage";
+import { reviewNote } from "./whatNext";
 
 /*
  * The page of one epic (W21, B152): its issues by what needs the owner, what is in progress and what
@@ -140,8 +141,9 @@ function stuckWords(
   if (item.hold && !item.heldFor) return `On hold: ${item.hold}`;
   if (item.stage === "To do") return barWords(row, { standard, now, who: false })?.text;
   const { keys, returned } = facts(p);
-  if (inAgentReview(item)) return reviewText(item);
-  const waits = waitNote(p, item, { standard: { review: standard, now }, there });
+  const at = { standard: { review: standard, now }, there };
+  if (inAgentReview(item)) return reviewNote(p, item, at).text;
+  const waits = waitNote(p, item, at);
   if (waits) return waits.text;
   const quiet = quietWords(p, item, now);
   if (quiet) return quiet;

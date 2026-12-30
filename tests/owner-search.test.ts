@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { findDesk } from "../apps/desktop/find";
 import { workspace } from "../packages/core/work";
 import { longLog } from "./fixtures/long-log";
+import { catalog } from "./fixtures/requirements";
 import { searchedHub } from "./fixtures/searched";
 
 /* The owner's own search in descriptions, decisions and messages (B230, PH-107). */
@@ -44,6 +45,20 @@ test("every text that people and agents wrote is found, in its own project", asy
     ]);
   } finally {
     hub.store.close();
+  }
+});
+
+test("many titles with a word take no place from an issue that has it only in its text", async () => {
+  const { act, store } = await catalog();
+  try {
+    const make = (title: string, description: string) =>
+      act({ type: "create", fields: { kind: "Issue", title, description } });
+    const id = make("Something else", "The backup of the synth goes to a card.");
+    for (let i = 0; i < 10; i++) make(`Backup part ${i}`, `All about the backup, part ${i}.`);
+    const { hits } = await findDesk(store).request({ words: "Backup", agentWork: false });
+    expect(hits[0]?.at).toEqual({ item: id });
+  } finally {
+    store.close();
   }
 });
 

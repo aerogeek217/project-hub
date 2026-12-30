@@ -203,6 +203,57 @@ describe("what agents have", () => {
     const at = { standard: { review: undefined, now: +b.state.now }, there: b.state.there };
     expect(row && noteOf(row, at)).toEqual({ text: "Waiting for another agent to review it" });
   });
+  it("says in the list who really has a review by now, as the page does (PH-118)", () => {
+    const gone = (b: Bench) => {
+      b.state.there = here("Third");
+    };
+    const late = (b: Bench) => {
+      b.state.now = later(30);
+    };
+    const none = (b: Bench) => {
+      b.state.coordinator = false;
+      b.state.there = [];
+    };
+    const scout = { reviewer: { kind: "Agent", name: "Scout" } };
+    type Case = { chosen?: true; then?: (b: Bench) => void; more?: object; note: object };
+    const cases: Record<string, Case> = {
+      "another agent": { note: { text: "Waiting for another agent to review it" } },
+      "none connected": {
+        then: none,
+        note: { text: "No agent has picked up the review", stuck: true },
+      },
+      "nobody for a day": {
+        then: late,
+        note: { text: "No agent has picked up the review", stuck: true },
+      },
+      "the chosen one": { chosen: true, note: { text: "Waiting for Planner to review it" } },
+      "the chosen one for a day": {
+        ...{ chosen: true, then: late },
+        note: { text: "Planner has had this for over a day", stuck: true },
+      },
+      "the chosen one gone": {
+        ...{ chosen: true, then: gone },
+        note: { text: "Waiting for you", wait: true },
+      },
+      "a named one gone": {
+        ...{ chosen: true, then: gone, more: scout },
+        note: { text: "Waiting for you", wait: true },
+      },
+    };
+    for (const [name, { chosen, then, more = {}, note }] of Object.entries(cases)) {
+      const b = led("delegated");
+      const id = make(b, "Warn before frost", more);
+      if (!chosen) b.act(choose(null, "delegated"));
+      send(b, id);
+      then?.(b);
+      const { p, there, now } = b.state;
+      const row = issueRows(p).get(id);
+      const at = { standard: { review: undefined, now: +now }, there };
+      expect(row && noteOf(row, at), name).toEqual(note);
+      const { tone } = stands(b, id);
+      expect(tone, name).toBe("stuck" in note ? "stuck" : "wait" in note ? "you" : "agent");
+    }
+  });
   it("says in the list and on the board as well that an agent went quiet (PH-118)", () => {
     const b = bench();
     const id = make(b);

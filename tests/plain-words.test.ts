@@ -16,6 +16,13 @@ describe("an agent's text without Markdown's marks", () => {
     ["[https://example.com](https://example.com)", "https://example.com"],
     ["| Name | How many |\n|---|---:|\n| Bolts | 12 |", "Name | How many\nBolts | 12"],
     ["```ts\nconst a = b ** c;\n- d\n```\nDone", "const a = b ** c;\n- d\nDone"],
+    // Only the name of a language goes with the marks. Words there are the agent's.
+    [
+      "```It also deletes the old folder\nmove files\n```",
+      "It also deletes the old folder\nmove files",
+    ],
+    ["~~~ and it costs 40 euros\nx\n~~~", "and it costs 40 euros\nx"],
+    ["```Two tests fail```\n\n```\nlog\n```", "Two tests fail\n\nlog"],
     ["1. First\n2. Second", "1. First\n2. Second"],
     ["(**“Yes”**, they said)", "(“Yes”, they said)"],
   ])("%j", (text, plain) => expect(plainWords(text)).toBe(plain));

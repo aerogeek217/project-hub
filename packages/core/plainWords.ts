@@ -5,7 +5,10 @@
  */
 
 type Change = { from: number; to: number; with: string };
-const fence = /^\s{0,3}(`{3,}|~{3,})/;
+/** What opens or ends a block of code. A backtick further on in the line makes it a line with code in it. */
+const fence = /^\s{0,3}(`{3,}(?!.*`)|~{3,})[ \t]*(.*)$/;
+/** What the code is written in, such as "ts" or "c++". Anything longer was meant to be read. */
+const language = /^[\w.+#-]*$/;
 const heading = /^\s{0,3}#{1,6}\s+(?=\S)/;
 /** A line of marks alone, such as "- - -", is a rule across the page and no list. */
 const bullet = /^(\s*)[-*+]\s+(?=\S)(?![-*_\s]+$)/;
@@ -70,7 +73,7 @@ export function plainWords(text: string): string {
   /** Where each mark stands alone for the last time. */
   const last = new Map(lines.map((line, i) => [line.trim(), i]));
   for (const [i, line] of lines.entries()) {
-    const mark = fence.exec(line)?.[1];
+    const [, mark, after = ""] = fence.exec(line) ?? [];
     if (ends !== undefined) {
       if (mark?.startsWith(ends) && line.trim() === mark) ends = undefined;
       else kept.push(line);
@@ -79,6 +82,7 @@ export function plainWords(text: string): string {
     // One that never ends isn't a block, but marks that somebody wrote.
     if (mark && (last.get(mark) ?? 0) > i) {
       ends = mark;
+      if (!language.test(after.trim())) kept.push(after);
       continue;
     }
     if (ruled.test(line) && line.includes("|")) continue;

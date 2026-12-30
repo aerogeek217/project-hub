@@ -73,20 +73,27 @@ export async function ownerSearch(
   const texts = matches.filter((one) => one.passage || one.partial || only(one.thing));
   const whole = texts.filter((one) => one.all);
   const best = whole.length ? whole : texts;
-  const hits = best.slice(0, textHitsMost).flatMap(({ thing, passage, at }): TextHit[] => {
-    const place = placed(thing, passage?.ref);
-    const project = home.get(thing);
-    if (!place || project === undefined) return [];
-    return [
-      {
-        ...{ project, at: place },
-        ...(thing.asks || ("topic" in place && !("item" in place))
-          ? { title: shortened(thing.title.text) }
-          : {}),
-        ...(passage ? { line: lineOf(passage.text, m, weights) } : {}),
-        ...(at ? { date: at } : {}),
-      },
-    ];
-  });
+  // What the window finds by its title stands above these already, so it takes no place from the rest.
+  const typed = words.toLowerCase().split(/\s+/).filter(Boolean);
+  const above = ({ thing }: (typeof best)[number]) =>
+    !only(thing) && typed.every((word) => thing.title.text.toLowerCase().includes(word));
+  const rest = best.filter((one) => !above(one));
+  const hits = [...rest, ...best.filter(above)]
+    .slice(0, textHitsMost)
+    .flatMap(({ thing, passage, at }): TextHit[] => {
+      const place = placed(thing, passage?.ref);
+      const project = home.get(thing);
+      if (!place || project === undefined) return [];
+      return [
+        {
+          ...{ project, at: place },
+          ...(thing.asks || ("topic" in place && !("item" in place))
+            ? { title: shortened(thing.title.text) }
+            : {}),
+          ...(passage ? { line: lineOf(passage.text, m, weights) } : {}),
+          ...(at ? { date: at } : {}),
+        },
+      ];
+    });
   return { hits, ...(whole.length || !hits.length ? {} : { some: true }) };
 }
