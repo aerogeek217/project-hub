@@ -217,7 +217,8 @@ test("when nothing is left the runner says so, and when it can't know it says th
       w.does(agent.run, { child: true, exit: 0 });
       await until(() => !runner.running, "its end");
       const child = Number(readFileSync(join(w.plans, `${agent.run}.child`), "utf8"));
-      clear([child]);
+      // Windows has ended it with its agent, and its number may be another program's by now.
+      if (!windows) clear([child]);
       await until(() => !runs(child), "the end of what it started");
       if (back) set = 10 * minute;
       runner.look();

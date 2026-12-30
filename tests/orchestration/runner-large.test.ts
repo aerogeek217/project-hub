@@ -102,6 +102,8 @@ beforeEach(() => {
   write("git-lfs", `#!/bin/sh\necho git-lfs >> "${slash(ran)}"\ncat\n`, bin);
   chmodSync(join(bin, "git-lfs"), 0o755);
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
+  // Else Git on Windows puts its own folder first, and that has a real one.
+  if (process.platform === "win32") vi.stubEnv("MSYSTEM", "MINGW64");
   trees = worktrees(state, true, [state, repo]);
 });
 afterEach(() => {

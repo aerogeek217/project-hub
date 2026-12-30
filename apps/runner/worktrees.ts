@@ -322,16 +322,26 @@ export function worktrees(
   /** There until a worktree is whole. No agent was in there yet. */
   const marked = (path: string) => join(root, `.new-${basename(path)}`);
   const unmark = (path: string) => rmSync(marked(path), { force: true });
-  /** The same for a worktree that is gone. If it fails, the next one there begins with a mark anyway. */
+  /**
+   * A note that the runner itself is taking a worktree away. Without it, one that isn't in its place was
+   * moved by somebody or is on a disk that isn't there, and is still needed.
+   */
+  const going = (path: string) => join(root, `.going-${basename(path)}`);
+  const stays = (path: string) => rmSync(going(path), { force: true });
+  /** For a worktree that is gone. If it fails, the next one there begins with its marks anew anyway. */
   const forget = (path: string) => {
     try {
-      if (!existsSync(path)) unmark(path);
+      if (!existsSync(path)) {
+        unmark(path);
+        stays(path);
+      }
     } catch {}
     return true;
   };
   /** Has Git make a worktree without its files. */
   const add = async (folder: string, path: string, off: string[], words: string[]) => {
     try {
+      stays(path);
       writeFileSync(marked(path), "", { mode: 0o600 });
     } catch {
       throw new WorktreeError(`The runner can't write in ${root}. See if the disk is full.`);
@@ -777,9 +787,14 @@ export function worktrees(
     const id = randomBytes(4).toString("hex");
     const [aside, gone] = [join(root, `.${basename(path)}-${id}`), join(root, `.gone-${id}`)];
     if (!(await move(path, aside))) return undefined;
-    if ((await fine(aside).catch(() => false)) && (await move(aside, gone))) return gone;
+    const goes = async () => {
+      if (!(await fine(aside))) return false;
+      writeFileSync(going(path), "", { mode: 0o600 });
+      return move(aside, gone);
+    };
+    if (await goes().catch(() => false)) return gone;
     // If this fails too, it's done the next time.
-    await move(aside, path);
+    if (await move(aside, path)) stays(path);
     return undefined;
   };
   /** Puts a worktree back that was being looked at when the runner was ended. */
@@ -789,12 +804,12 @@ export function worktrees(
     const aside = readdirSync(root).find(
       (one) => one.startsWith(name) && /^[0-9a-f]{8}$/.test(one.slice(name.length)),
     );
-    if (!aside) return;
-    if (existsSync(path))
+    if (aside && existsSync(path))
       throw new WorktreeError(
         `There are two folders for ${key}. Its worktree is ${join(root, aside)}, because the runner had just given it that name to look at it. Another program made ${path} meanwhile. See if you need anything from the second one and delete it. Then the runner puts the first one back.`,
       );
-    renameSync(join(root, aside), path);
+    if (aside) renameSync(join(root, aside), path);
+    if (existsSync(path)) stays(path);
   };
   /**
    * Git forgets a worktree also when it couldn't delete all of it, such as while a program has something
@@ -910,22 +925,24 @@ export function worktrees(
     return now;
   };
   /**
-   * Has Git forget a worktree whose folder is gone, because the runner was ended before it did that. Until
-   * then nobody can delete its branch. Git would forget a submodule with it, and what is in one may be
+   * Has Git forget a worktree that the runner was taking away when it was ended. Until then nobody can
+   * delete its branch. Git would forget a submodule with it, and what is in one may be
    * nowhere else, so after somebody filled one Git goes by its own time. One that is locked it never
    * forgets for this.
    */
   const forgetIn = async (made: Made, here: Listed) => {
-    if (!here.head || !(await mergedIn(made, here.head))) return;
+    if (!existsSync(going(made.path)) || !here.head || !(await mergedIn(made, here.head))) return;
     const parts = join(await commonOf(made.folder), "worktrees");
     if (readdirSync(parts).some((one) => existsSync(join(parts, one, "modules")))) return;
     await git(made.folder, ["worktree", "remove", "--force", "--", made.path], { whole: true });
   };
   const takeWorktree = async (made: Made, used: boolean) => {
     const { path, folder, key } = made;
+    // All of them are out of reach, such as on a disk that isn't there right now.
+    if (!existsSync(dirname(path))) return false;
     putBack(path, key);
-    const all = await listed(git, folder);
-    const here = all.find((w) => same(w.path, path));
+    const known = async () => (await listed(git, folder)).find((w) => same(w.path, path));
+    const here = await known();
     if (!existsSync(path)) {
       if (here) await forgetIn(made, here);
       return forget(path);
@@ -950,7 +967,10 @@ export function worktrees(
       if (!lines || !still || !(await hasLarge(folder, path, now))) return false;
       const rest = await takeAway(path, async (files) => {
         const again = await uncommitted(own, files);
-        return again?.join("\0") === lines.join("\0") && still(files);
+        if (again?.join("\0") !== lines.join("\0") || !(await still(files))) return false;
+        // The owner may have locked it meanwhile.
+        const now = await known();
+        return !!now && !now.locked;
       });
       if (!rest) return false;
       // Its files are gone already, so Git only forgets it.

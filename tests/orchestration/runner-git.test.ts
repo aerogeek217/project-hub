@@ -843,8 +843,38 @@ describe("no agent starts among settings that the work brought along", () => {
       expect(readFileSync(join(path, "mine.env"), "utf8")).toBe("only here\n");
       git(repo, "worktree", "unlock", path);
     }
+    // Also when they lock it while the runner is looking at it.
+    meanwhile.does = (words) => {
+      if (!words.includes("status")) return;
+      meanwhile.does = () => {};
+      git(repo, "worktree", "lock", path);
+    };
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(false);
+    expect(readFileSync(join(path, "mine.env"), "utf8")).toBe("only here\n");
+    git(repo, "worktree", "unlock", path);
     expect(await trees.remove({ ...work, folder: repo, path })).toBe(true);
     expect(existsSync(path)).toBe(false);
+  });
+  test("a worktree that was moved, or is on a disk that isn't there, is still known to Git", async () => {
+    const path = await again();
+    write("a.txt", "staged\n", path);
+    git(path, "add", "a.txt");
+    write("a.txt", "later\n", path);
+    const both = (at: string) => [
+      git(at, "show", ":a.txt"),
+      readFileSync(join(at, "a.txt"), "utf8"),
+    ];
+    // All of them are away for a moment, so the runner keeps it in mind.
+    renameSync(state, `${state}-away`);
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(false);
+    renameSync(`${state}-away`, state);
+    expect(both(path)).toEqual(["staged", "later\n"]);
+    // The owner moved it, and tells Git where it is now.
+    const moved = join(dir, "moved");
+    renameSync(path, moved);
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(true);
+    git(repo, "worktree", "repair", moved);
+    expect(both(moved)).toEqual(["staged", "later\n"]);
   });
   test("a folder that can't be listed may hold work or settings, so nothing goes and nobody starts", async () => {
     const path = await again();
@@ -952,34 +982,41 @@ describe("no agent starts among settings that the work brought along", () => {
     const root = join(state, "worktrees");
     const known = () => git(repo, "worktree", "list", "--porcelain").includes("/PS-1\n");
     /** As it is after a crash: the worktree is on its way out already, and Git doesn't know. */
+    const note = () => write(".going-PS-1", "", root);
     const crash = async () => {
       const path = await again();
+      note();
       renameSync(path, join(root, ".gone-0a1b2c3d"));
       trees = worktrees(state, true, [state, repo]);
-      await vi.waitFor(() => expect(readdirSync(root)).toEqual([]));
+      await vi.waitFor(() => expect(readdirSync(root)).toEqual([".going-PS-1"]));
       expect(known()).toBe(true);
       return { ...work, folder: repo, path };
     };
+    const ended = (made: Parameters<typeof trees.remove>[0]) => {
+      note();
+      return trees.remove(made);
+    };
     expect(await trees.remove(await crash())).toBe(true);
+    expect(readdirSync(root)).toEqual([]);
     expect(known()).toBe(false);
     git(repo, "branch", "-d", "hub/ps-1");
     // Not one that the owner locked, and not when a commit or a submodule may be nowhere else.
     const made = await crash();
     git(repo, "worktree", "lock", made.path);
-    expect(await trees.remove(made)).toBe(true);
+    expect(await ended(made)).toBe(true);
     expect(known()).toBe(true);
     git(repo, "worktree", "unlock", made.path);
     const modules = join(repo, ".git", "worktrees", "PS-1", "modules");
     mkdirSync(modules);
-    expect(await trees.remove(made)).toBe(true);
+    expect(await ended(made)).toBe(true);
     expect(known()).toBe(true);
     rmSync(modules, { recursive: true });
     const more = git(repo, "commit-tree", "-p", "main", "-m", "Only here", "main^{tree}");
     git(repo, "update-ref", "refs/heads/hub/ps-1", more);
-    expect(await trees.remove(made)).toBe(true);
+    expect(await ended(made)).toBe(true);
     expect(known()).toBe(true);
     git(repo, "update-ref", "refs/heads/hub/ps-1", "main");
-    expect(await trees.remove(made)).toBe(true);
+    expect(await ended(made)).toBe(true);
     expect(known()).toBe(false);
   });
   test("a coordinator's folder goes in the same way, unless something was put in it", async () => {

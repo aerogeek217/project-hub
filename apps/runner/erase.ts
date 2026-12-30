@@ -68,8 +68,15 @@ async function empty(folder: string, signal?: AbortSignal) {
     const all = (await readdir(at, { withFileTypes: true })).filter(({ name }) => name !== own);
     const files = all.filter((one) => !one.isDirectory());
     // Some links to a folder go only like a folder. That deletes nothing that has something in it.
-    const away = ({ name }: Dirent) =>
-      gone(() => unlink(join(at, name)).catch(() => rmdir(join(at, name))), signal);
+    const away = (one: Dirent) =>
+      gone(async () => {
+        try {
+          await unlink(join(at, one.name));
+        } catch (error) {
+          if (!one.isSymbolicLink()) throw error;
+          await rmdir(join(at, one.name));
+        }
+      }, signal);
     for (let i = 0; i < files.length; i += 8) {
       // The folder isn't let go before each of them is done, also when one goes wrong.
       const done = await Promise.allSettled(files.slice(i, i + 8).map(away));
