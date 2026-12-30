@@ -25,6 +25,11 @@ test("a title in a question is text, and so is a command, with its spaces (PH-18
   // Only Cancel stays in sight of a long text. What says yes comes after all of it.
   expect(html.match(/[^{}]+(?=\{position:sticky)/g)).toEqual(["\n.no"]);
   expect(html).toMatch(/<\/main><div class="no">.+<\/div><div class="yes"><form [^>]+\/1">/);
+  // And it shows only once nothing is left to scroll, also where the text is a line too long.
+  expect(html).toContain(
+    ".yes form{animation:wait linear;animation-timeline:scroll(root);animation-range:0 calc(100% - 4px)}",
+  );
+  expect(html).toContain("@keyframes wait{from,to{visibility:hidden}}");
   expect(html).toContain("default-src 'none'");
 });
 

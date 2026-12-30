@@ -94,6 +94,7 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
   const bodies: string[] = [];
   let changes = 0;
   let yes = true;
+  let meanwhile: (() => Promise<unknown>) | undefined;
   const options: JoinedOptions = {
     ...{ profile, name },
     vault: () => vault,
@@ -112,6 +113,7 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
   const ask = (input: ServerRequest) =>
     desk.request(input, async (prompt) => {
       asked.push(prompt);
+      await meanwhile?.();
       return yes;
     });
   return {
@@ -121,6 +123,10 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
     changes: () => changes,
     says: (answer: boolean) => {
       yes = answer;
+    },
+    /** What happens elsewhere while a question is open here. */
+    meanwhile: (run?: () => Promise<unknown>) => {
+      meanwhile = run;
     },
     /** Hub was closed and opened again. */
     again: () => {
@@ -1494,6 +1500,39 @@ test("what another computer just did to a key comes first, before the owner chan
   const now = joined(kept).agents.find((agent) => agent.id === id)?.projects;
   expect(now).toEqual(["p-shed"]);
   const { made } = await again(now);
+  expect(enters(made?.key ?? "", "p-shed").ok).toBe(true);
+  expect(enters(made?.key ?? "", "p-cabin").ok).toBe(false);
+});
+
+test("a project that is taken from a key while it's replaced doesn't come back with the new one", async () => {
+  let cut = false;
+  const { desk, laptop, id } = await twoWithKey({
+    request: (to, init) => {
+      if (cut && init?.method === "POST") throw new TypeError("fetch failed");
+      return fetch(to, init);
+    },
+  });
+  const both = ["p-shed", "p-cabin"];
+  const renew = (projects = both) =>
+    desk.ask({ ...making({ projects }), replaces: id } as ServerRequest);
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  joined(await desk.ask({ type: "check" }));
+  // The owner says yes here just after they took it away there.
+  desk.meanwhile(() => laptop.ask(changing(id, [], ["p-cabin"])));
+  const during = await renew();
+  expect([during.stop, during.made]).toEqual(["keyMoved", undefined]);
+  desk.meanwhile();
+  // The same after a first try that never got to the server.
+  joined(await laptop.ask(changing(id, ["p-cabin"])));
+  joined(await desk.ask({ type: "check" }));
+  cut = true;
+  expect((await renew()).made).toBeUndefined();
+  cut = false;
+  joined(await laptop.ask(changing(id, [], ["p-cabin"])));
+  desk.asked.length = 0;
+  const after = await renew();
+  expect([after.stop, after.made, desk.asked]).toEqual(["keyMoved", undefined, []]);
+  const { made } = await renew(["p-shed"]);
   expect(enters(made?.key ?? "", "p-shed").ok).toBe(true);
   expect(enters(made?.key ?? "", "p-cabin").ok).toBe(false);
 });

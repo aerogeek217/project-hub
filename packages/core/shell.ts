@@ -121,7 +121,7 @@ export const statusWords: Record<RequirementStatus, string> = {
   dropped: "Dropped",
 };
 /** The same for the owner. */
-const statusSaid: Record<RequirementStatus, string> = {
+export const statusSaid: Record<RequirementStatus, string> = {
   proposed: "Suggested by an agent",
   accepted: "Not started yet",
   inWork: "In progress",

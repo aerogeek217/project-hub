@@ -32,6 +32,8 @@ export function planDesk(o: {
   now?: () => number;
 }) {
   let last: string | undefined;
+  /** What the window shows, until it asks again. */
+  let read: { id: string; plan: Plan } | undefined;
   function plan(p: Project): Plan {
     return planText({
       ...{ project: p, lists: o.lists(), discussions: o.discussions(p.id) },
@@ -64,15 +66,17 @@ export function planDesk(o: {
     for (let n = 1; n <= mostTried; n++) {
       const name = `${base}-files${n > 1 ? `-${n}` : ""}`;
       const folder = join(dirname(file), name);
-      if (!(await stat(folder).catch(() => undefined))) return { name, folder, has: new Set() };
+      const there = await stat(folder).catch(() => undefined);
+      if (!there) return { name, folder, has: new Set() };
+      if (!there.isDirectory()) continue;
       const has = new Set<string>();
       let free = true;
       for (const one of all) {
-        const there = await readFile(join(folder, one.name)).catch((e) =>
+        const old = await readFile(join(folder, one.name)).catch((e) =>
           e.code === "ENOENT" ? undefined : null,
         );
-        if (there === undefined) continue;
-        if (there && Buffer.compare(there, one.bytes) === 0) has.add(one.name);
+        if (old === undefined) continue;
+        if (old && Buffer.compare(old, one.bytes) === 0) has.add(one.name);
         else free = false;
         if (!free) break;
       }
@@ -83,8 +87,9 @@ export function planDesk(o: {
   async function save(p: Project): Promise<PlanReply> {
     const file = await o.save(await start(p));
     if (!file) return {};
-    // As it is now, which can be after somebody else wrote something.
-    const now = plan(o.project(p.id) ?? p);
+    // Just what the owner read. An agent can have written something since, and where this goes
+    // others may read it.
+    const now = read?.id === p.id ? read.plan : plan(p);
     const { all, lost } = contents(now.files);
     const beside = all.length ? await folderFor(file, all) : undefined;
     const temp = `${file}.${randomUUID()}.tmp`;
@@ -120,7 +125,8 @@ export function planDesk(o: {
       if (!p) return { problem: "gone" };
       try {
         if (request.do === "save") return await save(p);
-        const { text, files, ...counts } = plan(p);
+        read = { id: p.id, plan: plan(p) };
+        const { text, files, ...counts } = read.plan;
         const linked = p.history.filter(({ github }) => github !== undefined).at(-1)?.github;
         return { look: { text, ...counts, files: files.length, github: !!linked } };
       } catch (error) {

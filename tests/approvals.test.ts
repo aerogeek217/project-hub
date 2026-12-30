@@ -151,6 +151,11 @@ test("the hook prints only the two exact decisions, and requests read as inert t
   expect(tool).toMatchObject({ action: "Bash", message: "Bash: rm -rf build && echo hi" });
   // A mark that turns the text around can't be seen, so it's written out.
   expect(tool.detail).toBe('{\n  "command": "rm -rf build\\u202e\\n&& echo hi"\n}');
+  // So are accents piled on one letter, which would strike out the line above.
+  const accent = "\u0336";
+  expect(describeTool("Bash", { command: `e\u0301 a${accent.repeat(6)}` }).detail).toBe(
+    `{\n  "command": "e\u0301 a${accent.repeat(4)}\\u0336\\u0336"\n}`,
+  );
   expect(describeTool("Edit", { file_path: "/w/a.ts", old_string: "x" }).message).toBe(
     "Edit: /w/a.ts",
   );

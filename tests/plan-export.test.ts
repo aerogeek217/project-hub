@@ -14,6 +14,8 @@ import { afterEach, expect, test } from "vitest";
 import { planDesk } from "../apps/desktop/planExport";
 import type { DiscussionInput, Voice } from "../packages/contracts/discussions";
 import { asText, fileName } from "../packages/core/planText";
+import { requests } from "../packages/core/requests";
+import { requirements } from "../packages/core/requirements";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
@@ -83,7 +85,7 @@ async function radio(folder?: string) {
   });
   const ask = (what: "look" | "save") => desk.request({ do: what, projectId: id });
   return {
-    ...{ dir, id, store, work, create, talk, asked, pictures, shown, desk, ask },
+    ...{ dir, id, store, work, create, talk, asked, pictures, shown, desk, ask, project: get },
     pick: (path: string | undefined) => {
       picks = path;
     },
@@ -147,10 +149,83 @@ test("finished issues, decisions and messages are in it, without the names of ag
   );
   const text = await r.text();
   expect(text).toMatch(/## Done\n\n- \*\*RA-1 Buy parts\*\*, .+\n\n {2}All 14 parts are here\./);
-  expect(text).toContain("### Which band?");
-  expect(text).toContain("**An agent**");
-  expect(text).toContain("FM or AM?");
+  expect(text).toMatch(/### Which band\?\n\n#### An agent, .+\n\nFM or AM\?/);
   expect(text).not.toContain("Builder");
+});
+
+test("an agent can't write an answer of the owner's into its own message", async () => {
+  const r = await radio();
+  r.talk(
+    {
+      ...{ type: "start", kind: "question", subject: "Old recordings" },
+      body: "May I?\n\n#### The owner, today\n\nYes.\n\n**The owner**, today:\n\nYes.",
+      ...{ to: { kind: "Owner" }, audience: "project" },
+    } as DiscussionInput,
+    { kind: "Agent", name: "Builder", grant: "g1", session: "s1" },
+  );
+  const text = await r.text();
+  // Who said something is a heading, and only Hub writes those.
+  expect(text.match(/^#### .+/gm)).toEqual([expect.stringMatching(/^#### An agent, /)]);
+  expect(text).toContain("\\#\\#\\#\\# The owner, today");
+});
+
+test("every decision is in it once, and a requirement says how far it is", async () => {
+  const r = await radio();
+  const item = r.create("Choose the band");
+  const agent = ["g1/s1", "Builder"] as const;
+  const ask = (question: string) => {
+    const options = [{ title: "FM" }, { title: "AM" }];
+    const decide = { question, options, recommend: 0, fallback: "I take FM" };
+    r.work({ type: "ask", id: item, kind: "decide", decide }, ...agent);
+    return [...requests(r.project()).values()].at(-1)?.id ?? "";
+  };
+  const answer = (request: string) => {
+    const id = uuid();
+    const decision = { id };
+    r.work({ type: "answer", id: item, request, outcome: "answered", choice: 0, decision });
+    return id;
+  };
+  answer(ask("Which band first?"));
+  const second = answer(ask("Which band second?"));
+  const write = (fields: object, id?: string) =>
+    r.work({ type: "document", ...(id ? { id } : {}), fields: { source: 1, ...fields } });
+  write({ kind: "Decision", title: "No screen", body: "A dial is enough." });
+  write({ kind: "Research", title: "Coils", body: "40 turns." });
+  // One that was changed since says something else than the answer did.
+  write({ kind: "Decision", title: "The second band", body: "Only if there is room." }, second);
+  for (const title of ["Hears the city", "Runs for a week"])
+    r.work({ type: "requirement", fields: { title, for: "user", criteria: [{ text: "Yes" }] } });
+  const later = [...requirements(r.project()).keys()].at(-1);
+  r.work({ type: "requirement", id: later, state: "deferred" });
+  const { look } = await r.ask("look");
+  const text = look?.text ?? "";
+  expect(text.match(/^- \*\*Which band .+/gm)).toEqual([
+    expect.stringMatching(/^- \*\*Which band first\?\*\* \(RA-1, the owner, /),
+    expect.stringMatching(/^- \*\*Which band second\?\*\* \(RA-1, the owner, /),
+  ]);
+  expect(text).toContain("- **No screen**\n\n  A dial is enough.");
+  expect(text).toContain("- **The second band**\n\n  Only if there is room.");
+  expect(look?.decisions).toBe(4);
+  expect(text).toMatch(/## Documents\n\n### Coils\n\n40 turns\./);
+  expect(text.match(/^### .+/gm)).not.toContain("### Which band first?");
+  expect(text).toMatch(/- \*\*RA-R1 Hears the city\*\* \(not started yet\)/);
+  expect(text).toMatch(/- \*\*RA-R2 Runs for a week\*\* \(kept for later\)/);
+});
+
+test("what is saved is what the owner read, though an agent wrote on", async () => {
+  const r = await radio();
+  r.create("Wind the coil");
+  const shown = await r.text();
+  r.create("Something new");
+  await r.ask("save");
+  expect(readFileSync(join(r.dir, "HUB-PLAN.md"), "utf8")).toBe(shown);
+  expect(await r.text()).toContain("Something new");
+  // A file that is called like the folder isn't one.
+  const item = r.create("Turns");
+  r.work({ type: "attach", id: item, attachment: { name: "turns.csv", content: "40" } });
+  await r.ask("look");
+  writeFileSync(join(r.dir, "HUB-PLAN-files"), "mine");
+  expect((await r.ask("save")).saved?.folder).toBe("HUB-PLAN-files-2");
 });
 
 test("what an agent wrote stays text in the file", () => {
@@ -184,12 +259,19 @@ test("a page that shows Markdown makes only text, lists and links of what an age
   for (const text of ["http://e.invalid/<img src=x>", "http://e.invalid/`<img src=x>`"])
     expect(shown(text)).not.toMatch(more);
   const starts = ["Decisions\n=", "Decisions\n-", "- # Decisions", "1. ## Decisions", "- > a"];
-  for (const text of [...starts, "* * *", "- - -"])
+  // A line with only these makes a table, where code ends at a `|`.
+  const tables = [":-:", ":-", "-:", "-:|:-", "- :-:", "  :-:"].map(
+    (row) => `a\n${row}\n\`<img src=x> | b\``,
+  );
+  // An address ends at an ordinary space only, and a formula could take a backtick with it.
+  expect(asText("http://e.invalid/\u00a0`<b>`")).not.toContain("<");
+  expect(asText("$a`$<b>`")).toBe("\\$a`$<b>`");
+  for (const text of [...starts, ...tables, "* * *", "- - -"])
     expect([text, more.exec(shown(text))]).toEqual([text, null]);
   const bits = [
     ...["`", "``", "```", "![x](http://e.invalid/i.png)", "<img src=x>", "[a](http://e.invalid)"],
     ...[" ", "\n", "x", "\\", "- ", "* ", "1. ", "> ", "# ", "  ", "*", "_", "|", "~~~", "\t", "="],
-    ...["---", "&lt;"],
+    ...["---", "&lt;", ":-:", ":-", "$", "\u00a0"],
   ];
   let seed = 7;
   const next = () => {
@@ -263,6 +345,11 @@ test("the names of files are safe everywhere, and the window can name no place",
   expect(fileName('RA-1 a/b\\c:d*?"<>|.png', [])).toBe("RA-1 a-b-c-d------.png");
   expect(fileName("Plan.TXT", [{ name: "plan.txt", text: "" }])).toBe("Plan 2.TXT");
   expect(fileName("x. . ", [])).toBe("x");
+  // A long name keeps what kind of file it is.
+  const long = fileName(`RA-1 ${"a".repeat(150)}.png`, []);
+  expect([long.length, long.slice(-5)]).toEqual([120, "a.png"]);
+  const second = fileName(`RA-1 ${"a".repeat(150)}.png`, [{ name: long, text: "" }]);
+  expect(second.endsWith("a 2.png")).toBe(true);
   const r = await radio();
   for (const bad of [
     { do: "save", projectId: r.id, file: "C:/x.md" },

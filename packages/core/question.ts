@@ -36,6 +36,8 @@ form{margin:0;max-width:100%}
 .no{position:sticky;bottom:0;grid-area:2/1/3/-1;display:grid;grid-template-columns:subgrid;align-items:end;justify-items:end;padding:18px 0 20px;background:#fff}
 .yes{position:relative;grid-area:2/2;display:grid;gap:10px;padding:18px 24px 20px 10px}
 .yes:empty{padding:0 14px 0 10px}
+.yes form{animation:wait linear;animation-timeline:scroll(root);animation-range:0 calc(100% - 4px)}
+@keyframes wait{from,to{visibility:hidden}}
 .rest{visibility:hidden;position:absolute;inset:auto 0 100%;margin:0;padding:40px 24px 6px;background:linear-gradient(#fff0,#fff 65%);font-size:13px;font-weight:600;text-align:center;animation:rest linear;animation-timeline:scroll(root);animation-range:0 calc(100% - 4px)}
 @keyframes rest{from,to{visibility:visible}}
 button{min-height:38px;max-width:100%;padding:6px 14px;border:1px solid #cbd4ce;border-radius:8px;background:#fff;color:#16211d;font:inherit;font-size:14px;line-height:1.3;font-weight:600;overflow-wrap:anywhere;cursor:pointer}
@@ -47,7 +49,7 @@ button:focus-visible{outline:3px solid #329681;outline-offset:1px}
 /**
  * The page of a question, whole in its address. It has no script, may load nothing, and what
  * comes from elsewhere, such as a title, is text in it. Cancel always shows. The others stand below
- * the last line, so nobody says yes to a text whose end they weren't shown.
+ * the last line and show only at the end, so nobody says yes to a text whose end they weren't shown.
  */
 export function questionPage({ message, detail = "", buttons }: Question): string {
   const policy = `default-src 'none'; style-src 'unsafe-inline'; form-action ${answers}; base-uri 'none'`;

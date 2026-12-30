@@ -30,6 +30,8 @@ export function hookOutput(answer: HookAnswer): string {
 }
 
 const hidden = new RegExp(unseen.source, "gu");
+/** Accents beyond the fourth on one letter, which can strike out the line above. No language has them. */
+const piled = /(?<=\p{M}{4})\p{M}/gu;
 /** A direction mark or another hidden character as it's written in code, such as \u202e. */
 const written = (one: string) =>
   one === "\n"
@@ -63,7 +65,7 @@ export function describeTool(tool: string, input: unknown) {
   } catch {
     text = "";
   }
-  text = text.replace(hidden, written);
+  text = text.replace(hidden, written).replace(piled, written);
   const detail =
     text.length > approvalDetailMax
       ? `${text.slice(0, approvalDetailMax)}\n… cut: ${text.length.toLocaleString("en")} characters in all`

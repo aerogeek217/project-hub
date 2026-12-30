@@ -553,12 +553,19 @@ export function joinedDesk(o: JoinedOptions) {
       // The same again is the same key, so that no answer that got lost leaves one that nobody has.
       const of = JSON.stringify(cmd);
       const again = unsure?.of === of;
-      // The new key gets what the owner saw at the old one, so that has to be what it still has.
-      if (replaces && !again) file = await who(file);
-      const had = file.agents.find(({ id }) => id === replaces);
-      if (!again && replaces && !(had && isGood(had, now()))) throw new Stopped("keyGone");
-      if (!again && had && String([...had.projects].sort()) !== String([...projects].sort()))
-        throw new Stopped("keyMoved");
+      // The new key gets what the owner saw at the old one, so that has to be what it still has. An
+      // old one that is gone was replaced by the first try, whose answer got lost.
+      const sorted = (ids: readonly string[]) => String([...ids].sort());
+      const looksAt = async () => {
+        if (!replaces) return undefined;
+        file = await who(file);
+        const one = file.agents.find(({ id }) => id === replaces);
+        const good = !!one && isGood(one, now());
+        if (!good && !again) throw new Stopped("keyGone");
+        if (good && sorted(one.projects) !== sorted(projects)) throw new Stopped("keyMoved");
+        return one;
+      };
+      const had = await looksAt();
       const same = (one: string) => plainName(one) === plainName(name);
       const taken = file.agents.filter(
         (one) => one !== had && isGood(one, now()) && same(one.name),
@@ -572,6 +579,8 @@ export function joinedDesk(o: JoinedOptions) {
       const asked = { name, level, titles, others: projects.length - titles.length };
       if (!(await confirm(keyPrompt({ ...asked, ends, connector, replaces: !!replaces }))))
         return file;
+      // Another computer can have changed it while the question was open.
+      await looksAt();
       // Written down first, so that this computer knows of it after a crash as well.
       const others = file.unsure.filter((one) => one !== plainName(name));
       file = { ...file, unsure: [...others.slice(-99), plainName(name)] };

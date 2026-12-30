@@ -8,6 +8,7 @@ import { itemKeys } from "./keys";
 import { namesOf } from "./names";
 import { type Author, entriesOf, requests, requestsOn } from "./requests";
 import { hubKey, requirements } from "./requirements";
+import { statusSaid } from "./shell";
 import { takenIn } from "./tiers";
 import { workspace } from "./work";
 
@@ -29,7 +30,7 @@ export type Plan = {
 };
 
 /** What Markdown would take for more than text. Bold and inline code stay, as Hub shows them too. */
-const special = /[\\[\]>&|~`]|!(?=\[)|_/g;
+const special = /[\\[\]>&|~`$]|!(?=\[)|_/g;
 /** A web address takes what stands right behind it with it, a backslash too, but never a `<`. */
 const plain = (text: string) => text.replace(special, "\\$&").replaceAll("<", "&lt;");
 /** Code ends only at as many backticks as it began with, and what is in it stays as it is. */
@@ -39,7 +40,8 @@ function lineOf(line: string) {
   let done = 0;
   let said = "";
   for (const { 0: whole, index } of line.matchAll(code)) {
-    if (/(?::\/\/|www\.)\S*$/i.test(line.slice(done, index))) continue;
+    // Only these two end an address everywhere. A space that doesn't break is a part of it.
+    if (/(?::\/\/|www\.)[^ \t]*$/i.test(line.slice(done, index))) continue;
     said += plain(line.slice(done, index)) + whole;
     done = index + whole.length;
   }
@@ -47,8 +49,12 @@ function lineOf(line: string) {
 }
 /** What begins a line of a list. More than one of them can come first, each in the one before. */
 const marks = /^\s*(?:(?:[-*]|\d{1,9}[.)])\s+(?=\S))*/;
-/** A heading, a rule, a quote or a code fence would change how all that follows reads. */
-const opens = /^(#{1,6}(?=\s|$)|>|=+|-{2,}|\*{3,}|[-*](?=[-*\s]*$)|\+(?=\s|$)|~{3,}|`{3,})/;
+/**
+ * A heading, a rule, a quote, a table or a code fence would change how all that follows reads. In a
+ * table code ends at a `|`, so what was in it would count.
+ */
+const opens =
+  /^(#{1,6}(?=\s|$)|>|=+|-{2,}|\*{3,}|[-*](?=[-*\s]*$)|[-:](?=[-:|\s]*$)|\+(?=\s|$)|~{3,}|`{3,})/;
 /** Somebody's text, with its lists and paragraphs, that can't end the part it stands in. */
 export function asText(text: string, indent = "") {
   return text
@@ -73,6 +79,8 @@ const title = (text: string) => asText(text.replace(/\s+/g, " ")).replaceAll("*"
 
 const whoWrote = ({ actor }: Pick<Author, "actor">) =>
   actor === "Owner" ? "The owner" : actor === "Agent" ? "An agent" : "Hub";
+/** The same inside a sentence. */
+const inside = (who: string) => (who === "Hub" ? who : who.toLowerCase());
 const whoSaid = (v: Voice) => (v.kind === "Owner" ? "The owner" : "An agent");
 
 const headEnd = "Hub doesn't keep this file up to date.";
@@ -97,7 +105,7 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
   const planned = [...items.values()].filter(takenIn);
   const later = [...items.values()].filter((item) => item.suggestion === "parked");
   const inTriage = [...items.values()].filter((item) => item.suggestion === "open");
-  const inside = (id: string | null) => planned.filter((item) => item.parent === id);
+  const partsOf = (id: string) => planned.filter((item) => item.parent === id);
   const isDone = (item: Item) => item.stage === "Done";
   const stage = (item: Item) =>
     lists.stages?.find(({ id }) => id === item.stageId)?.name ?? names[item.stage];
@@ -129,17 +137,26 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
       .at(-1);
   }
   const talkOn = (id: string) => talks.filter((d) => d.about === id);
-  function talk(d: Discussion) {
+  /**
+   * Who said something is a heading, since nobody's text can have one here. In bold, an agent could
+   * write an answer of the owner's into its own message.
+   */
+  const heading = (depth: number, text: string) => [
+    `${"#".repeat(Math.min(depth, 6))} ${text}`,
+    "",
+  ];
+  function talk(d: Discussion, depth: number) {
     const lines = d.messages.flatMap((m) => [
-      `**${whoSaid(m.by)}**, ${day(m.at)}:`,
-      "",
+      ...heading(depth, `${whoSaid(m.by)}, ${day(m.at)}`),
       asText(m.body),
       "",
     ]);
     if (d.resolution)
       lines.push(
-        `**Outcome**, ${day(d.resolution.at)}:`,
-        "",
+        ...heading(
+          depth,
+          `Outcome from ${inside(whoSaid(d.resolution.by))}, ${day(d.resolution.at)}`,
+        ),
         asText(d.resolution.text),
         "",
         asText(d.resolution.rationale),
@@ -167,7 +184,7 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
       "",
     ];
     if (item.description.trim()) lines.push(asText(item.description), "");
-    const parts = inside(item.id).filter((one) => one.kind === "Subtask");
+    const parts = partsOf(item.id).filter((one) => one.kind === "Subtask");
     if (parts.length) {
       for (const one of parts)
         lines.push(
@@ -178,16 +195,18 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
         );
       lines.push("");
     }
-    const said = talkOn(item.id).flatMap(talk);
-    if (said.length) lines.push("**Messages**", "", ...said);
+    const said = talkOn(item.id).flatMap((d) => talk(d, depth + 2));
+    if (said.length) lines.push(...heading(depth + 1, "Messages"), ...said);
     const last = entriesOf(p, item.id)
       .map((entry) => ({ entry, text: note(entry) }))
       .filter(({ text }) => text?.trim())
       .at(-1);
     if (last?.text)
       lines.push(
-        `**Last note**, ${whoWrote(last.entry).toLowerCase()}, ${day(last.entry.at)}:`,
-        "",
+        ...heading(
+          depth + 1,
+          `Last note from ${inside(whoWrote(last.entry))}, ${day(last.entry.at)}`,
+        ),
         asText(last.text),
         "",
       );
@@ -197,7 +216,7 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
   }
   function doneIssue(item: Item): string[] {
     const last = entriesOf(p, item.id).at(-1);
-    const own = [item, ...inside(item.id)].flatMap(beside);
+    const own = [item, ...partsOf(item.id)].flatMap(beside);
     const came = result(item);
     return [
       `- **${nameOf(item.id)} ${title(item.title)}**${last ? `, ${day(last.at)}` : ""}`,
@@ -238,8 +257,8 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
     if (epic) {
       lines.push(`### ${nameOf(epic.id)} ${title(epic.title)}`, "", `*${title(stage(epic))}*`, "");
       if (epic.description.trim()) lines.push(asText(epic.description), "");
-      const said = talkOn(epic.id).flatMap(talk);
-      if (said.length) lines.push("**Messages**", "", ...said);
+      const said = talkOn(epic.id).flatMap((d) => talk(d, 5));
+      if (said.length) lines.push(...heading(4, "Messages"), ...said);
       const files = beside(epic);
       if (files.length) lines.push(`**Files:** ${files.map((name) => title(name)).join(", ")}`, "");
     } else if (epics.length) lines.push("### Without an epic", "");
@@ -266,13 +285,26 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
 
   let decisions = 0;
   const decided: string[] = [];
+  /**
+   * The answer to a question writes a document too, right before itself, which says the same. One
+   * that was changed since, or that somebody wrote by hand, says more.
+   */
+  const same = new Set<string>();
+  const documentAt = new Map(
+    p.history.flatMap(({ revision, work }) =>
+      work?.type === "document" ? [[revision, work.document] as const] : [],
+    ),
+  );
   for (const r of requests(p).values()) {
     const asked = r.raise.decide;
     const s = r.resolution;
     if (!asked || asked.plan || s?.outcome !== "answered") continue;
+    const made = documentAt.get(s.revision - 1);
+    if (made?.source === r.revision && documents.get(made.id)?.revision === made.revision)
+      same.add(made.id);
     const chosen = s.choice === undefined ? undefined : asked.options[s.choice]?.title;
     decided.push(
-      `- **${title(asked.question)}** (${nameOf(r.on)}, ${day(s.at)})`,
+      `- **${title(asked.question)}** (${nameOf(r.on)}, ${inside(whoWrote(s.by))}, ${day(s.at)})`,
       "",
       ...(chosen ? [`  ${title(chosen)}`, ""] : []),
       ...(s.note?.trim() ? [asText(s.note, "  "), ""] : []),
@@ -284,7 +316,7 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
     const on = d.about ? items.get(d.about) : undefined;
     if (!d.resolution || (on && !isDone(on))) continue;
     decided.push(
-      `- **${title(d.subject)}** (${on ? `${nameOf(on.id)}, ` : ""}${day(d.resolution.at)})`,
+      `- **${title(d.subject)}** (${on ? `${nameOf(on.id)}, ` : ""}${inside(whoSaid(d.resolution.by))}, ${day(d.resolution.at)})`,
       "",
       asText(d.resolution.text, "  "),
       "",
@@ -293,21 +325,26 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
     );
     decisions++;
   }
+  const written = [...documents.values()].filter(({ id }) => !same.has(id));
+  for (const doc of written.filter(({ kind }) => kind === "Decision")) {
+    decided.push(`- **${title(doc.title)}**`, "", asText(doc.body, "  "), "");
+    decisions++;
+  }
   if (decided.length) lines.push("## Decisions", "", ...decided);
 
   const wanted = [...requirements(p).values()].filter(({ status }) => status !== "dropped");
   if (wanted.length) {
     lines.push("## Requirements", "");
     for (const view of wanted) {
-      const { record } = view;
-      lines.push(`- **${title(record.ref ?? hubKey(p, view))} ${title(record.title)}**`, "");
+      const { record, status } = view;
+      const name = `${title(record.ref ?? hubKey(p, view))} ${title(record.title)}`;
+      lines.push(`- **${name}** (${statusSaid[status].toLowerCase()})`, "");
       if (record.statement?.trim()) lines.push(asText(record.statement, "  "), "");
       for (const { text } of record.criteria) lines.push(`  - ${title(text)}`);
       lines.push("");
     }
   }
-  // A decision is under Decisions already, in the words of the question.
-  const pages = [...documents.values()].filter(({ kind }) => kind !== "Decision");
+  const pages = written.filter(({ kind }) => kind !== "Decision");
   if (pages.length) {
     lines.push("## Documents", "");
     for (const doc of pages) lines.push(`### ${title(doc.title)}`, "", asText(doc.body), "");
@@ -315,7 +352,7 @@ export function planText({ project: p, lists, discussions, note, now }: Given): 
   const topics = talks.filter((d) => !d.about && !d.resolution);
   if (topics.length) {
     lines.push("## Messages about the project", "");
-    for (const d of topics) lines.push(`### ${title(d.subject)}`, "", ...talk(d));
+    for (const d of topics) lines.push(`### ${title(d.subject)}`, "", ...talk(d, 4));
   }
   const text = `${lines
     .join("\n")
@@ -332,18 +369,22 @@ export const withFolder = ({ text }: Plan, folder: string | undefined) =>
         () => `${headEnd} Its pictures and files are in the folder ${title(folder)}.`,
       )
     : text;
+const mostName = 120;
 /** A name that every system takes, and that no other file here has. */
 export function fileName(wanted: string, taken: readonly PlanFile[]) {
   const safe = wanted
     .normalize("NFC")
     .replace(/[\\/:*?"<>|]|\p{Cc}|\p{Cf}/gu, "-")
     .replace(/\s+/g, " ")
-    .replace(/[. ]+$/, "")
-    .slice(0, 120);
+    .replace(/[. ]+$/, "");
   const at = safe.lastIndexOf(".");
-  const [name, end] = at > 0 ? [safe.slice(0, at), safe.slice(at)] : [safe, ""];
+  // What kind of file it is stays, also where the name is too long.
+  const end = at > 0 && safe.length - at <= 20 ? safe.slice(at) : "";
+  const name = safe
+    .slice(0, Math.min(safe.length, mostName) - end.length)
+    .replace(/[. \ud800-\udbff]+$/, "");
   const has = (one: string) => taken.some((t) => t.name.toLowerCase() === one.toLowerCase());
-  let free = safe;
+  let free = `${name}${end}`;
   for (let n = 2; has(free); n++) free = `${name} ${n}${end}`;
   return free;
 }
