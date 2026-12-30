@@ -108,6 +108,8 @@ export function SuggestionOpen({
   const [note, setNote] = useKept(draft, "");
   const [noting, showNote] = useKept(`${draft}:open`, false);
   const [declining, setDeclining] = useKept(`denying:${latest.id}`, false);
+  /** The note as it was when it last came along as the reason. */
+  const [carried, setCarried] = useKept(`carried:${latest.id}`, "");
   const { opener } = useOpened(declining);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -273,8 +275,12 @@ export function SuggestionOpen({
                   data-free={(waits && !asRead.newer) || undefined}
                   ref={opener}
                   onClick={firstClick(() => {
-                    // What they typed already is the reason, unless they wrote another one before.
-                    if (note.trim() && !noteIn(one.id)) keep(noteOf(one.id), note);
+                    // What they typed already is the reason, unless they wrote another one there.
+                    const has = noteIn(one.id);
+                    if (note.trim() && (!has || has === carried)) {
+                      keep(noteOf(one.id), note);
+                      setCarried(note);
+                    }
                     setDeclining(true);
                   })}
                 >

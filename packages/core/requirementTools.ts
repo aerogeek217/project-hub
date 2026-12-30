@@ -225,10 +225,10 @@ export function suggestedNews(p: Project, name: string, waiting: Set<string>) {
     let before: Requirement | undefined;
     for (const { revision, work } of view ? p.history : []) {
       if (work?.type !== "requirement" || work.requirement.id !== id) continue;
-      const { act, requirement: is, note } = work;
-      if (revision > Number(asked) && act !== "verify" && act !== "fail" && view && before) {
-        // A newer suggestion took its place, so nobody has answered this one.
-        if (act === "propose") return [];
+      const { requirement: is, note } = work;
+      // What the owner writes while it waits is no answer, unless they drop the whole requirement.
+      const waits = is.state === "proposed" || is.pending?.revision === Number(asked);
+      if (revision > Number(asked) && !waits && view && before) {
         const same = before.state === is.state && factsOf(before) === factsOf(is);
         const state = is.state === "accepted" ? (same ? "kept" : "accepted") : is.state;
         const at = { requirement: requirementKey(p, view), title: is.title };

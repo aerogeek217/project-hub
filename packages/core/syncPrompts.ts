@@ -109,7 +109,7 @@ export const goOnPrompt = (title: string, computer: string, why: "left" | "withh
   detail: `Only do this if you no longer have ${named(computer)}. ${
     why === "left"
       ? "This computer is no longer connected to the server this project syncs with"
-      : "Your server is holding something back"
+      : "Your server may be holding something back"
   }, so Hub won't ask the server for newer changes. Anything that was changed on ${named(computer)} and hasn't reached this computer will be missing. The project continues from what's here, and your changes stay on this computer.`,
   answers: ["Continue here only"],
 });

@@ -118,7 +118,7 @@ export function accessPrompt(
   };
   const more = { message: `Allow ${who} to access ${what(add)}?`, yes: "Allow access" };
   const less = {
-    message: `Remove ${what(remove)} from what ${who} can access?`,
+    message: `Stop ${who} from accessing ${what(remove)}?`,
     yes: "Remove access",
   };
   const reads = others.length

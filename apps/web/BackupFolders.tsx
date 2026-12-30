@@ -123,7 +123,7 @@ export function BackupFolders() {
             <button type="button" disabled={off} onClick={() => void send({ do: "choose" })}>
               Change folder…
             </button>
-            {!to.usual && (
+            {(!to.usual || state?.forgot) && (
               <button type="button" disabled={off} onClick={() => void send({ do: "usual" })}>
                 Use the usual folder
               </button>

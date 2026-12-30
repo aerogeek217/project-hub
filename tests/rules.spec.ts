@@ -658,14 +658,20 @@ test("a note that was typed before Decline is the reason, also after an Undo (B2
   await row(page, name).click();
   await press(page, "Add a note");
   const said = "We have engines, and oars are kept elsewhere.";
-  await pane(page).getByLabel("Note for Builder (optional)").fill(said);
+  const note = pane(page).getByLabel("Note for Builder (optional)");
+  await note.fill("We have engines.");
   await press(page, "Decline…");
   const reason = pane(page).getByLabel("Reason for Builder (optional)");
+  await expect(reason).toHaveValue("We have engines.");
+  // A note that is changed after that comes along as it is then.
+  await press(page, "Cancel");
+  await note.fill(said);
+  await press(page, "Decline…");
   await expect(reason).toHaveValue(said);
   // Going back loses neither of the two.
   await reason.fill(`${said} Thanks.`);
   await press(page, "Cancel");
-  await expect(pane(page).getByLabel("Note for Builder (optional)")).toHaveValue(said);
+  await expect(note).toHaveValue(said);
   await press(page, "Decline…");
   await expect(reason).toHaveValue(`${said} Thanks.`);
   await press(page, "Decline");

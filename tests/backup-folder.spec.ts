@@ -147,5 +147,7 @@ test("it says what couldn't be copied, and that the last one is in the usual fol
     "Hub can't read which folder you chose for backups, so they go to this one. If you had another one, choose it again.",
   );
   await expect(dialog).not.toContainText("Hub couldn't save the last backup");
+  // That line goes once they say that the usual one is right.
+  await expect(dialog.getByRole("button", { name: "Use the usual folder" })).toBeVisible();
   hub.close();
 });

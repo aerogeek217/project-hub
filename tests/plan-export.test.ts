@@ -276,6 +276,10 @@ test("a page that shows Markdown makes only text, lists and links of what an age
   const tables = [":-:", ":-", "-:", "-:|:-", "- :-:", "  :-:"].map(
     (row) => `a\n${row}\n\`<img src=x> | b\``,
   );
+  // An address stays whole, so the link goes where it did in Hub.
+  const wiki = "https://example.org/~ham/Band_plan_(short)?a=1&b=2";
+  expect(shown(`See ${wiki} and a_b_c`)).toContain(`href="${wiki.replace("&", "&amp;")}"`);
+  expect(shown("www.example.org/~~)~~")).not.toContain("<del>");
   // An address ends at an ordinary space only, and a formula could take a backtick with it.
   expect(asText("http://e.invalid/\u00a0`<b>`")).not.toContain("<");
   expect(asText("$a`$<b>`")).toBe("\\$a`$<b>`");

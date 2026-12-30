@@ -52,7 +52,7 @@ export const approvePrompt = (name: string, code: string) => ({
 });
 export const confirmPrompt = (name: string, code: string) => ({
   message: `Is ${named(name)} your computer?`,
-  detail: `From then on, Hub here treats anything done on it as done by you. The same goes for every computer you confirm on it. Only confirm it if it's yours and shows the code ${code} on its own screen.`,
+  detail: `If you confirm, Hub on this computer will treat anything done there as done by you. The same goes for every computer you confirm on it. Only confirm it if it's yours and shows the code ${code} on its own screen.`,
   yes: "It's mine",
 });
 /**
