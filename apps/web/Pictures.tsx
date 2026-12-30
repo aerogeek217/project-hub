@@ -74,7 +74,7 @@ type Facts = Pick<ShownPicture, "width" | "height" | "digest" | "changed" | "kep
 type View =
   | { state: "reading"; slow?: true }
   | { state: "shown"; facts: Facts }
-  | { state: "failed"; problem: PictureProblem | "broken" };
+  | { state: "failed"; problem: PictureProblem | "broken"; computer?: string | undefined };
 type Draw = (bitmap: ImageBitmap) => void;
 type Place = { projectId: string; request: string; image: number };
 type Size = Pick<Facts, "width" | "height">;
@@ -104,7 +104,7 @@ type Source = {
   who?: string;
   name: (image: number) => string;
   /** Why one can't show. */
-  words: (problem: PictureProblem | "broken") => ReturnType<typeof pictureWords>;
+  words: (problem: PictureProblem | "broken", computer?: string) => ReturnType<typeof pictureWords>;
   /** When Hub deletes them, while it hasn't. */
   goes: string | undefined;
   changed: string;
@@ -239,7 +239,7 @@ async function show(place: Place, draw: Draw, live: () => boolean): Promise<View
     return { state: "failed", problem: "unreadable" };
   }
   if ("problem" in found && found.type === "read")
-    return { state: "failed", problem: found.problem };
+    return { state: "failed", problem: found.problem, computer: found.computer };
   // Nobody is waiting now, so it is not worth decoding.
   if (!("picture" in found) || !live()) return { state: "failed", problem: "unreadable" };
   const { bytes, type, digest, changed, kept } = found.picture;
@@ -329,7 +329,7 @@ function Words({
   /** Whether a screen reader hears it change. The dialog says it in a place of its own. */
   live?: boolean;
 }) {
-  const failed = view.state === "failed" ? source.words(view.problem) : undefined;
+  const failed = view.state === "failed" ? source.words(view.problem, view.computer) : undefined;
   return (
     <div className="picture-words" hidden={view.state === "shown"}>
       <p role={live ? "status" : undefined}>
@@ -461,7 +461,8 @@ export function Pictures({ project, request: r }: { project: Project; request: R
     images,
     who: (r.kind === "decide" ? r.by.agent : sentBy(project, r)) ?? "an agent",
     name: (image) => pictureName(images[image] ?? { name: "" }),
-    words: (problem) => pictureWords(problem, !!r.resolution, isSpot(r) ? r : undefined),
+    words: (problem, computer) =>
+      pictureWords(problem, !!r.resolution, isSpot(r) ? r : undefined, Date.now(), computer),
     goes: picturesGo(r, Date.now()),
     changed: "Changed after it was sent.",
   };
@@ -692,7 +693,7 @@ function Large({ project, source, image: start, close }: Ask & { close: () => vo
   if (!images[at]) return null;
   const view = views.get(at) ?? { state: "reading" };
   const facts = view.state === "shown" ? view.facts : undefined;
-  const failed = view.state === "failed" ? source.words(view.problem) : undefined;
+  const failed = view.state === "failed" ? source.words(view.problem, view.computer) : undefined;
   // The small pictures have told both sizes already, unless this pair has never shown.
   const span = pictureSpan(
     here.flatMap((one) => {

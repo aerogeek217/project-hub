@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { limits } from "../apps/server/limits";
 import { failedWords, stoppedWords, therePrompt, waitsWords } from "../packages/core/syncPrompts";
 import { goneForGood, syncWords } from "../packages/core/syncShown";
-import { brokenConnection, computerOn, type On, pairs, two } from "./fixtures/syncDesk";
+import { brokenConnection, computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
+import { linked } from "./fixtures/syncing";
 import { backup, comment, is, looks, notes } from "./fixtures/syncShared";
 import { type Cloud, good } from "./server/fixtures/cloud";
 
@@ -157,6 +158,26 @@ describe("an older backup was put back on the computer that has a project to its
       expect(notes(again, id)).toContain("Goes on");
     }
   });
+});
+
+test("a backup from before the first sync goes on without a question, whatever Hub leaves out by now (PH-173)", async () => {
+  const server = await newServer();
+  const desk = await computerOn(server, "Desk", { me: server.desk });
+  await desk.knows();
+  const { id, item } = desk.project("Garden shed", "GS");
+  const fields = { kind: "Issue", title: "Oil it", resources: ["opt/things/shed/hinge.png"] };
+  await desk.does(id, { type: "create", fields });
+  await looks(desk);
+  const dir = backup(desk);
+  await starts(desk, id);
+  await looks(desk);
+  await desk.does(id, comment(item, "Later"));
+  const again = await putBack(server, desk, dir);
+  linked(again.store, "/opt/things/shed");
+  await looks(again);
+  expect(again.sync.syncedAt(id)).toBeUndefined();
+  expect(await again.desk.copying.brings(id)).toEqual({ ok: true });
+  expect([again.mode(id), notes(again, id)]).toEqual(["on", ["Later"]]);
 });
 
 describe("the words for a project that doesn't go on", () => {

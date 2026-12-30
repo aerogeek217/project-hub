@@ -408,7 +408,10 @@ app
     // whether the page is still there before it writes (B64). The cleanup runs while the window
     // is open, never in a smoke run.
     const hubRoot = evaluationRoot(home, title);
-    const pictures = pictureDesk({ root: hubRoot, catalog: store, through });
+    const pictures = pictureDesk({
+      ...{ root: hubRoot, catalog: store, through },
+      elsewhere: (id, revision) => syncing?.wroteThere(id, revision),
+    });
     if (!smoke) pictures.start();
     win.once("closed", () => pictures.stop());
     ipcMain.handle("portfolio:images", async (event, ...args) => {

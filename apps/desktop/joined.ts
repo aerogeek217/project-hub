@@ -415,10 +415,11 @@ export function joinedDesk(o: JoinedOptions) {
       if (!name || key === file.key) throw new Stopped("gone");
       const made = file.agents.filter((agent) => agent.by === key && isGood(agent, now()));
       const only = await trust?.only(key);
-      if (!(await confirm(removePrompt(name, made.length, only)))) return file;
-      // One that another computer removed is off the server, and here it can still be to do.
-      if (there && there.removed === undefined)
-        await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
+      // One that another computer removed is off the server, and here it can still be to do. So can
+      // one that left by itself.
+      const isThere = !!there && there.removed === undefined;
+      if (!(await confirm(removePrompt(name, made.length, only, !isThere)))) return file;
+      if (isThere) await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
       const may = new Set(known?.leaves.map((one) => one.key));
       const kept = all.filter((one) => stays.includes(one.key) && may.has(one.key));
       await trust?.removes(key, name, kept);

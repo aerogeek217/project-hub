@@ -134,8 +134,8 @@ test("turning it on sends nothing before Start syncing (PH-23, S04)", async ({ p
   const box = window_(page);
   await expect(box).toBeVisible();
   await expect(box.locator("dd")).toHaveText([
-    "2 issues, 14 messages, 3 pictures and the whole history",
-    "your files, your code and where your folders are",
+    "2 issues, 14 messages, 3 pictures (covers and the ones you kept) and the whole history",
+    "your files, your code, where your folders are and pictures that you haven't kept",
   ]);
   await expect(box).toContainText(
     "What your texts said before goes too, and so do all your lists in Settings and anything hidden in older pictures, such as where a photo was taken.",
@@ -242,6 +242,34 @@ test("a line says what isn't as usual, on each page of the project (PH-23)", asy
   await expect(view(page).locator(".issues-head")).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
   await expect(line(page)).toHaveCount(0);
+});
+
+test("a project that takes long shows how far it is (PH-179)", async ({ page }) => {
+  await start(page, { is: "sending" });
+  const bar = view(page).getByRole("progressbar", { name: "Syncing Macro Pad" });
+  const heard = view(page).locator(".sync .sr-only[role=status]");
+  await expect(beside(page)).toHaveText("Syncing…");
+  await expect(bar).toHaveCount(0);
+  for (const [percent, words] of [
+    [4, ""],
+    [31, "Syncing Macro Pad, 25%"],
+    [48, "Syncing Macro Pad, 25%"],
+    [80, "Syncing Macro Pad, 75%"],
+  ] as const) {
+    await show(page, { is: "sending", percent });
+    await expect(bar).toHaveJSProperty("value", percent);
+    await expect(view(page).locator(".how-far")).toHaveText(`${percent}%`);
+    await expect(heard).toHaveText(words);
+    // What a screen reader hears at each change stays the same.
+    await expect(beside(page)).toHaveText("Syncing…");
+  }
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.screenshot({ path: `test-results/sync-far-${width}.png`, animations: "disabled" });
+  }
+  await show(page, { is: "current" });
+  await expect(bar).toHaveCount(0);
+  await expect(heard).toBeEmpty();
 });
 
 test("turning it off is left to what syncs, and the bar says what went wrong (PH-23)", async ({

@@ -48,8 +48,12 @@ export const pictureRequest = z.discriminatedUnion("type", [
 ]);
 export type PictureRequest = z.infer<typeof pictureRequest>;
 
-/** Why there is nothing to show: the reader's reasons, or `lost`: the kept copy is missing or damaged and the original has gone. */
-export const pictureProblem = z.enum([...imageProblem.options, "lost"]);
+/**
+ * Why there is nothing to show: the reader's reasons, or `lost`: the kept copy is missing or damaged
+ * and the original has gone. `elsewhere` is one that another of the owner's computers has and never
+ * sent, and `coming` one that they kept there and that isn't here yet (B218).
+ */
+export const pictureProblem = z.enum([...imageProblem.options, "lost", "elsewhere", "coming"]);
 export type PictureProblem = z.infer<typeof pictureProblem>;
 /** Why nothing was kept. `changed` is a file that is no longer the one shown, and `full` no room for more kept pictures. */
 export const keepProblem = z.enum([...pictureProblem.options, "changed", "full", "storage"]);
@@ -99,7 +103,11 @@ export const shownPicture = z.strictObject({
 export type ShownPicture = z.infer<typeof shownPicture>;
 export const pictureResult = z.union([
   z.strictObject({ type: z.literal("read"), picture: shownPicture }),
-  z.strictObject({ type: z.literal("read"), problem: pictureProblem }),
+  z.strictObject({
+    ...{ type: z.literal("read"), problem: pictureProblem },
+    /** The name of the computer that has it, where Hub knows that. */
+    computer: z.string().max(200).optional(),
+  }),
   z.strictObject({ type: z.literal("keep"), project }),
   z.strictObject({ type: z.literal("keep"), problem: keepProblem }),
   z.strictObject({ type: z.literal("report"), project }),

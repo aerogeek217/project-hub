@@ -82,14 +82,19 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
 }
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const nothingThere: OnlyThere = { moved: [], unnamed: 0, lone: [] };
-/** `keys`: so many keys that were made on it are in use. */
-export const removePrompt = (name: string, keys = 0, only = nothingThere) => ({
-  message: `Remove ${named(name)} from the server?`,
+/**
+ * `keys`: so many keys that were made on it are in use. `hasLeft`: it isn't in the server any more, as
+ * when it left by itself, and only this computer still has to know that it's out.
+ */
+export const removePrompt = (name: string, keys = 0, only = nothingThere, hasLeft = false) => ({
+  message: hasLeft
+    ? `Remove ${named(name)} from your computers?`
+    : `Remove ${named(name)} from the server?`,
   detail: `${onlyThereWords(only)
     .map((one) => `${one}\n\n`)
     .join(
       "",
-    )}It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
+    )}${hasLeft ? "Your server says that it isn't in there any more. Once you remove it here too, nothing new from it counts, and Hub stops asking you about it." : "It gets and sends nothing more from now on."} The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
   yes: "Remove",
 });
 export const leavePrompt = (last: boolean) => ({

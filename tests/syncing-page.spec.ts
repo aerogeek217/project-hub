@@ -148,6 +148,37 @@ test("the owner gets a project that only another computer has", async ({ page })
   expect(desk.asked).toEqual(Array(2).fill({ type: "bring", projectId: "p2" }));
 });
 
+test("a project that comes shows how far it is, and says it at each quarter (PH-179)", async ({
+  page,
+}) => {
+  const shed = { id: "p2", title: "Garden shed", key: "GS" };
+  const { desk } = await open(page, { others: [{ ...shed, percent: 12 }] });
+  await goTo(page, "Projects");
+  const list = page.getByRole("region", { name: "On your other computers" });
+  const bar = list.getByRole("progressbar", { name: "Getting Garden shed" });
+  const said = list.getByRole("status");
+  await expect(bar).toHaveJSProperty("value", 12);
+  await expect(said).toBeEmpty();
+  for (const [percent, words] of [
+    [26, "Getting Garden shed, 25%"],
+    [49, "Getting Garden shed, 25%"],
+    [62, "Getting Garden shed, 50%"],
+  ] as const) {
+    desk.status = { ...desk.status, others: [{ ...shed, percent }] };
+    await news(page);
+    await expect(list).toContainText(`${percent}%`);
+    await expect(said).toHaveText(words);
+  }
+  await shot(page, "getting");
+  // It comes by itself, so asking for it changes nothing.
+  await list.getByRole("button", { name: "Getting a copy of Garden shed" }).click({ force: true });
+  expect(desk.asked).toEqual([]);
+  desk.status = { ...desk.status, others: [shed] };
+  await news(page);
+  await expect(bar).toHaveCount(0);
+  await expect(list.getByRole("button", { name: "Get a copy of Garden shed" })).toBeEnabled();
+});
+
 test("work from the cloud waits for the owner, for one issue or for all of a project", async ({
   page,
 }) => {
@@ -245,6 +276,40 @@ test("Hub says on every page that the server can't be reached, once that has las
   await expect(note).toContainText("Today's free limit on Cloudflare is used up.");
   await expect(note).toContainText("Syncing goes on");
   await stands({ is: "current" });
+  await expect(note).toBeHidden();
+});
+
+test("Hub says on every page that the server only answers with errors, once that has lasted (B218)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { hub, desk } = await open(page);
+  const note = page.locator(".may-be-old");
+  const stands = async (state: SyncState) => {
+    desk.status = { ...desk.status, ...sync(hub, { state }) };
+    await news(page);
+    await page.clock.runFor(1_000);
+  };
+  const failing: SyncState = { is: "closed", text: "It fails.", failing: true };
+  // A few seconds of it say nothing.
+  await stands(failing);
+  await page.clock.runFor(30_000);
+  await stands({ is: "current" });
+  await stands(failing);
+  await page.clock.runFor(30_000);
+  await expect(note).toBeHidden();
+  // Whether it can't be reached for a moment in between makes no difference.
+  await stands({ is: "offline" });
+  await page.clock.runFor(10_000);
+  await stands(failing);
+  await page.clock.runFor(10_000);
+  await expect(note.locator("p")).toHaveText([/^Your server answers with errors right now/]);
+  await expect(note).toContainText("If you paused all agents on another computer");
+  await goTo(page, "Issues");
+  await expect(note.locator("p")).toHaveCount(1);
+  await shot(page, "failing");
+  // What only one project has says nothing here.
+  await stands({ is: "closed", text: "This one is full." });
   await expect(note).toBeHidden();
 });
 

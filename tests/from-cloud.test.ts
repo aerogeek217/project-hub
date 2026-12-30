@@ -567,6 +567,9 @@ test("Hub says once that projects that sync can't be changed now, and until when
   expect(limit).toMatch(
     /^Today's free limit on Cloudflare is used up\. .+ Syncing goes on (at|on) .+\.$/,
   );
+  // It answers, and only with errors, so a pause from another computer may be missing too (B218).
+  const failing = says({ is: "current" }, { is: "closed", text: "It fails", failing: true });
+  expect(failing).toMatch(/^Your server answers with errors right now, .+ paused all agents/);
   // What only concerns one project stands on its own page.
   const fine: SyncState[] = [
     ...[{ is: "off" as const }, { is: "sending" as const }, { is: "current" as const }],

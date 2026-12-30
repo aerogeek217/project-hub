@@ -146,33 +146,56 @@ function holder(client: string, id: (access: string) => string | undefined): str
   if (access === "owner" || access === "desktop-owner" || withKey(access)) return client;
   return [id(access) ?? access, ...rest].join("/");
 }
-type Does = { path(text: string, key: string): string; client(client: string): string };
+/** `its` is what the same text is in another copy, where there is one to compare with. */
+type Does = {
+  path(text: string, key: string, its?: unknown): string;
+  client(client: string, its?: unknown): string;
+};
+/**
+ * The same as another copy has it, and what is known of what stands for something there. Two versions
+ * of Hub don't take the same texts for a path, and this one knows other folders than it did (B218).
+ */
+export type Like = { its: unknown; known: Known };
+/**
+ * Whether it's the same text in another copy: as it was written, or with what stands here for exactly
+ * the rest of it.
+ */
+function isLike(text: string, its: unknown, known: Known): its is string {
+  if (typeof its !== "string") return false;
+  if (its === text) return true;
+  const found = placeholder.exec(its);
+  const kept = found && known.text(String(found[1]));
+  return !!found && kept !== undefined && text === its.slice(0, found.index) + kept;
+}
 
 /** The fields that name a build, a version or what work writes, wherever in an entry they are. */
 const paths = new Set(["build", "candidate", "resources"]);
 /** Those of a retest that was moved from one version to another. */
 const versions = new Set(["from", "to", "was"]);
 /** The same value where nothing in it changes, so that a long history takes no more memory. */
-function changed(value: unknown, key: string, inside: string, does: Does): unknown {
+function changed(value: unknown, key: string, inside: string, does: Does, its?: unknown): unknown {
   if (typeof value === "string") {
-    if (paths.has(key) || (inside === "retest" && versions.has(key))) return does.path(value, key);
-    if (key === "grant" || (inside === "lease" && key === "client")) return does.client(value);
+    if (paths.has(key) || (inside === "retest" && versions.has(key)))
+      return does.path(value, key, its);
+    if (key === "grant" || (inside === "lease" && key === "client")) return does.client(value, its);
     return value;
   }
   if (!value || typeof value !== "object") return value;
   if (Array.isArray(value)) {
-    const all = value.map((one) => changed(one, key, inside, does));
+    const others = Array.isArray(its) ? its : [];
+    const all = value.map((one, i) => changed(one, key, inside, does, others[i]));
     return all.some((one, i) => one !== value[i]) ? all : value;
   }
+  const others = its && typeof its === "object" ? (its as Record<string, unknown>) : {};
   const all = Object.entries(value).map(
-    ([name, one]) => [name, one, changed(one, name, key, does)] as const,
+    ([name, one]) => [name, one, changed(one, name, key, does, others[name])] as const,
   );
   if (all.every(([, was, is]) => was === is)) return value;
   return Object.fromEntries(all.map(([name, , is]) => [name, is]));
 }
 const does = {
-  out: (keeps: Keeps): Does => ({
-    path: (text, key) => without(text, key, keeps),
+  out: (keeps: Keeps, known?: Known): Does => ({
+    path: (text, key, its) => (known && isLike(text, its, known) ? its : without(text, key, keeps)),
     client: (client) => holder(client, keeps.alias),
   }),
   back: (known: Known): Does => ({
@@ -181,8 +204,9 @@ const does = {
   }),
 };
 /** An entry of a project's history, or what is stored of one, as it goes to others. */
-export function outside<T extends Pick<Entry, "work">>(entry: T, keeps: Keeps): T {
-  const work = changed(entry.work, "work", "", does.out(keeps)) as T["work"];
+export function outside<T extends Pick<Entry, "work">>(entry: T, keeps: Keeps, like?: Like): T {
+  const its = (like?.its as Pick<Entry, "work"> | undefined)?.work;
+  const work = changed(entry.work, "work", "", does.out(keeps, like?.known), its) as T["work"];
   return work === entry.work ? entry : { ...entry, work };
 }
 /**
@@ -196,10 +220,40 @@ export function inside<T extends Pick<Entry, "work">>(entry: T, known: Known): T
   return { ...entry, work };
 }
 /** A part of an entry, such as an item, as it went to others. */
-export const partOutside = <T extends object>(part: T, keeps: Keeps): T =>
-  changed(part, "", "", does.out(keeps)) as T;
+export const partOutside = <T extends object>(part: T, keeps: Keeps, like?: Like): T =>
+  changed(part, "", "", does.out(keeps, like?.known), like?.its) as T;
 /** The same for what is said in a topic. */
-export const talkOutside = (entry: DiscussionEntry, keeps: Keeps) =>
-  changed(entry, "", "", does.out(keeps)) as DiscussionEntry;
+export const talkOutside = (entry: DiscussionEntry, keeps: Keeps, like?: Like) =>
+  partOutside(entry, keeps, like);
 export const talkInside = (entry: DiscussionEntry, known: Known) =>
   changed(entry, "", "", does.back(known)) as DiscussionEntry;
+
+/** What stands for an access, by its ID, and the paths, by what stands for them. */
+export type StandIns = { aliases: Map<string, string>; paths: Map<string, string> };
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/**
+ * Adds what stands for the accesses and paths of `mine` in `its`, the same as another copy has it. A
+ * text that nothing could take for a path has nothing standing for it, so that is another text.
+ */
+export function learnsFrom(mine: object | undefined, its: unknown, signs: StandIns) {
+  const learns: Does = {
+    path(text, _key, its) {
+      const found = typeof its === "string" && placeholder.exec(its);
+      if (!found) return text;
+      const [front, rest] = [found.input.slice(0, found.index), text.slice(found.index)];
+      const token = String(found[1]);
+      if (text === front + rest && /[\\/:]/.test(rest) && !signs.paths.has(token))
+        signs.paths.set(token, rest);
+      return text;
+    },
+    client(client, its) {
+      const access = client.split("/", 1).join();
+      const alias = typeof its === "string" ? its.split("/", 1).join() : "";
+      const same = client.slice(access.length) === String(its).slice(alias.length);
+      if (holder(client, () => "") !== client && uuid.test(alias) && same)
+        if (!signs.aliases.has(access)) signs.aliases.set(access, alias);
+      return client;
+    },
+  };
+  changed(mine, "", "", learns, its);
+}

@@ -34,6 +34,10 @@
 .sync-beside:not(:empty){min-width:68px}
 .sync-beside:empty{display:none}
 .sync-beside[data-tone=wait]{font-weight:600;color:#7a4a00}
+.how-far{display:inline-flex;flex:none;align-items:center;gap:8px;font-size:13px;font-variant-numeric:tabular-nums;color:#53635e}
+.how-far progress{width:96px;height:6px;border:0;border-radius:3px;overflow:hidden;appearance:none;background:#cbd8d1}
+.how-far progress::-webkit-progress-bar{background:#cbd8d1}
+.how-far progress::-webkit-progress-value{border-radius:3px;background:#1b6b55;transition:inline-size .3s}
 .sync-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:11px 22px;border-bottom:1px solid #dce5e0;background:#eef4f0;color:#22332f}
 .sync-line svg{flex:none;color:#28675c}
 .sync-line p{flex:1 1 200px;margin:0;font-size:14px;line-height:1.5}
@@ -59,6 +63,7 @@
 .sync-others ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .sync-others li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border:1px solid #dce5e0;border-radius:8px;background:#fff}
 .sync-others li>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.sync-others li>.how-far{flex:none}
 .sync-others small{display:block;color:#53635e}
 .sync-others [role=alert]{flex-basis:100%;margin:0;color:#8a2f1d;font-size:13px}
 @media(max-width:899px){.sync-others{padding-inline:12px}}
@@ -75,4 +80,4 @@
    on the line below, as in a narrow window. */
 @media(max-width:1439px){.issues-top:has(>.project-top)>[role=status]{position:absolute;right:20px;bottom:-14px;z-index:1}}
 @media(max-width:650px){.project-top{display:contents}.popup.approval-menu{position-anchor:auto;top:calc(100% + 6px);left:0;width:min(350px,calc(100vw - 48px));position-try-fallbacks:none}}
-@media(prefers-reduced-motion:reduce){.sync-switch,.sync-switch::after{transition:none}}
+@media(prefers-reduced-motion:reduce){.sync-switch,.sync-switch::after,.how-far progress::-webkit-progress-value{transition:none}}

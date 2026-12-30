@@ -53,6 +53,11 @@ export function rowsOf({ key: me, computers, trust }: JoinedState): Rows {
       ) || "another computer",
   };
 }
+/**
+ * Whether one that is out can still be removed here: nobody signed that it's out, so the notes on
+ * every page go on asking about it, also where it left the server by itself.
+ */
+export const canStillRemove = ({ counts, unsettled }: Row) => counts === "unknown" && !!unsettled;
 /** Whether there is one that the owner could confirm. */
 export const canConfirm = (rows: Rows) => rows.inside.some(({ counts }) => counts === "unknown");
 
@@ -102,7 +107,10 @@ export function outSays(row: Row, all: readonly JoinedComputer[], { who }: Rows)
     return `Removed${at === undefined ? "" : ` on ${dayOf(at)}`}, by ${who(removedBy)}. What was done on it before that still counts.`;
   }
   const on = listed && removedOn(listed, all, dayOf(listed.removed ?? listed.joined));
-  return [on, "Nothing done on it counts here."].filter(Boolean).join(" ");
+  const still = canStillRemove(row)
+    ? "Another of your computers may still count it as yours, so remove it here too."
+    : "";
+  return [on, "Nothing done on it counts here.", still].filter(Boolean).join(" ");
 }
 
 /** Under this computer's own code: where the owner has to enter it. */
@@ -169,10 +177,14 @@ export const leftBy = (row: Row, was: "confirmed" | "removed") =>
 export function trustNews(was: ServerStanding, is: ServerStanding): string {
   if (was.state !== "joined" || is.state !== "joined" || !was.trust || !is.trust) return "";
   const before = new Map(was.trust.computers.map(({ key, counts }) => [key, counts]));
+  // Of one that goes from the server as well, `serverNews` says it.
+  const left = new Set(was.computers.filter(({ removed }) => removed).map(({ key }) => key));
   return is.trust.computers
     .flatMap(({ key, name, counts }) => {
       const had = before.get(key);
       if (counts === "counts" && had && had !== "counts") return [`${named(name)} is confirmed.`];
+      if (counts === "removed" && had && had !== "removed" && left.has(key))
+        return [`${named(name)} was removed.`];
       return counts === "unknown" && had === "counts"
         ? [`${named(name)} is no longer confirmed.`]
         : [];

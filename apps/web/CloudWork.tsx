@@ -9,6 +9,7 @@ import {
   cloudWaits,
   type Elsewhere,
   elsewhereWords,
+  isUnanswered,
   syncNote,
   unansweredNote,
   unconfirmedNote,
@@ -16,6 +17,7 @@ import {
   unsavedNote,
   unsentNote,
 } from "../../packages/core/cloudSays";
+import { HowFar } from "./HowFar";
 import { firstClick } from "./press";
 import { Named } from "./Said";
 import { doSync, useSync, useSyncOf } from "./syncing";
@@ -40,10 +42,13 @@ function useAsk() {
 
 /** Until Hub has asked the server a second time, so that a moment without a network says nothing. */
 const goneMs = 50_000;
-/** That the server doesn't answer, once it has lasted, or that the limit of the day is used up. */
+/**
+ * That the server doesn't answer or only with errors, once that has lasted, or that the limit of the
+ * day is used up.
+ */
 function useUnanswered(status: SyncStatus) {
   const now = useNow();
-  const isGone = status.projects.some(({ state }) => state.is === "offline");
+  const isGone = isUnanswered(status);
   const [lasts, set] = useState(false);
   useEffect(() => {
     if (!isGone) return;
@@ -123,6 +128,7 @@ export function OnOtherComputers() {
 function Other({ one }: { one: Elsewhere }) {
   const { busy, error, ask } = useAsk();
   const words = elsewhereWords(one);
+  const goes = busy || one.percent !== undefined;
   return (
     <li>
       <span>
@@ -133,14 +139,17 @@ function Other({ one }: { one: Elsewhere }) {
           </small>
         )}
       </span>
+      <HowFar percent={one.percent} label={`Getting ${one.title}`} />
       <button
         type="button"
         className="soft"
-        aria-disabled={busy || undefined}
-        aria-label={`Get a copy of ${one.title}`}
-        onClick={firstClick(() => void ask({ type: "bring", projectId: one.id }))}
+        aria-disabled={goes || undefined}
+        aria-label={`${goes ? "Getting" : "Get"} a copy of ${one.title}`}
+        onClick={firstClick(() => {
+          if (!goes) void ask({ type: "bring", projectId: one.id });
+        })}
       >
-        {busy ? "Getting it…" : "Get a copy"}
+        {goes ? "Getting it…" : "Get a copy"}
       </button>
       {error && <p role="alert">{error}</p>}
     </li>

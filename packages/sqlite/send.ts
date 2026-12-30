@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { type DiscussionEntry, discussionEntry } from "../contracts/discussions";
-import { textOf } from "../core/arriving";
+import { jsonIn, textOf } from "../core/arriving";
 import type { Entry } from "../core/light";
-import { type Keeps, outside, talkOutside } from "../core/outside";
+import { type Keeps, type Known, outside, talkOutside } from "../core/outside";
 import { savedState } from "./state";
 
 /*
@@ -29,18 +29,24 @@ const inEntry = new Set([
  */
 export const mayHoldPath = ["build", "candidate", "resources", "retest.from", "retest.to"] as const;
 
+/** What another copy has in that place, for a text that is only compared with it and never sent. */
+export type Theirs = { text: string; known: Known };
+
 /** An entry of the history, from how it is stored to how it goes. */
-export function sentEntry(record: string, keeps: Keeps): string {
+export function sentEntry(record: string, keeps: Keeps, theirs?: Theirs): string {
   const entry: Entry = JSON.parse(record);
   const other = Object.keys(entry).find((key) => !inEntry.has(key));
   if (other) throw Error(`"${other}" in an entry stays on this computer`);
-  return JSON.stringify(outside(entry, keeps));
+  const like = theirs && { its: jsonIn(theirs.text), known: theirs.known };
+  return JSON.stringify(outside(entry, keeps, like));
 }
 /** The same for what is said in a topic, which goes with the topic it is in. */
-export function sentMessage(topic: string, record: string, keeps: Keeps): string {
+export function sentMessage(topic: string, record: string, keeps: Keeps, theirs?: Theirs): string {
   const entry: DiscussionEntry = JSON.parse(record);
   if (staysHere(entry)) throw Error("A topic that is shared stays on this computer");
-  return textOf(topic, talkOutside(entry, keeps));
+  const its = theirs && jsonIn(theirs.text);
+  const like = theirs && { its: Array.isArray(its) ? its[1] : undefined, known: theirs.known };
+  return textOf(topic, talkOutside(entry, keeps, like));
 }
 
 /**

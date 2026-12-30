@@ -7,7 +7,7 @@ import { alike } from "./alike";
 import { addWords, wontDo } from "./answerNames";
 import { landed } from "./blockers";
 import { forNextUp } from "./focus";
-import { picturesOn, pictureWords } from "./images";
+import { elsewhereWords, picturesOn, pictureWords } from "./images";
 import type { InboxRow } from "./inboxPage";
 import { itemKeys } from "./keys";
 import { heldByEpic } from "./later";
@@ -721,7 +721,7 @@ export type BugPictures = {
   /** When Hub deletes them. */
   goes: string;
   /** Why one can't show. Nobody can send it again. */
-  words: (problem: PictureProblem | "broken") => { text: string; retry?: true };
+  words: (problem: PictureProblem | "broken", computer?: string) => { text: string; retry?: true };
 };
 /** Those of an item, or undefined when it has none. */
 export function bugPictures(p: Project, id: string): BugPictures | undefined {
@@ -734,10 +734,13 @@ export function bugPictures(p: Project, id: string): BugPictures | undefined {
   return {
     images: on.images,
     goes: `Hub deletes these ${when}, unless you keep them.`,
-    words: (problem) =>
-      problem === "gone"
-        ? { text: `This picture is gone.${over ? ` Hub deletes them ${when}.` : ""}` }
-        : pictureWords(problem, true),
+    words(problem, computer) {
+      if (problem === "gone")
+        return { text: `This picture is gone.${over ? ` Hub deletes them ${when}.` : ""}` };
+      if (problem === "elsewhere")
+        return { text: elsewhereWords(computer, over ? when : undefined) };
+      return pictureWords(problem, true);
+    },
   };
 }
 

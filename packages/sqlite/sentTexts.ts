@@ -40,6 +40,9 @@ export function sentTexts(db: DatabaseSync) {
   const endsAt = db.prepare(
     "SELECT chain FROM synced_text WHERE projectId=? AND kind=? AND last=?",
   );
+  const sizes = db.prepare(
+    "SELECT first,last,LENGTH(texts) AS bytes FROM synced_text WHERE projectId=? AND kind=? AND first<=?",
+  );
   const add = db.prepare("INSERT INTO synced_text VALUES(?,?,?,?,?,?)");
   const end = (id: string, kind: Kind, n: number): string | undefined =>
     n === 0 ? "" : (endsAt.get(id, kind, n)?.chain as string | undefined);
@@ -118,6 +121,12 @@ export function sentTexts(db: DatabaseSync) {
         }
       return out;
     },
+    /** About how many bytes the first so many are, packed as they go. It reads none of them. */
+    bytesTo: (id: string, kind: Kind, n: number) =>
+      sizes.all(id, kind, n).reduce((all, { first, last, bytes }) => {
+        const [from, to] = [Number(first), Number(last)];
+        return all + Number(bytes) * Math.min(1, (n - from + 1) / (to - from + 1));
+      }, 0),
     /** Takes away all but the first so many. */
     cut(id: string, kind: Kind, n: number) {
       const one = packAt.get(id, kind, n + 1);

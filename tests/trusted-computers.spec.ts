@@ -254,6 +254,33 @@ test("two that removed each other, and one removed elsewhere, say what to do", a
   expect(hub.sent).toEqual([{ type: "seen", keys: [attic] }]);
 });
 
+test("one that left by itself can still be removed where Hub asks about it (PH-174)", async ({
+  page,
+}) => {
+  const left = { key: tower, name: "Tower", joined: day, by: desk, removed: day, removedBy: tower };
+  const listed = [desk, laptop].map((one) => ({ key: one, name: names[one] ?? "", joined: day }));
+  const computers = [...listed, left];
+  const now = joined([of(laptop), unknown(tower, { unsettled: true })], { computers });
+  let yes = false;
+  const hub = await open(page, now, {
+    remove: () => (yes ? joined([of(laptop), removed(tower, desk)], { computers }) : now),
+  });
+  await toSection(page);
+  // The list is open, since that's where the note on every page leads.
+  await expect(row(page, "Tower")).toContainText("remove it here too");
+  const button = row(page, "Tower").getByRole("button", { name: "Remove Tower…" });
+  await page.screenshot({ path: "test-results/trusted-left.png" });
+  await button.click();
+  await expect(button).toBeVisible();
+  yes = true;
+  await button.click();
+  await expect(section(page).locator("p[role=status]")).toHaveText("“Tower” was removed.");
+  await section(page).getByText("Removed (1)").click();
+  await expect(row(page, "Tower")).toContainText("by this computer");
+  await expect(row(page, "Tower").getByRole("button")).toHaveCount(0);
+  expect(hub.sent).toEqual([1, 2].map(() => ({ type: "remove", key: tower })));
+});
+
 test("a computer that was removed says so on every page until the owner puts it away", async ({
   page,
 }) => {

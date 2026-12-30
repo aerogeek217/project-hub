@@ -39,7 +39,8 @@ describe("a server that answers with an error of its own", () => {
     await laptop.does(id, comment(item, "Did you see this?"));
     pause(laptop, true);
     await looks(laptop, desk);
-    const bad = { is: "closed", text: expect.stringContaining(noNews) };
+    // `failing` is what the line on every page goes by (B218).
+    const bad = { is: "closed", text: expect.stringContaining(noNews), failing: true };
     expect(await desk.shows(id)).toEqual(bad);
     // Nor after what was sent got there, or after a start.
     await desk.does(id, comment(item, "Mine"));
@@ -52,6 +53,26 @@ describe("a server that answers with an error of its own", () => {
     await looks(desk);
     expect([await desk.shows(id), desk.own.paused]).toEqual([{ is: "current" }, true]);
     expect(notes(desk, id)).toEqual(["Did you see this?", "Mine"]);
+  });
+
+  test("is said on every page while it answers everything like that, until it's well (B218)", async () => {
+    const { desk, laptop, id, item } = await two();
+    desk.net.before = failsInside;
+    for (const step of ["at once", "after a change", "after a restart"]) {
+      if (step === "after a change")
+        await expect(desk.does(id, comment(item, "Mine"))).rejects.toMatchObject({
+          closed: "unsure",
+        });
+      if (step === "after a restart") desk.restarts();
+      await looks(desk);
+      expect([step, await desk.shows(id)]).toEqual([
+        step,
+        { is: "closed", text: expect.stringContaining(noNews), failing: true },
+      ]);
+    }
+    desk.net.before = undefined;
+    await looks(desk, laptop);
+    expect([await desk.shows(id), notes(desk, id)]).toEqual([{ is: "current" }, ["Mine"]]);
   });
 
   test("gets no changes where it kept something back, whatever it answers after that", async () => {
