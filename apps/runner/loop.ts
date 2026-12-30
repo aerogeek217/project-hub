@@ -178,6 +178,7 @@ const viewOf = (settings: Settings, state: State, lists: Lists, now: number) => 
   ...lists,
   now,
   projects: new Set(settings.projects.map((p) => p.id)),
+  leftOut: new Set(settings.leftOut?.map((p) => p.id)),
   worker: settings.roles.worker,
   reviewer: settings.roles.reviewer?.service,
   busy: new Set(state.runs.flatMap((r) => r.id ?? [])),
@@ -232,8 +233,8 @@ export class Runner {
   /** Runs in a row that failed before they reached Hub, by service. */
   private strikes: Partial<Record<Service, number>> = {};
   private said = new Map<string, string>();
-  /** Items whose worktree was made and refused: until when, and where their branches were. */
-  private refused = new Map<string, { until: number; tips: string }>();
+  /** Items that were refused: until when, and what that hung on. */
+  private refused = new Map<string, { until: number; stand: string }>();
   private d: Deps;
   constructor(d: Deps) {
     this.d = { ...d, say: quietly(d.say) };
@@ -896,7 +897,7 @@ export class Runner {
     const same = `${c.role} ${c.id}`;
     const refused = this.refused.get(same);
     if (refused && d.now() < refused.until)
-      if ((await d.trees.tips(project, c.key)) === refused.tips) return false;
+      if ((await d.trees.stand(project, c.key)) === refused.stand) return false;
     this.refused.delete(same);
     // A new session for each run, so a check is never done in a session that worked on the item.
     const run = before?.run ?? randomUUID();
@@ -916,6 +917,8 @@ export class Runner {
     };
     if (!(await ready())) return false;
     if (this.ending()) return true;
+    // Before it's tried, so that nothing that changes meanwhile is missed.
+    const stand = await d.trees.stand(project, c.key);
     let cwd: string;
     try {
       cwd = await this.folder(project, c, run);
@@ -926,8 +929,8 @@ export class Runner {
       if (this.stopping) return true;
       // Not the item's fault, so it isn't counted. The owner reads why, once.
       this.tell(`folder ${c.key}`, `${c.key}: not started. ${error.message}`);
-      const until = d.now() + 5 * minute;
-      if (error.made) this.refused.set(same, { until, tips: await d.trees.tips(project, c.key) });
+      const until = error.stays ? Number.POSITIVE_INFINITY : d.now() + 5 * minute;
+      if (error.made || error.stays) this.refused.set(same, { until, stand });
       else if (before) before.after = until;
       return false;
     }
@@ -965,29 +968,33 @@ export class Runner {
   }
   private async folder(project: ProjectSettings, c: Candidate, run: string) {
     const { trees } = this.d;
+    const work = c.role === "worker";
+    const path = work ? trees.workPath(c.key) : trees.checkPath(c.key, run);
     const about = { folder: project.folder, base: project.base, key: c.key, id: c.id };
-    if (c.role === "worker") {
-      const path = trees.workPath(c.key);
-      // Written down first, so that one made just before a crash is known as the runner's.
-      if (!existsSync(path) && !this.state.worktrees.some((w) => w.path === path)) {
-        this.state.worktrees.push({ path, ...about, kind: "work" });
-        this.save();
-      }
-      try {
-        return await trees.work(project, c.key);
-      } catch (error) {
-        // It made none, so whatever is put there later isn't the runner's.
-        if (!existsSync(path))
-          this.state.worktrees = this.state.worktrees.filter((w) => w.path !== path);
-        throw error;
-      }
-    }
-    const { path, at } = await trees.check(project, c.key, run);
-    if (!this.state.worktrees.some((w) => w.path === path)) {
-      this.state.worktrees.push({ path, ...about, kind: "check", at });
+    // Written down first, so that one made just before a crash is known as the runner's, and so is one
+    // that is refused and can't be removed at once.
+    const note = (at?: string) => {
+      if (this.state.worktrees.some((w) => w.path === path)) return;
+      this.state.worktrees.push({
+        path,
+        ...about,
+        ...(work ? { kind: "work" } : { kind: "check", at }),
+      });
       this.save();
+    };
+    try {
+      if (!work) note((await trees.check(project, c.key, run, note)).at);
+      else {
+        if (!existsSync(path)) note();
+        await trees.work(project, c.key);
+      }
+      return path;
+    } catch (error) {
+      // It made none, so whatever is put there later isn't the runner's.
+      if (!existsSync(path))
+        this.state.worktrees = this.state.worktrees.filter((w) => w.path !== path);
+      throw error;
     }
-    return path;
   }
   /**
    * Starts a program, unless the runner is ending. The state says so before and after, so a crash
@@ -1133,16 +1140,14 @@ export class Runner {
     this.tidied = now();
     const { runs, again } = this.state;
     for (const made of [...this.state.worktrees]) {
-      const used =
-        runs.some((r) => r.id === made.id) ||
-        again.some((a) =>
-          made.kind === "work"
-            ? a.role === "worker" && a.id === made.id
-            : !!a.run && trees.checkPath(a.key, a.run) === made.path,
-        );
-      if (used) continue;
+      if (runs.some((r) => r.id === made.id)) continue;
+      const used = again.some((a) =>
+        made.kind === "work"
+          ? a.role === "worker" && a.id === made.id
+          : !!a.run && trees.checkPath(a.key, a.run) === made.path,
+      );
       try {
-        if (!(await trees.remove(made))) continue;
+        if (!(await trees.remove(made, used))) continue;
       } catch (error) {
         if (error instanceof WorktreeError) continue;
         throw error;

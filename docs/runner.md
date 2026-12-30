@@ -76,15 +76,19 @@ An agent's own commands don't look in the folder they run in either. So to run a
 
 The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It also takes the project's files as they were committed, whatever [`git replace`](https://git-scm.com/docs/git-replace) puts in their place. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
 
-- **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. The runner says so and doesn't start until you take that project out of its settings. If only the branch of one item needs a filter, only that item isn't started.
+- **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. So nothing starts there. If only the branch of one item needs a filter, only that item isn't started.
 - **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
 - **A partial clone** may lack files, and the runner's Git doesn't fetch them. Then it can't make the worktree. Fetch them yourself first.
 
 Line endings are as your settings say.
 
+**If the runner can't use one of your projects,** it leaves that one out, says why, and starts the others. Besides the two above that is a project whose folder is gone, isn't a Git repository or has no main branch, or one with [too many settings](#settings-that-the-work-changed) in its main branch. Put it right and start the runner again.
+
 ### Settings that the work changed
 
-Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, and at the top of the project ones that Git ignores. Line endings are no change, whatever your `.gitattributes` say about them. If it made the folder just now and something changed, it removes the folder again. It makes a new one after five minutes, or as soon as the item's branch or your main branch has moved. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` don't count, because they are only text for the agent.
+Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, at the top of the project ones that Git ignores, and at the top of another repository that somebody put in there. Line endings are no change, whatever your `.gitattributes` say about them. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` or `.claude/agent-memory-local` don't count, because they are only text for the agent.
+
+If it made the folder just now and something changed, it removes the folder again. It makes no other until the item's branch, your main branch or the project's Git settings have changed. If it only couldn't read something, it tries again after five minutes.
 
 The runner says which file it is. Look at it first:
 
@@ -97,7 +101,7 @@ A few projects are special here:
 - **Files that Git writes in another way than you committed them,** because of `ident` or `working-tree-encoding` for example, are fine if the `.gitattributes` in your main branch say so. What is in `.git/info/attributes` or in your own Git settings doesn't count, because an agent could have written it. Move it to `.gitattributes`.
 - **With a sparse checkout** the runner's worktrees have these settings too, even if you left them out. Otherwise an agent would start without your limits. Your own folder stays as it is. In cone mode Git can only add whole folders, so for `web/.mcp.json` you get all of `web`, and all settings in there are compared.
 
-A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either.
+A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either. If your main branch itself has that much in there, move what isn't a setting somewhere else, such as large files. Until then the runner leaves the project out.
 
 The settings in your main branch count as yours. If they start scripts of the project, keep those in `.claude` or `.codex` too, because only what is in there is compared.
 
@@ -108,7 +112,7 @@ The runner leaves these out of what an agent gets from your environment, and say
 - API keys and paid providers, unless you set `allowKeys` (see [At a usage limit](#at-a-usage-limit)).
 - Keys, tokens and codes of Hub, Cloudflare and GitHub, such as `PROJECT_HUB_KEY`, `CLOUDFLARE_API_TOKEN` and `GITHUB_TOKEN`. An agent that the runner starts has its own connection to Hub, and it doesn't push or deploy.
 
-It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also in quotes or after `Bearer`. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
+It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also inside of something longer, such as a header or an address. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
 
 ### Choose permissions with care
 
@@ -222,7 +226,7 @@ Everything is in the `state` folder:
 | `worktrees/` | A folder for each item in work, named by its key |
 | `runner.json` | What runs, what is tried again and when |
 
-The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch.
+The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch. If it couldn't delete all of a worktree, for example because you had a file in there open, it deletes the rest later, as long as that is only what was committed.
 
 A worktree stays if you merged with a squash, because its commits aren't in the main branch then. To remove one yourself, run this in the project's folder:
 

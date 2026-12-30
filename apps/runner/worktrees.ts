@@ -7,13 +7,16 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
 import {
+  asCommitted,
   changedSettings,
   type Files,
   filesIn,
   inside,
   isSettings,
+  isTooMuch,
   settingsFolder,
   TooMuch,
 } from "./agentFiles";
@@ -37,13 +40,22 @@ export type Made = {
   /** The item's ID, to know whether a run still needs it. */
   id: string;
   kind: "work" | "check";
-  /** Where a check began. Something committed on top of it is kept. */
+  /** The commit a check began at. Something committed on top of it is kept. */
   at?: string;
 };
-/** Git said no, or a folder is not what it should be. Its message is for the owner. */
+/**
+ * Git said no, or a folder is not what it should be. Its message is for the owner. One that `stays` is
+ * the same at the next try, until one of the things in `stand` is another.
+ */
 export class WorktreeError extends Error {
   /** A worktree was made for this and removed again, so it isn't worth another try at once. */
   made = false;
+  constructor(
+    message: string,
+    readonly stays = false,
+  ) {
+    super(message);
+  }
 }
 
 type Git = (
@@ -129,6 +141,16 @@ function says(file: string, what: RegExp) {
   if (!is.isFile() || (windows && !is.dev) || is.size > 100_000) return true;
   return what.test(readFileSync(file, "utf8"));
 }
+/** How a file is that an agent may have named, without opening it. */
+function looks(file: string) {
+  if (!file || (windows && !/^[a-z]:[\\/]/i.test(file))) return "";
+  try {
+    const is = lstatSync(file, { throwIfNoEntry: false });
+    return is ? `${is.size} ${is.mtimeMs}` : "";
+  } catch {
+    return "";
+  }
+}
 /**
  * Whether Git answers from the project when it's asked in a worktree, with what all of them share and
  * with the worktree's own part. A file in there says where both are, and an agent can write in it.
@@ -181,10 +203,26 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       );
   };
   type Began = { at: string; files: Files };
-  const leftOut = (name: string, where: string) =>
+  const leftOut = (name: string, where: string, stays: boolean) =>
     new WorktreeError(
       `The sparse checkout ${where} leaves out ${shown(name)}, which agents start with. Add its folder to it with git sparse-checkout add.`,
+      stays,
     );
+  /** Whether a commit alone has more settings than the runner compares. */
+  const tooMuch = async (folder: string, has: Files) => {
+    const hashes = [...has].flatMap(([name, hash]) => (isSettings(name) ? hash : []));
+    if (!hashes.length) return false;
+    const ask = ["cat-file", "--batch-check=%(objectsize)"];
+    const { ok, out } = await git(folder, ask, { input: `${hashes.join("\n")}\n` });
+    if (!ok) throw new WorktreeError("Git can't say how large the files of the project are.");
+    return isTooMuch(
+      has,
+      out.split("\n").reduce((sum, size) => sum + (Number(size) || 0), 0),
+    );
+  };
+  const most = "more than 1,000 files, 20 MB or 20 folders in each other";
+  const tooMuchOn = (base: string) =>
+    `The branch ${base} itself has ${most} in .claude and the other folders with settings that agents start with, and the runner doesn't compare that many. Move what isn't a setting out of there, such as large files.`;
   /**
    * Adds the settings to the sparse checkout of a new worktree. An agent without them would start with
    * other limits than the owner's, and nobody can say whether the owner or an agent chose what is left
@@ -202,15 +240,15 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       : [...folders.map((name) => `${name}/`), ".mcp.json"];
     const mode = ["-c", `core.sparseCheckoutCone=${cone}`];
     const words = [...off, ...mode, "sparse-checkout", "add", "--skip-checks", "--stdin"];
-    await git(path, words, { input: `${[...add].join("\n")}\n` });
+    const { ok } = await git(path, words, { input: `${[...add].join("\n")}\n` });
     const gone = names.find((name) => !existsSync(join(path, name)));
-    if (gone !== undefined) throw leftOut(gone, "of the project");
+    if (gone !== undefined) throw leftOut(gone, "of the project", ok);
   };
   /**
    * Those of the files that aren't just as Git writes the owner's: with an ident, an encoding or line
    * ends by the .gitattributes of the same commit. What the work has in its own doesn't count, so Git
    * is asked in the project's folder. The other way round, from the file to its hash, Git would leave
-   * out whatever stands in an ident.
+   * out whatever stands in an ident. `failed` says that Git gave no answer to something.
    */
   const otherThanGitWrites = async (
     folder: string,
@@ -219,11 +257,17 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     were: Began[],
   ) => {
     const { off } = await programs(git, folder);
+    let failed = false;
+    const asks: Git = async (...args) => {
+      const reply = await git(...args);
+      failed ||= !reply.ok;
+      return reply;
+    };
     const real = new Map<string, Promise<boolean>>();
     /** Git makes sure here that it has the right file under that hash, and doesn't when it writes it. */
     const isReal = (blob: string) => {
       const words = ["rev-parse", "--verify", "--quiet", `${blob}^{blob}`];
-      const ok = real.get(blob) ?? git(folder, words).then((reply) => reply.ok);
+      const ok = real.get(blob) ?? asks(folder, words).then((reply) => reply.ok);
       real.set(blob, ok);
       return ok;
     };
@@ -238,7 +282,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       if (!(await isReal(blob))) return false;
       const by = ["-c", `core.attributesFile=${nowhere}`, `--attr-source=${at}`];
       const words = [...off, ...by, "cat-file", "--filters", `--path=${name}`, blob];
-      const { ok, out } = await git(folder, words, { bytes: true });
+      const { ok, out } = await asks(folder, words, { bytes: true });
       return ok && Buffer.from(out, "latin1").equals(readFileSync(join(path, name)));
     };
     const others: string[] = [];
@@ -248,7 +292,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     };
     // Git is started for each file, so a few at a time.
     for (let i = 0; i < names.length; i += 8) await Promise.all(names.slice(i, i + 8).map(look));
-    return others.sort();
+    return { others: others.sort(), failed };
   };
   /**
    * Refuses work that changed what an agent program reads as its settings, since the next agent would
@@ -268,6 +312,15 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     const were: Began[] = [];
     for (const at of new Set([main, ok ? out.trim() : main]))
       were.push({ at, files: await files(git, folder, at) });
+    const where = typeof now === "string" && !isNew ? `, in ${now}` : "";
+    const refuse = (message: string, stays = true) => new WorktreeError(message, stays && !where);
+    const ofMain = were[0]?.files ?? new Map();
+    const refuseTooMuch = async () =>
+      refuse(
+        (await tooMuch(folder, ofMain))
+          ? tooMuchOn(base)
+          : `The settings that agents start with are ${most}, and the runner doesn't compare that many. Look at those of ${key}${where}.`,
+      );
     const modules = new Set<string>();
     let left: string[] = [];
     let there: Parameters<typeof changedSettings>[1];
@@ -297,18 +350,20 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       for (const name of named(/^[^?]/)) if (!theirs(name)) modules.add(name);
       there = { folder: now, listed: all.map((line) => line.slice(2)) };
     } else there = now;
-    const where = typeof now === "string" && !isNew ? `, in ${now}` : "";
     let changed: string[];
+    /** Whether another try would come to the same. */
+    let sure = ok;
     try {
       const found = changedSettings(
         were.map((one) => one.files),
         there,
       );
       changed = found.changed;
+      sure &&= !found.unread;
       const [some] = found.unsure;
       if (typeof now === "string" && some) {
         const unsure = (name: string, file: string) =>
-          new WorktreeError(
+          refuse(
             `The runner can't tell whether the work changed ${shown(name)}${where}, because ${file} has a say in how Git writes files. Move what it says to .gitattributes on ${base}.`,
           );
         // This one is in no commit, an agent can write there, and Git always goes by it.
@@ -316,9 +371,11 @@ export function worktrees(state: string, make = true, never: readonly string[] =
         const own = await git(folder, ask);
         const free = own.ok && !says(own.out.trim(), /^[ \t]*[^ \t\r\n#]/m);
         if (!free && !changed.length) throw unsure(some, ".git/info/attributes in the project");
-        const [first, ...more] = free
+        const { others, failed } = free
           ? await otherThanGitWrites(folder, now, found.unsure, were)
-          : [];
+          : { others: [], failed: false };
+        sure &&= !failed;
+        const [first, ...more] = others;
         if (first && !changed.length) {
           // Git's settings can name one more. It isn't asked above, but may be why the file is different.
           const [file = ""] = (await git(folder, ["var", "GIT_ATTR_GLOBAL"])).out.split(/\r?\n/);
@@ -330,28 +387,29 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     } catch (error) {
       if (error instanceof WorktreeError) throw error;
       // It stops this item, and nothing else.
-      throw new WorktreeError(
-        error instanceof TooMuch
-          ? `${error.message} Look at those of ${key}${where}.`
-          : `The runner can't read the worktree of ${key}${where}.`,
-      );
+      if (error instanceof TooMuch) throw await refuseTooMuch();
+      throw new WorktreeError(`The runner can't read the worktree of ${key}${where}.`);
     }
     const [first, ...more] = changed;
+    // Before there is a folder, since it would only be made to be removed again.
+    if (!first && typeof now !== "string" && (await tooMuch(folder, now)))
+      throw await refuseTooMuch();
     if (
       first &&
       left.includes(first) &&
       typeof now === "string" &&
       inside(now, first) === undefined
     )
-      throw leftOut(first, `in ${now}`);
+      throw leftOut(first, `in ${now}`, !where);
     if (first && typeof now === "string" && modules.has(first))
       if (inside(now, first)?.isDirectory())
-        throw new WorktreeError(
+        throw refuse(
           `The runner can't compare what is in ${shown(first)}${where}, because that is a submodule. Empty the folder first.`,
         );
     if (first)
-      throw new WorktreeError(
+      throw refuse(
         `The work changed settings that agents start with: ${shown(first)}${more.length ? ` and ${more.length} more` : ""}. Look at them first. If you want the change, commit the same files on ${base}. If you don't, undo it on the branch ${branchOf(key)}${where}.`,
+        sure,
       );
   };
   /**
@@ -372,10 +430,31 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       await git(project.folder, words, { whole: true });
       if (!(error instanceof WorktreeError)) throw error;
       const more = existsSync(path) ? ` The folder is still there: ${path}` : "";
-      const why = new WorktreeError(`${error.message}${more}`);
+      const why = new WorktreeError(`${error.message}${more}`, error.stays);
       why.made = true;
       throw why;
     }
+  };
+  /**
+   * Git forgets a worktree also when it couldn't delete all of it, such as while a program has something
+   * in there open. What is left goes too, once each file in there is one of the commit's.
+   */
+  const removeRest = async ({ path, folder, base, at, key }: Made) => {
+    if (dirname(path) !== root || lstatSync(path).isSymbolicLink()) return false;
+    const commit =
+      at ?? (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
+    try {
+      if (!commit || !(await asCommitted(path, await files(git, folder, commit)))) return false;
+      await rm(path, { recursive: true, force: true });
+      return true;
+    } catch {
+      // A program is still in there, or it can't be read. The runner tries again later.
+      return false;
+    }
+  };
+  const withoutGit = () => {
+    const { why } = findProgram("git", process.env, never);
+    return why && `${why} Install Git, or add its folder to your PATH.`;
   };
   return {
     /** Waits for Git no longer, because the runner stops. It starts no other command either. */
@@ -383,10 +462,24 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     /** Where an item's work is done. */
     workPath: (key: string) => join(root, key),
     checkPath: (key: string, run: string) => join(root, `${key}-check-${run.slice(0, 8)}`),
-    /** The commits of the item's branch and of the main branch, to see whether either has moved. */
-    async tips({ folder, base }: ProjectSettings, key: string) {
-      const both = [head(branchOf(key)), head(base)];
-      return (await Promise.all(both.map((one) => commitOf(folder, one)))).join(" ");
+    /**
+     * What a refusal of an item hangs on: the commits of its branch and of the main branch, and what the
+     * owner may have changed in the project's Git settings. A branch that isn't there yet starts at main.
+     */
+    async stand({ folder, base }: ProjectSettings, key: string) {
+      const names = ["info/attributes", "info/sparse-checkout"].flatMap((one) => [
+        "--git-path",
+        one,
+      ]);
+      const [branch, main, settings, own, theirs] = await Promise.all([
+        commitOf(folder, head(branchOf(key))),
+        commitOf(folder, head(base)),
+        git(folder, ["config", "--list", "-z"]),
+        git(folder, ["rev-parse", "--path-format=absolute", ...names]),
+        git(folder, ["var", "GIT_ATTR_GLOBAL"]),
+      ]);
+      const files = `${own.out}\n${theirs.out}`.split(/\r?\n/).map(looks);
+      return JSON.stringify([branch ?? main, main, settings.out, ...files]);
     },
     /** The worktree of an item's work, made when it is missing and used again when it is there. */
     async work(project: ProjectSettings, key: string) {
@@ -429,8 +522,11 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       await asMade(project, key, from, path, off);
       return path;
     },
-    /** A worktree to check an item's work in, on no branch, at the work or else at the main branch. */
-    async check(project: ProjectSettings, key: string, run: string) {
+    /**
+     * A worktree to check an item's work in, on no branch, at the work or else at the main branch.
+     * `making` hears the commit right before there is one, so that it can be noted down first.
+     */
+    async check(project: ProjectSettings, key: string, run: string, making?: (at: string) => void) {
       const { folder, base } = project;
       const path = this.checkPath(key, run);
       const all = await listed(git, folder);
@@ -450,6 +546,7 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       const has = await files(git, folder, at);
       const off = await withoutFilters(git, folder, at, has);
       await sameSettings(project, key, at, has);
+      making?.(at);
       const { ok } = await git(folder, [...off, "worktree", "add", "--detach", "--", path, at]);
       if (!ok) throw new WorktreeError(`Git can't make a worktree to review ${key}.`);
       await asMade(project, key, at, path, off);
@@ -468,15 +565,16 @@ export function worktrees(state: string, make = true, never: readonly string[] =
     /**
      * Removes a worktree the runner made when nothing in it can be lost: nothing uncommitted,
      * and every commit in the main branch, or none since the check began. Its branch stays.
-     * Gives false when it stays.
+     * Gives false when it stays. One that is `used` goes only when it's no worktree any more.
      */
-    async remove(made: Made): Promise<boolean> {
+    async remove(made: Made, used = false): Promise<boolean> {
       const { path, folder, base, kind, at, key } = made;
       const all = await listed(git, folder);
       if (!existsSync(path)) return true;
       const here = all.find((w) => same(w.path, path));
+      if (!here) return removeRest(made);
       // No longer what the runner made, so it isn't the runner's to remove.
-      if (!here?.head || !(await leadsTo(git, folder, path))) return false;
+      if (used || !here.head || !(await leadsTo(git, folder, path))) return false;
       const now = await commitOf(folder, here.head);
       // Git looks at the files once more before it removes them, by the settings in there.
       const { off } = await programs(git, path);
@@ -502,10 +600,12 @@ export function worktrees(state: string, make = true, never: readonly string[] =
         // It is gone already, or in use. docs/runner.md says how to clean up.
       }
     },
+    /** Why no project can be used, for the owner, or nothing. */
+    withoutGit,
     /** What is wrong with a project's folder, for the owner, or nothing. */
     async wrong({ id, folder, base }: ProjectSettings) {
-      const { why } = findProgram("git", process.env, never);
-      if (why) return `${why} Install Git, or add its folder to your PATH.`;
+      const none = withoutGit();
+      if (none) return none;
       if (!existsSync(folder)) return `The folder of project ${id} isn't there: ${folder}`;
       if (!(await git(folder, ["rev-parse", "--git-dir"])).ok)
         return `The folder of project ${id} isn't a Git repository: ${folder}`;
@@ -513,10 +613,12 @@ export function worktrees(state: string, make = true, never: readonly string[] =
       if (!at)
         return `The folder of project ${id} has no branch ${base}. Set base to its main branch.`;
       try {
-        await withoutFilters(git, folder, at, await files(git, folder, at));
+        const has = await files(git, folder, at);
+        await withoutFilters(git, folder, at, has);
+        if (await tooMuch(folder, has)) throw new WorktreeError(tooMuchOn(base));
       } catch (error) {
         if (!(error instanceof WorktreeError)) throw error;
-        return `The runner can't work in project ${id}. ${error.message} Until that's changed, take the project out of the runner's settings.`;
+        return `The runner can't work in project ${id}. ${error.message}`;
       }
       return undefined;
     },

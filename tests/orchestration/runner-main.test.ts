@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,7 +17,7 @@ import { ofWindows } from "../../apps/runner/find";
 import { programEnv } from "../../apps/runner/keys";
 import { endCommand, system } from "../../apps/runner/processes";
 import { emptyState, lockState, writeState } from "../../apps/runner/state";
-import { evilMark, until, type World, world } from "./fixtures/runnerWorld";
+import { evilMark, git, until, type World, world } from "./fixtures/runnerWorld";
 
 /*
  * The runner as the owner starts it (B122): built into one file, as its own process, with made-up
@@ -92,6 +93,45 @@ test(
       expect(w.reports.runs()).toEqual([]);
     } finally {
       vi.unstubAllEnvs();
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test(
+  "a project that can't be used is left out with a reason, and the others start (PH-176)",
+  async () => {
+    const w = await world();
+    try {
+      const id = w.add();
+      const there = w.add({}, w.other);
+      const folder = join(w.dir, "another");
+      cpSync(w.repo, folder, { recursive: true });
+      git(folder, "config", "includeIf.onbranch:x.path", "more");
+      const projects = [
+        { id: w.other, folder },
+        { id: w.id, folder: w.repo },
+      ];
+      const left = `Left out: The runner can't work in project ${w.other}. The project's .git/config has an includeIf, and the runner can't see what that would start. Take it out of there first. Once that's right, start the runner again.`;
+      const dry = begin(w, ["--dry-run"], { projects });
+      expect(await dry.over, dry.said.err).toBe(0);
+      expect(dry.said.out).toContain(left);
+      expect(dry.said.out).toContain("1 project, at most");
+      expect(dry.said.out).toContain(`${w.key(id)}: would start a worker (claude)`);
+      expect(dry.said.out).toContain(
+        `${w.key(there, w.other)}: would not start, because its project is left out for now.`,
+      );
+      w.everyone({ exit: 1 });
+      const real = begin(w, ["--once", "--for", "1h"], { projects });
+      expect(await real.over, real.said.err).toBe(0);
+      expect(real.said.out).toContain(left);
+      expect(w.reports.runs()).toMatchObject([{ item: id, state: "failed" }]);
+      // Without any project there is nothing to do.
+      const none = begin(w, ["--no-limit"], { projects: projects.slice(0, 1) });
+      expect(await none.over).toBe(2);
+      expect(none.said.err).toContain("has an includeIf");
+    } finally {
       await w.close();
     }
   },
