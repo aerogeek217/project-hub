@@ -6,7 +6,7 @@ import { type Check, deliveryOf, nameOf, needName, picturesIn, sentBy } from "./
 import { checksAgain, handedWords, type OwnersNow } from "./coordinatorPage";
 import { passesOn, waitsOn as waitsNow } from "./coordinators";
 import { dayOf } from "./dates";
-import { reviewersOf } from "./focus";
+import { agentWait, reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
 import { heldByEpic, type Inactive, restsWith } from "./later";
@@ -521,14 +521,13 @@ export function reviewerNext(p: Project, on: string, reviewer: string): Told {
   const item = workspace(p).items.get(on);
   return !item || itNames(item, reviewer)
     ? told(
-        `${reviewer} is reviewing this. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
+        `${agentWait(reviewer)}. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
         reviewer,
       )
     : told(`Open ${nameOf(p, on)} if you want to approve it or send it back yourself.`);
 }
 /** The same in a few words, for its row. */
-export const reviewerNote = (item: Item, reviewer: string) =>
-  itNames(item, reviewer) ? `${reviewer} is reviewing this` : `Waiting for ${reviewer}`;
+export const reviewerNote = (reviewer: string) => agentWait(reviewer);
 /** Whether an agent is the one the work names, and does not have it in the place of that one. */
 function itNames(item: Item, reviewer: string) {
   const names = reviewersOf(item);

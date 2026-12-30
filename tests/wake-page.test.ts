@@ -296,6 +296,6 @@ test("a claim that ran out keeps the name of whoever had it, since Hub can't tel
   d.call("Builder/b", "claim", { id: d.id });
   at(45);
   expect(d.who()).toBe("Builder");
-  expect(d.note()).toBeUndefined();
+  expect(d.note()).toEqual({ text: "Builder went quiet 45 minutes ago", stuck: true });
   d.store.close();
 });

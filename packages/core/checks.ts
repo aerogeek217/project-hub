@@ -3,7 +3,7 @@ import { type Concern, type CriterionReport, requestLimits } from "../contracts/
 import { requirementLimits } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { handedWords } from "./coordinatorPage";
-import { inAgentReview, reviewersOf } from "./focus";
+import { anyAgent, inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
 import { nextPlan, planLate, planSettled } from "./planPage";
@@ -423,7 +423,7 @@ export function agentReviews(projects: Project[]): AgentReviewRow[] {
         ...base(item),
         id: requestRowId(project, request.id),
         request,
-        reviewer: request.for?.kind === "Agent" ? request.for.name : "a coordinator",
+        reviewer: request.for?.kind === "Agent" ? request.for.name : anyAgent,
         requester: sentBy(project, request),
         since: request.at,
       });
@@ -545,7 +545,7 @@ export function settledWords(r: Request, p?: Project): string {
   const s = r.resolution;
   if (!s && isSpot(r)) return "worth a look";
   if (!s && r.for?.kind === "Agent") return `with ${r.for.name}`;
-  if (!s) return r.for ? "waiting for a coordinator" : "waiting for you";
+  if (!s) return r.for ? `waiting for ${anyAgent}` : "waiting for you";
   const by = s.by.agent ?? "you";
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return uncheckedWords(by, s.doneBy).replace(/^C/, "c");
@@ -646,7 +646,7 @@ export function wentWords(
     return {
       text: isSpot(newer)
         ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy, closerOf(newer))}.`
-        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator will review it" : ""}.`,
+        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time another agent will review it" : ""}.`,
       ...to,
     };
   }

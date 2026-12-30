@@ -3,7 +3,9 @@ import type { Assignment, AssignmentTerms } from "../contracts/assignment";
 import type { Item, Participant, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
 import { leftBehind } from "./computerOnly";
+import { agoWords } from "./dates";
 import { author } from "./index";
+import { agentName } from "./requests";
 import { ownerOf, perProject, takenIn } from "./tiers";
 import { workspace } from "./work";
 import { openSession, projectSessions, sessionClock } from "./workSession";
@@ -324,6 +326,13 @@ export function runsOut(p: Project, item: Item): RanOut | undefined {
 export function ranOut(p: Project, item: Item, now: number) {
   const claim = runsOut(p, item);
   return claim && claim.at <= now ? claim : undefined;
+}
+/** That the agent which has it went quiet, in a few words for a row (PH-118). The page says the same. */
+export function quietWords(p: Project, item: Item, now: number) {
+  const stopped = item.worker?.kind === "Agent" ? ranOut(p, item, now) : undefined;
+  return (
+    stopped && `${agentName(item.worker?.name ?? "")} went quiet ${agoWords(now - stopped.heard)}`
+  );
 }
 /**
  * Whether whoever began some work has let go of it, or their claim ran out. What the owner gave them,

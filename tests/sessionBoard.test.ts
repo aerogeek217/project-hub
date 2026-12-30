@@ -285,7 +285,11 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   expect(words(task.id)).toBeNull();
   expect(board().rows).toHaveLength(7);
   expect(words(let_go)).toEqual(["free", "Builder gave this back at 14:05", "Ready to start"]);
-  expect(words(peer)).toEqual(["review", "Builder finished this at 14:05", "In review by Checker"]);
+  expect(words(peer)).toEqual([
+    "review",
+    "Builder finished this at 14:05",
+    "Waiting for Checker to review it",
+  ]);
   expect(words(held)).toEqual([
     "working",
     "Builder has 48 min left of 1 h",

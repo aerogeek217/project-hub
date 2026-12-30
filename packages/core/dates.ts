@@ -66,3 +66,12 @@ export const lately = (at: Moment, o: In = {}) =>
 /** The same in a sentence: "at 8:51 AM" today, and "on December 21 at 8:51 AM" for any other day. */
 export const atTime = (at: Moment, o: In = {}) =>
   `${dayOf(at, o) === dayOf(o.now ?? Date.now(), o) ? "at" : "on"} ${lately(at, o)}`;
+/** How long ago, in words that go into a sentence. */
+export function agoWords(ms: number) {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "a day ago" : `${days} days ago`;
+}

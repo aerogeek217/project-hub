@@ -680,7 +680,7 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
   const look = await worthALook(page);
   await expect(look.locator("summary")).toHaveText("Worth a look (1)");
   await expect(look.locator(".inbox-row")).toHaveText([
-    /^Review.*Filter sweep.*Synth.*Coordinator is reviewing this.*3 h/s,
+    /^Review.*Filter sweep.*Synth.*Waiting for Coordinator to review it.*3 h/s,
   ]);
   await openRow(page, "Filter sweep");
   const checker =

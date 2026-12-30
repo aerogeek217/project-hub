@@ -29,13 +29,20 @@ export const Note = ({
   text,
   wait,
   ready,
+  stuck,
 }: {
   text: string;
   wait?: boolean | undefined;
   /** Only someone to go on with it is missing, so it stands out (B182). */
   ready?: boolean | undefined;
+  /** It has stopped, as its own page says in red (PH-118). */
+  stuck?: boolean | undefined;
 }) => (
-  <small data-tone={wait ? "wait" : undefined} data-ready={ready || undefined} title={text}>
+  <small
+    data-tone={wait ? "wait" : stuck ? "late" : undefined}
+    data-ready={ready || undefined}
+    title={text}
+  >
     {text}
   </small>
 );

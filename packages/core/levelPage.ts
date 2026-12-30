@@ -5,7 +5,7 @@ import { chose } from "./activity";
 import { ownerRows } from "./attention";
 import type { LeftWhy } from "./coordinatorPage";
 import { lately } from "./dates";
-import { coordinatorWait, holdWords } from "./focus";
+import { agentWait, holdWords } from "./focus";
 import { itemKeys } from "./keys";
 import {
   anyStandard,
@@ -491,10 +491,10 @@ export function waitLine(
   standard: Standard = anyStandard,
 ) {
   if (why === "yours") return `Yours to review${item.hold ? ", but on hold" : ""}`;
-  if (why === "nobody") return "No coordinator is connected";
+  if (why === "nobody") return "No agent is connected that can review it";
   if (why === "late") return "Not reviewed for over a day";
   const { coordinator } = levelOf(p, item, workspace(p).items, standard);
-  return heldLine(p, item) ?? (coordinator ? `Waiting for ${coordinator}` : coordinatorWait);
+  return heldLine(p, item) ?? agentWait(coordinator);
 }
 /**
  * Who checks work that waits for a coordinator, and what the owner can do, on its own page. `why`
@@ -516,13 +516,13 @@ export function waitWords(
   }
   const answer = "Approve it or send it back.";
   if (why === "late")
-    return `No coordinator has reviewed this for over a day, so have a look yourself. ${answer}`;
+    return `No agent has reviewed this for over a day, so have a look yourself. ${answer}`;
   if (why === "nobody")
-    return `No coordinator is connected, so this is yours to review for now. ${answer}`;
+    return `No agent is connected that can review this, so it's yours for now. ${answer}`;
   if (why === "yours") return `${yoursWords(p, item, standard)} ${answer}`;
   const who = there
-    ? "Your coordinator will review this."
-    : "This is waiting for a coordinator to review it.";
+    ? "Another agent will review this."
+    : "This is waiting for another agent to review it.";
   return `${who} You can also approve it or send it back yourself.`;
 }
 /** Why it is the owner's to check by now. */

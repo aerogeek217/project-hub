@@ -45,7 +45,7 @@ export function chipState(
 /**
  * Who a waiting item waits on, or the stage in words; the words of `inWork` for work
  * in hand. Done work says Done; work the owner holds says On hold; work in an
- * agent's review says In review by that agent, and any other agent task
+ * agent's review says which agent it waits for, and any other agent task
  * (`task`) in Review says In review.
  */
 export function stageText(

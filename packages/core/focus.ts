@@ -102,8 +102,10 @@ export function reviewersOf(item: Item): string[] {
   return item.reviewer ? [item.reviewer.name] : [];
 }
 
-/** How work reads that waits for any agent that coordinates (B63). */
-export const coordinatorWait = "Waiting for a coordinator";
+/** Who reviews work that no agent is named for, in a sentence. */
+export const anyAgent = "another agent";
+/** How finished work reads that an agent has to review: the one it is for, or any other (PH-118). */
+export const agentWait = (name = anyAgent) => `Waiting for ${name} to review it`;
 
 /** Who a waiting item waits on: the person its reviewer field names, else you. */
 export function reviewerName(item: Item) {
@@ -111,14 +113,14 @@ export function reviewerName(item: Item) {
 }
 
 /**
- * Work that waits, or is in Review, in words: a decision first, then "In review
- * by <agent>" for an agent's review, or that it waits for a coordinator, else who it waits on.
+ * Work that waits, or is in Review, in words: a decision first, then the agent that has to review
+ * it, or that any other has to, else who it waits on. The page of the issue says the same.
  */
 export function reviewText(item: Item) {
   if (awaitingDecision(item)) return decisionWords;
-  if (waitsForCoordinator(item)) return coordinatorWait;
+  if (waitsForCoordinator(item)) return agentWait();
   return inAgentReview(item)
-    ? `In review by ${listed(reviewersOf(item))}`
+    ? agentWait(listed(reviewersOf(item)))
     : `Waiting for ${reviewerName(item)}`;
 }
 

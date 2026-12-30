@@ -824,7 +824,7 @@ export function InboxPage({
       const { project, item, request, reviewer } = own.opens.row;
       const { why, waits } = own.opens;
       if (waits) return ownersWhy({ ...own.opens.row, waits }, stands.standard).note;
-      if (!request || !forCoordinator(request)) return reviewerNote(item, reviewer);
+      if (!request || !forCoordinator(request)) return reviewerNote(reviewer);
       return waitLine(project, item, why, stands.standard);
     }
     const entry =

@@ -339,7 +339,7 @@ test("an agent task in an agent's review stays hidden until Show agent subtasks 
   // Shown: the task says who reviews it, in plain text, and waits on nobody.
   expect(partsOf(p, b.item(ids.tune)).steps.map((t) => t.title)).toContain("Check");
   expect(chipState(check, f.items, undefined, true)).toBe("inWork");
-  expect(stageText(check, f.items, undefined, true)).toBe("In review by Coordinator");
+  expect(stageText(check, f.items, undefined, true)).toBe("Waiting for Coordinator to review it");
   const [works] = row?.works ?? [];
   expect(works && tasksOf(p, works.item).map((t) => t.title)).toContain("Check");
 });
@@ -363,7 +363,9 @@ test("an agent task in an agent's review never reads as a lapsed claim (B58, B59
     expect([...inWork(p, ms(now))]).toEqual([[issue, { text: "In progress", wait: false }]]);
   }
   // With Show agent subtasks on, it says who reviews it.
-  expect(stageText(b.item(task), facts(p).items, undefined, true)).toBe("In review by Coordinator");
+  expect(stageText(b.item(task), facts(p).items, undefined, true)).toBe(
+    "Waiting for Coordinator to review it",
+  );
 });
 
 test("a session or claim on an agent task shows on the owner's work (B59)", () => {

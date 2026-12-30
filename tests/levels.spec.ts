@@ -1793,7 +1793,7 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toBeHidden();
   await lookAt(page, "Trim the oscillator");
-  await expect(rows(page)).toContainText("Waiting for a coordinator");
+  await expect(rows(page)).toContainText("Waiting for another agent to review it");
   await expect(title(page)).toHaveText("Trim the oscillator");
   await expect(standing(pane(page))).toHaveText(theirs);
   await expect(button(strip(pane(page)), "Review it myself")).toBeVisible();
@@ -1841,7 +1841,7 @@ test("after a day the Inbox says so, quietly (B63)", async ({ page }) => {
 
   // Nobody is connected now, which is what counts then.
   await meanwhile(page, () => d.connect(false));
-  await expect(rows(page).first()).toContainText("No coordinator is connected");
+  await expect(rows(page).first()).toContainText("No agent is connected that can review it");
   // Where the owner checks more now, it is theirs by the level.
   await meanwhile(page, () => d.act({ type: "level", level: "hands-on" }, 1));
   await expect(pane(page)).toContainText("Only you can finish issues here.");
@@ -1894,7 +1894,7 @@ test("nothing says that nobody is connected before Hub knows it (B63)", async ({
   const none = "No agent is connected now, so finished work comes to you.";
   await expect(inbox(page)).toContainText(empty);
   await lookAt(page, "Trim the oscillator");
-  await expect(rows(page).first()).toContainText("Waiting for a coordinator");
+  await expect(rows(page).first()).toContainText("Waiting for another agent to review it");
   await expect(standing(pane(page))).toHaveText(theirs);
   await openProject(page);
   await approvalOptions(page);
@@ -1911,7 +1911,7 @@ test("nothing says that nobody is connected before Hub knows it (B63)", async ({
   await expect(dialog(page)).toContainText(none);
   await button(dialog(page), "Cancel").click();
   await goTo(page, "Inbox");
-  await expect(rows(page).first()).toContainText("No coordinator is connected");
+  await expect(rows(page).first()).toContainText("No agent is connected that can review it");
 });
 
 test("work on hold says so, and blames no coordinator for it (B63)", async ({ page }) => {
@@ -2307,7 +2307,7 @@ test("a work session says who has the work, and who did it, as the rest of the p
   await openPart(page, "Work sessions");
   const panel = view(page).getByRole("region", { name: "Work session", exact: true });
   await expect(panel.getByRole("region", { name: "In review" })).toContainText(
-    "Waiting for a coordinator",
+    "Waiting for another agent to review it",
   );
   await expect(amber(panel)).toHaveCount(0);
   await shot(page, "coordinator-session");
@@ -2315,7 +2315,7 @@ test("a work session says who has the work, and who did it, as the rest of the p
   const last = view(page).getByRole("region", { name: "Last work session" });
   await button(last, "Show summary").click();
   const waiting = last.getByRole("region", { name: "Finished, not reviewed" });
-  await expect(waiting).toContainText("Waiting for a coordinator");
+  await expect(waiting).toContainText("Waiting for another agent to review it");
   await expect(waiting).not.toContainText("Waiting for your");
   const closed = last.getByRole("region", { name: "Closed by an agent, not reviewed by you" });
   await expect(closed).toContainText("Coordinator says “code-review” did the work");

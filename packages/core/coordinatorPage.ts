@@ -3,6 +3,7 @@ import type { Item, ReviewSetting } from "../contracts/work";
 import type { AgentReviewRow } from "./checks";
 import { agentReviews, requestRowId, sentBy } from "./checks";
 import { asksFor, goesToCoordinator, namedGoes, waitsOn } from "./coordinators";
+import { anyAgent } from "./focus";
 import { itemKeys } from "./keys";
 import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
 import { perMoment } from "./moments";
@@ -27,7 +28,7 @@ import { workspace } from "./work";
 
 /*
  * What the owner's screens say of work that waits for a coordinator (B63). It is out of Needs
- * you and its counts: `reviewText` in focus.ts calls it "Waiting for a coordinator", and
+ * you and its counts: `reviewText` in focus.ts calls it "Waiting for another agent to review it", and
  * `uncheckedWords` in requests.ts says who closed it and on whose word. What the agents get
  * is in coordinators.ts.
  */
@@ -164,7 +165,7 @@ export function checkerOf(
   const { items } = workspace(p);
   const waits = waitsOn(p, item, items, standard, there);
   if (waits) return waits.name;
-  return namedGoes(p, item, items, standard, there) === "others" ? "a coordinator" : reviewer;
+  return namedGoes(p, item, items, standard, there) === "others" ? anyAgent : reviewer;
 }
 /** Who has finished work by now that waits for an agent's check: the owner, or an agent by name. */
 export function whoHasIt(

@@ -76,7 +76,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good, without hidden data such as where a photo was taken. After your answer they are still in the issue's **Details**, under **Pictures**.
 
-**What doesn't wait for you.** An agent can ask another agent to review its work. That reads **In review by Scout**, or whoever it is, and isn't counted. It is at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there's none, it comes to you, is counted and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
+**What doesn't wait for you.** An agent can ask another agent to review its work. That reads **Waiting for Scout to review it**, or **Waiting for another agent to review it** where any may, and isn't counted. It is at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there's none, it comes to you, is counted and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
 **To review something yourself,** select **Require my review** when you add it, or later in its **Details**, under **Assignment**. Then no agent can close it.
 
@@ -107,7 +107,7 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 
 **Which agent?** An agent never approves its own work. Any other agent with full access can, unless you choose one. Give it separate access under **Settings → Agents → Manage access**, and its name is in the list.
 
-- Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
+- Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner to review it**, if that's its name.
 - Where it approves all finished work, it can also [publish](#publish-a-project-for-friends) what you've set up.
 - What it did itself comes to you. If it says that a helper did the work, Hub takes its word and shows you that.
 - If Hub hasn't heard from it for four hours, finished work comes to you and says why.

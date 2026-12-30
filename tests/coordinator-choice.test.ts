@@ -263,7 +263,7 @@ test("an issue, its row and its page name the agent that checks it", () => {
   b.state.there = [{ name: planner, sessions: [] }];
   b.deliver(id, asBuilder);
   const { p } = b.state;
-  expect(waitLine(p, b.item(id), undefined, goesBy())).toBe("Waiting for Planner");
+  expect(waitLine(p, b.item(id), undefined, goesBy())).toBe("Waiting for Planner to review it");
 });
 
 test("the default names one for every project, and another window's is shown first", async () => {

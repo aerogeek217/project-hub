@@ -11,7 +11,7 @@ import {
 } from "../../packages/core/closing";
 import { dayOf, zoneName } from "../../packages/core/dates";
 import { type DetailsFrom, placedIn } from "../../packages/core/detailsPage";
-import { coordinatorWait } from "../../packages/core/focus";
+import { agentWait } from "../../packages/core/focus";
 import { planWaits } from "../../packages/core/levels";
 import type { NeedRow } from "../../packages/core/now";
 import { agentName, concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
@@ -514,7 +514,7 @@ function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
         </small>
       )}
       {/* Nobody has checked it yet, and that isn't the owner's to do (B63). */}
-      {waits.some(forCoordinator) && <small>{coordinatorWait}</small>}
+      {waits.some(forCoordinator) && <small>{agentWait()}</small>}
       {movedOn && <small>Work on this started again {at(movedOn.at)}</small>}
     </>
   );

@@ -4,7 +4,8 @@ import { workerName } from "./agentsPage";
 import { idleWords, letGo, ownersReview, putBack, ranOut } from "./assignments";
 import { landed } from "./blockers";
 import { agentReviews, nameOf, requestRowId, sentBy } from "./checks";
-import { atTime, lately } from "./dates";
+import { agoWords, atTime, lately } from "./dates";
+import { anyAgent } from "./focus";
 import type { InboxRow, Opens } from "./inboxPage";
 import { claimed } from "./issuePanel";
 import { heldByEpic, type Inactive, restsWith } from "./later";
@@ -61,10 +62,15 @@ export type About =
 export type StandsNow = Now & { inactive?: Inactive; names?: Names };
 
 const nothing = "so there's nothing for you to do.";
+/** The same after a sentence that says already what comes of it. */
+const alsoNothing = "There's nothing for you to do.";
 /** The same where something else on the issue waits for the owner, so that they do have something to do. */
 export const besides = (is: Stands): Stands => ({
   ...is,
-  says: { ...is.says, text: is.says.text.replace(`, ${nothing}`, ".") },
+  says: {
+    ...is.says,
+    text: is.says.text.replace(`, ${nothing}`, ".").replace(` ${alsoNothing}`, ""),
+  },
 });
 const yours = "Your turn";
 const withWhom = (name: string) => `With ${name}`;
@@ -327,19 +333,17 @@ function withAgents(
       says: finished(p, item, by, "but no agent has picked up the review, so you can do it."),
     };
   const name = next?.name ?? (row.reviewer ? agentName(row.reviewer) : undefined);
-  if (!name)
+  if (!name || name === anyAgent)
     return {
-      ...agent("agents", told(`An agent will review ${what}, ${nothing}`, of)),
+      ...agent(anyAgent, told(`Another agent will review ${what}, ${nothing}`, of)),
+      ...(of ? { more: told(`${of} can't review its own work.`, of) } : {}),
       act: "checkSelf",
     };
   // Nobody was chosen to close it, and the agent it names only looks first.
-  const first = !next && !!r && name !== "a coordinator" && ownersAfter(p, item, name, now);
+  const first = !next && !!r && ownersAfter(p, item, name, now);
   const after = first ? null : next?.after;
-  // "a coordinator" stands for whoever that is, and can start the sentence.
-  const starts = (who: string) => `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
-  const at = name === "a coordinator" ? starts(name) : name;
   return {
-    ...agent(name, told(`${at} will review ${what}, ${nothing}`, at, of)),
+    ...agent(name, told(`${name} will review ${what}, ${nothing}`, name, of)),
     ...(after === null
       ? { more: told("After that it comes to you.") }
       : after
@@ -536,16 +540,6 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
   }
   return undefined;
 }
-/** How long ago, in words that go into a sentence. */
-function agoWords(ms: number) {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? "a day ago" : `${days} days ago`;
-}
-
 /** Work that was sent back and that nobody has started on again. */
 function toFix(item: Item, { actor, agent: name }: Project["history"][number]): Stands {
   const by = actor === "Owner" ? "You" : agentName(name ?? "An agent");
@@ -555,7 +549,7 @@ function toFix(item: Item, { actor, agent: name }: Project["history"][number]): 
   return to
     ? agent(to, told(`${by} sent this back for ${to} to fix, ${nothing}`, named, to))
     : idle(
-        told(`${by} sent this back, and nobody has started on it again yet.`, named),
+        told(`${by} sent this back, and nobody has started on it again yet. ${alsoNothing}`, named),
         "Unassigned",
       );
 }
@@ -647,7 +641,7 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
     const by = nameFor(item.worker);
     return {
       ...{ tone: "agent", turn: "Waiting", act: "checkSelf" },
-      says: finished(p, item, by, "and an agent has to review it."),
+      says: finished(p, item, by, `and another agent has to review it, ${nothing}`),
     };
   }
   const has = begun(p, item, at);
@@ -679,10 +673,13 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
     const had = nameFor(item.worker);
     const says =
       had === "you"
-        ? told("You stopped working on this, so an agent can pick it up.")
+        ? told(`You stopped working on this, so an agent can pick it up. ${alsoNothing}`)
         : had
-          ? told(`${had} stopped working on this, so another agent can pick it up.`, had)
-          : told("Nobody is working on this now, so an agent can pick it up.");
+          ? told(
+              `${had} stopped working on this, so another agent can pick it up. ${alsoNothing}`,
+              had,
+            )
+          : told(`Nobody is working on this now, so an agent can pick it up. ${alsoNothing}`);
     return idle(says, idleWords(item));
   }
   // Not all of them come to the Inbox by themselves.
@@ -697,7 +694,10 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
     const when = atTime(again.at, { now: at });
     return {
       ...idle(
-        told(`${by ?? "You"} reopened this ${when}, and nobody has started on it since.`, by),
+        told(
+          `${by ?? "You"} reopened this ${when}, and nobody has started on it since. ${alsoNothing}`,
+          by,
+        ),
       ),
       about: "again",
     };
