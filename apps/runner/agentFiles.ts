@@ -190,7 +190,8 @@ function staysIn(folder: string, path: string) {
 }
 /**
  * Whether it is a link to a folder somewhere else that is another repository or has settings in it, or
- * to another computer, which isn't asked. Git lists such a link like a file. Only for a junction of Windows it goes by what is behind it.
+ * to another computer, which isn't asked. Git lists such a link like a file. Only for a junction of
+ * Windows it goes by what is behind it.
  */
 export function leadsAway(folder: string, name: string) {
   const path = join(folder, name);

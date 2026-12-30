@@ -1,6 +1,6 @@
 # 0096 · Keys for agents in the cloud
 
-Accepted for B105 (PH-22), with A05, A06, S07, S08 and W03. B222 (PH-181) lets the projects of a key change. Builds on [ADR 0094](0094-the-light-server.md) and [ADR 0095](0095-how-a-computer-joins.md), and settles what [ADR 0090](0090-sync-through-a-light-server.md) left open about names, waiting and calls that were cut off. The server has been online since 29 December 2026 (B107), and the first real project syncs since that evening.
+Accepted for B105 (PH-22), with A05, A06, S07, S08 and W03. B222 (PH-181) lets the projects of a key change. Builds on [ADR 0094](0094-the-light-server.md) and [ADR 0095](0095-how-a-computer-joins.md), and settles what [ADR 0090](0090-sync-through-a-light-server.md) left open about names, waiting and calls that were cut off. The server has been online since 29 December 2026 (B107), and the first real project has synced since that evening.
 
 **Problem.** An agent in the cloud has to find work, take it, report and hand it in while every computer is off, and another one has to coordinate. Neither may do what is the owner's, nor see a project it isn't for. The programs these agents run in can send a key and call tools by MCP, and nothing else can be asked of them. The owner has to be able to make such a key without knowing how it works, and to notice one they didn't make.
 

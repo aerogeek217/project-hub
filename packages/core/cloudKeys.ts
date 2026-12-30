@@ -451,7 +451,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
         "This was last tried on December 30, 2026, and Codex found the project in a chat that was already open. Nobody has tried it in a new chat after publishing yet.",
       steps: [
         "In Codex, open Settings, then Codex Cloud, then Environments. Create an environment for the repository, or open the … menu beside one you have and choose Edit.",
-        `Beside HTTP secrets, choose Manage. Enter ${variable} as the Key, which is only its name there, the key from Hub as the Value, and ${hostname} under Allowed domains. Then save it.`,
+        `Beside HTTP secrets, choose Manage. Enter ${variable} as the Key. That's only its name. Enter the key from Hub as the Value and ${hostname} under Allowed domains, then save it.`,
         "Add the text below to the install script. If there's already a script, put it at the end. The key isn't in it, because Codex adds it to each call.",
         "Save the changes. That doesn't run the script, so ask Codex to run it, in the chat that opens when you create or edit an environment.",
         "Once it has run, choose Publish, or Republish if you've published the environment before.",
