@@ -27,11 +27,13 @@ export function command(
     whole?: boolean;
     /** What it reads. */
     input?: string;
+    /** Then each letter of the answer is one byte, since it may be no text. */
+    bytes?: boolean;
     /** Folders where agents work, so no program is taken from there. */
     never?: readonly string[];
   },
 ): Promise<Reply> {
-  const { env, timeout, stop, whole, input, never } = o;
+  const { env, timeout, stop, whole, input, bytes, never } = o;
   return new Promise((done) => {
     let out = "";
     const { path } = findProgram(name, env, never);
@@ -77,7 +79,7 @@ export function command(
     // It may end before it has read all of it, and says by its code whether that is an error.
     child.stdin?.on("error", () => {}).end(input);
     // There is none when the system has no more files to give, which shows as an error.
-    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout?.setEncoding(bytes ? "latin1" : "utf8").on("data", (chunk: string) => {
       out += chunk;
       if (out.length > mostOut) end();
     });

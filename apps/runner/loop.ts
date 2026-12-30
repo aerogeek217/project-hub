@@ -232,6 +232,8 @@ export class Runner {
   /** Runs in a row that failed before they reached Hub, by service. */
   private strikes: Partial<Record<Service, number>> = {};
   private said = new Map<string, string>();
+  /** Items whose worktree was made and refused: until when, and where their branches were. */
+  private refused = new Map<string, { until: number; tips: string }>();
   private d: Deps;
   constructor(d: Deps) {
     this.d = { ...d, say: quietly(d.say) };
@@ -890,6 +892,12 @@ export class Runner {
     const project = settings.projects.find((p) => p.id === c.projectId);
     if (!project || !keyPattern.test(c.key)) return false;
     const before = this.entry(c);
+    // Making a worktree takes a while, so it isn't made again as long as nothing can be different.
+    const same = `${c.role} ${c.id}`;
+    const refused = this.refused.get(same);
+    if (refused && d.now() < refused.until)
+      if ((await d.trees.tips(project, c.key)) === refused.tips) return false;
+    this.refused.delete(same);
     // A new session for each run, so a check is never done in a session that worked on the item.
     const run = before?.run ?? randomUUID();
     const who = this.who({ role: c.role, run });
@@ -918,7 +926,9 @@ export class Runner {
       if (this.stopping) return true;
       // Not the item's fault, so it isn't counted. The owner reads why, once.
       this.tell(`folder ${c.key}`, `${c.key}: not started. ${error.message}`);
-      if (before) before.after = d.now() + 5 * minute;
+      const until = d.now() + 5 * minute;
+      if (error.made) this.refused.set(same, { until, tips: await d.trees.tips(project, c.key) });
+      else if (before) before.after = until;
       return false;
     }
     // Making the folder may have taken a while.
