@@ -445,7 +445,7 @@ test("a folder that is written into the history all the same is found", async ()
   );
   const store = await openCatalog(path);
   await store.compareStates(0);
-  expect(store.differs()).toEqual([{ id, title: "Garden shed" }]);
+  expect(store.differs()).toEqual([{ id, title: "Garden shed", changed: true }]);
   store.close();
 });
 

@@ -123,7 +123,7 @@ test("the same when another part of the window asks while the project is read ag
 test("the same when the owner has it rebuilt before the window has read again", async () => {
   expect(titles(await window.load())).toEqual(["Hanger"]);
   // Settings, Backup: Check now, and then Rebuild it.
-  expect(await window.checkStates()).toEqual([{ id, title: "Shed" }]);
+  expect(await window.checkStates()).toEqual([{ id, title: "Shed", changed: true }]);
   expect(await window.rebuildStates([id])).toBeUndefined();
   expect(await window.checkStates()).toEqual([]);
   const shown = await window.load();

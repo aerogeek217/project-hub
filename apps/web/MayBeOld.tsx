@@ -10,7 +10,8 @@ const tryingMs = 3000;
 /**
  * In the frame of every page: what shows may be old, since Hub can't read what was saved (B141).
  * When that is so for some projects only, it names them. Below that, those whose saved state isn't
- * what their history gives, until the owner has it rebuilt (B160). Details that the computer lost
+ * what their history gives, until the owner has it rebuilt (B160). Where it seems to be the history
+ * that the disk damaged, it says that and not that nothing is lost (PH-141). Details that the computer lost
  * can't be rebuilt, so there is nothing to press (B104), and neither is there for a history that
  * can't be read. What else the frame has to say comes last.
  */
@@ -30,7 +31,8 @@ export function MayBeOld({
   }, [trying]);
   const lost = differs.filter((one) => one.lost);
   const damaged = differs.filter((one) => one.damaged);
-  const stale = differs.filter((one) => !one.lost && !one.damaged);
+  const stale = differs.filter((one) => !one.lost && !one.damaged && !one.changed);
+  const changed = differs.filter((one) => !one.lost && one.changed);
   const [them, are] = unread.length === 1 ? ["it", "isn't"] : ["them", "aren't"];
   return (
     <div className="may-be-old" role="status">
@@ -62,6 +64,7 @@ export function MayBeOld({
         </>
       )}
       {stale.length > 0 && <Differs of={stale} again={again} />}
+      {changed.length > 0 && <Differs of={changed} changed again={again} />}
       {lost.length > 0 && (
         <p>
           <LostDetails of={lost} />
@@ -105,6 +108,16 @@ export function DamagedHistory({ of }: { of: readonly Titled[] }) {
     </>
   );
 }
+/** Says of which projects the history was probably damaged, while the saved state is whole (PH-141). */
+export function ChangedHistory({ of }: { of: readonly Titled[] }) {
+  const one = of.length === 1;
+  return (
+    <>
+      {one ? "Part of the history" : "Parts of the histories"} of {names(of)} {one ? "has" : "have"}{" "}
+      probably been damaged on the disk, so some of what you see may be wrong.
+    </>
+  );
+}
 /** The button that has the saved states of these projects worked out again, and what came of it. */
 export function useRebuild(again: () => Promise<unknown>) {
   const [state, set] = useState<"" | "busy" | NotRebuilt>("");
@@ -126,17 +139,34 @@ const notRebuilt: Record<NotRebuilt, string> = {
     "The rebuild failed because part of Hub's data file is damaged. Your projects still work, but Hub can't make new backups. For help, see Catalog and recovery in Hub's guide.",
   failed: "The rebuild failed. Try again, and restart Hub if that doesn't help.",
 };
-function Differs({ of, again }: { of: readonly Titled[]; again: () => Promise<unknown> }) {
+function Differs({
+  of,
+  changed,
+  again,
+}: {
+  of: readonly Titled[];
+  changed?: boolean;
+  again: () => Promise<unknown>;
+}) {
   const { busy, failed, rebuild } = useRebuild(again);
+  const safe = !changed
+    ? "Nothing is lost. Hub uses the history until you rebuild the saved state."
+    : of.length === 1
+      ? "The saved state still has what was there before. If you rebuild it, Hub keeps a copy of the old one with your backups. For help, see Catalog and recovery in Hub's guide."
+      : "The saved states still have what was there before. If you rebuild them, Hub keeps copies of the old ones with your backups. For help, see Catalog and recovery in Hub's guide.";
   return (
     <>
       <p>
-        {of.length === 1 ? (
+        {changed ? (
+          <>
+            <ChangedHistory of={of} />{" "}
+          </>
+        ) : of.length === 1 ? (
           <>The saved state of {names(of)} doesn't match its history. </>
         ) : (
           <>The saved states of {names(of)} don't match their histories. </>
         )}
-        {failed ?? "Nothing is lost. Hub uses the history until you rebuild the saved state."}
+        {failed ?? safe}
       </p>
       <button type="button" className="primary" disabled={busy} onClick={() => void rebuild(of)}>
         {busy

@@ -1,4 +1,11 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -157,9 +164,86 @@ test("a state that only the history can prove wrong is found when Hub compares t
   await store.compareStates(0);
   // Note 3 is the sixth entry, and everyone who shows the project hears of it.
   expect([state(id), heard]).toEqual([{ revision: perBlock + 12, wrong: 6 }, 1]);
-  expect(store.differs()).toEqual([{ id, title: "Shed" }]);
+  expect(store.differs()).toEqual([{ id, title: "Shed", changed: true }]);
   // What was read from it before is forgotten.
   expect((store.get(id) as Project).history).toEqual(given(id));
+  store.close();
+});
+
+/** What Hub kept of the saved states that were replaced. */
+const kept = () =>
+  readdirSync(`${path}.backups`)
+    .filter((name) => name.startsWith("saved-state-"))
+    .map((name) => JSON.parse(readFileSync(join(`${path}.backups`, name), "utf8")));
+const rows = (id: string) =>
+  raw((db) =>
+    db
+      .prepare("SELECT block,lines,digest FROM state_block WHERE projectId=? ORDER BY block")
+      .all(id)
+      .map((row) => ({ ...row })),
+  );
+
+test("a history that changed on the disk is said, and the better copy is kept (PH-141)", async () => {
+  const { id } = made();
+  const [before, was] = [rows(id), given(id)];
+  // One letter of the sixth entry, as a disk can do it. It is an entry as good as any.
+  raw((db) =>
+    db
+      .prepare(
+        "UPDATE history SET record=replace(record,'Note 3','Nose 3') WHERE projectId=? AND revision=6",
+      )
+      .run(id),
+  );
+  const store = await openCatalog(path);
+  await store.compareStates(0);
+  expect(store.differs()).toEqual([{ id, title: "Shed", changed: true }]);
+  store.close();
+  // That is still known after a start.
+  const again = await openCatalog(path);
+  const states = savedStates(again);
+  const said = [{ id, title: "Shed", changed: true }];
+  expect(await states.answer({ type: "check" })).toEqual({ differs: said });
+  expect(await states.answer({ type: "rebuild", ids: [id] })).toEqual({ differs: [] });
+  expect((again.get(id) as Project).history).toEqual(given(id));
+  again.close();
+  // Both are there to compare, and all of the old one as Hub had it.
+  expect(kept()).toMatchObject([
+    {
+      project: { id, title: "Shed", key: expect.stringMatching(/^[A-Z]/) },
+      differs: [{ revision: 6, state: was[5], history: { work: { note: "Nose 3" } } }],
+      blocks: before,
+    },
+  ]);
+  expect(kept()[0].blocks).toEqual(before);
+  expect(kept()[0].differs).toHaveLength(1);
+});
+
+test("a state that was damaged itself is kept too, and nothing is said of the history (PH-141)", async () => {
+  const { id } = made();
+  lines(id, 0, said);
+  const before = rows(id);
+  const store = await openCatalog(path);
+  expect(listSince(store, {}).differs).toEqual([{ id, title: "Shed" }]);
+  expect(store.rebuildState(id)).toBe(true);
+  store.close();
+  // What it said can't be told from its damage, so only the rows are there.
+  expect(kept()).toMatchObject([{ differs: [], blocks: before }]);
+});
+
+test("a state that can't be kept isn't replaced (PH-141)", async () => {
+  const { id } = made();
+  lines(id, 0, said, true);
+  const store = await openCatalog(path);
+  await store.compareStates(0);
+  const before = rows(id);
+  writeFileSync(`${path}.backups`, "in the way");
+  const differs = [{ id, title: "Shed", changed: true }];
+  const states = savedStates(store);
+  expect(await states.answer({ type: "rebuild", ids: [id] })).toEqual({ differs, why: "failed" });
+  expect(rows(id)).toEqual(before);
+  rmSync(`${path}.backups`);
+  expect(await states.answer({ type: "rebuild", ids: [id] })).toEqual({ differs: [] });
+  expect(kept()).toHaveLength(1);
   store.close();
 });
 
@@ -216,12 +300,12 @@ test("a backup of a catalog with a wrong state is made, says so, and comes back"
     return store.doubt(one);
   });
   expect(found).toEqual([id]);
-  expect(store.differs()).toEqual([{ id, title: "Shed" }]);
+  expect(store.differs()).toEqual([{ id, title: "Shed", changed: true }]);
   store.close();
   expect(state(id, join(saved, "catalog.sqlite"))).toMatchObject({ wrong: 6 });
   restoreBackup(saved, join(dir, "back"));
   const back = await openCatalog(join(dir, "back", "catalog.sqlite"));
-  expect(back.differs()).toEqual([{ id, title: "Shed" }]);
+  expect(back.differs()).toEqual([{ id, title: "Shed", changed: true }]);
   expect((back.get(id) as Project).history).toEqual(given(id));
   expect(back.rebuildState(id)).toBe(true);
   expect((back.get(id) as Project).history).toEqual(given(id));

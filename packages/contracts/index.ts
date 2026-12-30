@@ -158,13 +158,15 @@ export type Had = z.infer<typeof had>;
  * A project whose saved state isn't what its history gives (B160). With `lost` it is the details of
  * a folder or a launch that don't fit the history (B104), and nothing can work those out again.
  * With `damaged` the history can't be read, so there is nothing to compare the state with, and the
- * project comes from its state.
+ * project comes from its state. With `changed` the state is as Hub wrote it, so that it is most
+ * likely the history that isn't as it was (PH-141). The project comes from the history all the same.
  */
 const differing = z.strictObject({
   id: z.string(),
   title: z.string(),
   lost: z.literal(true).optional(),
   damaged: z.literal(true).optional(),
+  changed: z.literal(true).optional(),
 });
 export type Differing = z.infer<typeof differing>;
 /**

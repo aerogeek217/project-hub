@@ -416,6 +416,33 @@ export async function saveBackup(
     making.delete(dir);
   }
 }
+/**
+ * Keeps the saved state that is about to be replaced, in a file beside the backups (PH-141). It can
+ * be the better copy of the project, where it is the history that the disk damaged. `differs` is for
+ * whoever reads it, and `blocks` is all of it as Hub had it. A state that can't be kept stays.
+ */
+export function keepReplaced(
+  path: string,
+  project: { id: string; title: unknown; key: unknown },
+  blocks: readonly unknown[],
+  differs: readonly unknown[],
+) {
+  const root = `${path}.backups`;
+  mkdirSync(root, { recursive: true });
+  directory(root);
+  const replaced = new Date().toISOString();
+  const name = `saved-state-${project.key ?? "project"}-${replaced.replace(/[:.]/g, "-")}.json`;
+  const about =
+    "The saved state of a project in Hub as it was before you had it rebuilt. differs has each entry of which it said something else than the history, as both had it. blocks has all of it.";
+  const text = JSON.stringify({ about, project, replaced, differs, blocks }, null, 1);
+  try {
+    writeFileSync(join(root, name), text, { flag: "wx", mode: 0o600, flush: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+      rmSync(join(root, name), { force: true });
+    throw error;
+  }
+}
 export function restoreBackup(source: string, destination: string) {
   directory(source);
   const list = join(source, "manifest.json");
