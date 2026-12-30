@@ -101,9 +101,14 @@ beforeEach(() => {
   const bin = join(dir, "bin");
   write("git-lfs", `#!/bin/sh\necho git-lfs >> "${slash(ran)}"\ncat\n`, bin);
   chmodSync(join(bin, "git-lfs"), 0o755);
-  vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
-  // Else Git on Windows puts its own folder first, and that has a real one.
-  if (process.platform === "win32") vi.stubEnv("MSYSTEM", "MINGW64");
+  const path = [bin];
+  if (process.platform === "win32") {
+    // Else the git of the PATH may be one that puts its own folder first, and that has a real git-lfs.
+    const own = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
+    path.push(join(own, "../../bin"), join(own, "../../../usr/bin"));
+    vi.stubEnv("MSYSTEM", "MINGW64");
+  }
+  vi.stubEnv("PATH", [...path, process.env.PATH].join(delimiter));
   trees = worktrees(state, true, [state, repo]);
 });
 afterEach(() => {

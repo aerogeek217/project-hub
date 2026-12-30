@@ -973,10 +973,11 @@ export function worktrees(
         return !!now && !now.locked;
       });
       if (!rest) return false;
-      // Its files are gone already, so Git only forgets it.
-      await git(folder, ["worktree", "remove", "--force", "--", path], { whole: true });
+      // Its files are gone already, so Git only forgets it. If it can't now, it's asked once more later.
+      const words = ["worktree", "remove", "--force", "--", path];
+      const { ok } = await git(folder, words, { whole: true });
       // What can't be deleted now goes at the next start.
-      return (await erase(rest, stopped.signal)) && forget(path);
+      return (await erase(rest, stopped.signal)) && ok && forget(path);
     } finally {
       own.close();
     }

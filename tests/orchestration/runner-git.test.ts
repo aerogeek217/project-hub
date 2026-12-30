@@ -28,6 +28,8 @@ import { git, unlisted } from "./fixtures/runnerWorld";
 /** Hears what the runner is about to give Git, to list or to delete, so that a test can do something just then. */
 const meanwhile = vi.hoisted(() => ({
   does: (_words: string[]): void => {},
+  /** What Git can't do right now. */
+  fails: (_words: string[]): boolean => false,
   /** What Git warns of besides, wherever the runner asks for that. */
   warns: "",
   lists: (_path: string): void => {},
@@ -37,6 +39,7 @@ vi.mock("../../apps/runner/command", async (original) => {
   const real = await original<typeof import("../../apps/runner/command")>();
   const command: typeof real.command = async (name, args, o) => {
     meanwhile.does(args);
+    if (meanwhile.fails(args)) return { ok: false, out: "", said: "" } as never;
     const reply = await real.command(name, args, o);
     return o.warns ? { ...reply, said: `${reply.said}${meanwhile.warns}` } : reply;
   };
@@ -103,6 +106,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   meanwhile.does = () => {};
+  meanwhile.fails = () => false;
   meanwhile.warns = "";
   meanwhile.lists = () => {};
   meanwhile.deletes = () => {};
@@ -1000,6 +1004,14 @@ describe("no agent starts among settings that the work brought along", () => {
     expect(readdirSync(root)).toEqual([]);
     expect(known()).toBe(false);
     git(repo, "branch", "-d", "hub/ps-1");
+    // When Git can't do it right now, the runner asks once more later.
+    const path = await again();
+    meanwhile.fails = (words) => words.includes("remove");
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(false);
+    expect([existsSync(path), known()]).toEqual([false, true]);
+    meanwhile.fails = () => false;
+    expect(await trees.remove({ ...work, folder: repo, path })).toBe(true);
+    expect([readdirSync(root), known()]).toEqual([[], false]);
     // Not one that the owner locked, and not when a commit or a submodule may be nowhere else.
     const made = await crash();
     git(repo, "worktree", "lock", made.path);
