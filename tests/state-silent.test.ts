@@ -212,7 +212,8 @@ test("what was kept of a project doesn't stay once a later part of its state is 
   expect(store.get(id)?.history).toEqual(given(id));
   expect(store.get(id)?.history).toEqual(given(id));
   store.close();
-});
+  // It saves more than a whole block of entries, which took a slow disk at GitHub half a minute.
+}, 120_000);
 test("an agent that knows an issue from a wrong state is given it again", async () => {
   const made = await openCatalog(path);
   const id = add(made, "Shed");
