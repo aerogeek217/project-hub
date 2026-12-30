@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { buildSync } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
@@ -37,7 +37,8 @@ const windows = process.platform === "win32";
 const root = mkdtempSync(join(tmpdir(), "hub-turn-"));
 const program = join(root, "turn.cjs");
 const children = new Set<ChildProcess>();
-const jobs = new Set<number>();
+/** What the jobs of a test wait for. */
+const awaited = new Set<string>();
 let folder = "";
 
 beforeAll(() => {
@@ -52,18 +53,20 @@ beforeAll(() => {
 beforeEach(() => {
   folder = mkdtempSync(join(root, "case-"));
 });
-const kill = (pid: number | undefined, signal: NodeJS.Signals = "SIGKILL") => {
+/** Only for a job that runs right now: the number of one that has ended may be another program's. */
+const kill = (job: number) => {
   try {
-    if (pid) process.kill(pid, signal);
+    process.kill(job, "SIGKILL");
   } catch {
     // It has ended already.
   }
 };
 afterEach(() => {
-  for (const child of children) if (child.exitCode === null) kill(child.pid);
-  for (const pid of jobs) kill(pid);
+  for (const child of children) child.kill("SIGKILL");
+  // A job that is still there ends once it finds its file.
+  for (const file of awaited) if (existsSync(dirname(file))) writeFileSync(file, "");
   children.clear();
-  jobs.clear();
+  awaited.clear();
 });
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
@@ -88,11 +91,13 @@ function hub(...args: string[]) {
 const js = (code: string, ...args: string[]) => ["--", process.execPath, "-e", code, ...args];
 const say = (file: string) => js("require('fs').writeFileSync(process.argv[1],'')", file);
 /** A job that lasts until the file is there. It gives up by itself, so no test leaves it behind. */
-const until = (file: string) =>
-  js(
+const until = (file: string) => {
+  awaited.add(file);
+  return js(
     "setInterval(()=>require('fs').existsSync(process.argv[1])&&process.exit(0),25);setTimeout(()=>process.exit(9),25000)",
     file,
   );
+};
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function see<T>(look: () => T | undefined | false | null): Promise<T> {
   for (const end = Date.now() + 20_000; Date.now() < end; await pause(40)) {
@@ -111,11 +116,7 @@ function line(name = "heavy") {
     turns.close();
   }
 }
-const running = async () => {
-  const pid = await see(() => line()?.running?.job);
-  jobs.add(pid);
-  return pid;
-};
+const running = () => see(() => line()?.running?.job);
 const waiting = (count: number) => see(() => line()?.waiting.length === count);
 
 test(
@@ -204,7 +205,7 @@ test.skipIf(windows)(
     const pid = await running();
     const next = hub(...say(ran));
     await waiting(1);
-    kill(first.child.pid);
+    first.child.kill("SIGKILL");
     await see(() => first.child.signalCode);
     await pause(900);
     expect(line()?.running?.job).toBe(pid);
@@ -223,8 +224,9 @@ test(
     const pid = await running();
     const next = hub(...js(""));
     await waiting(1);
-    kill(first.child.pid);
-    kill(pid);
+    first.child.kill("SIGKILL");
+    // Windows ends the job with it, as above.
+    if (!windows) kill(pid);
     expect((await next.done).code).toBe(0);
     expect(line()).toBeUndefined();
   },
@@ -251,7 +253,7 @@ test(
     await waiting(1);
     const last = hub(...js(""));
     await waiting(2);
-    kill(killed.child.pid);
+    killed.child.kill("SIGKILL");
     writeFileSync(go, "");
     expect((await last.done).code).toBe(0);
     expect((await first.done).code).toBe(0);
@@ -337,10 +339,10 @@ test.skipIf(windows)(
     await see(() => existsSync(ready));
     const next = hub(...js(""));
     await waiting(1);
-    kill(next.child.pid, "SIGINT");
+    next.child.kill("SIGINT");
     expect((await next.done).code).toBe(130);
     expect(line()?.waiting).toEqual([]);
-    kill(first.child.pid, "SIGTERM");
+    first.child.kill("SIGTERM");
     await see(() => existsSync(got));
     // It is still tidying up, so it still has the turn.
     expect(line()?.running).toBeTruthy();
