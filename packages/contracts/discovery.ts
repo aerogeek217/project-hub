@@ -248,6 +248,11 @@ export const discovery = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("unlink"), ...target }),
 ]);
 export type Discovery = z.infer<typeof discovery>;
+/**
+ * What costs money and that Hub does without asking first, as the owner agreed to it once, for a
+ * button of theirs. No agent gets it, since nobody would be asked (PH-106).
+ */
+export const withoutAsking: ReadonlySet<unknown> = new Set<Discovery["action"]>(["title"]);
 export type Candidate = z.infer<typeof candidate>;
 export type Report = z.infer<typeof report>;
 export type Selection = z.infer<typeof selection>;

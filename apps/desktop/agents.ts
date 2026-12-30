@@ -21,7 +21,7 @@ import {
   wholeLevel,
 } from "../../packages/contracts/clients";
 import type { CommitsResult } from "../../packages/contracts/commits";
-import { discovery } from "../../packages/contracts/discovery";
+import { discovery, withoutAsking } from "../../packages/contracts/discovery";
 import { locationAction } from "../../packages/contracts/locations";
 import type { WaitReply } from "../../packages/contracts/news";
 import {
@@ -953,6 +953,8 @@ export class Sessions {
       project(
         method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId"),
       );
+      if (method === "discover" && withoutAsking.has(action))
+        return fail("forbidden", { why: refusalWords.title });
       if (
         this.paused &&
         !desktopReads.has(method) &&

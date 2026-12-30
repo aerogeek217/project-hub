@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,7 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { initialAI } from "../packages/contracts/discovery";
+import {
+  type Candidate,
+  type Discovery,
+  discovery,
+  initialAI,
+} from "../packages/contracts/discovery";
 import { classify } from "../packages/core/discovery";
 import { fitted } from "../packages/core/suggest";
 import { readPreview, scan } from "../packages/platform/discovery";
@@ -68,12 +74,16 @@ test("review ignores instruction text and links, ranks images and imports only t
 
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { ask as askOwner, type Caller, Sessions } from "../apps/desktop/agents";
 import { discoverySession } from "../apps/desktop/discovery";
 import type { Location } from "../packages/contracts/locations";
 import { cached } from "../packages/core/discovery";
+import { Gate } from "../packages/core/inbox";
 import { gitStatus } from "../packages/platform/git";
 import { inspectLocation } from "../packages/platform/locations";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { asker } from "./fixtures/agentCalls";
 
 test("offline comparison detects staged, modified and extra files without updating the index or executing config", async () => {
   const cwd = temp();
@@ -1097,6 +1107,187 @@ test("one-time bulk folder corrections, exclusion and undo stay inside the scan"
     expect(await adjust("Exclude", id("Clock"))).toMatchObject({ kind: "error" });
     expect(await adjust("Undo")).toMatchObject({ kind: "error" });
   } finally {
+    db.close();
+  }
+});
+
+test("an agent gets nothing sent that the owner didn't confirm, whatever it asks of discover (PH-106)", async () => {
+  const root = temp();
+  const profile = temp();
+  const git = temp();
+  for (const name of ["Clock", "Lamp", "Radio"]) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, "package.json"), "{}");
+    writeFileSync(join(root, name, "cover.png"), "image");
+  }
+  const db = await openCatalog(":memory:");
+  const keys = { OpenAI: `sk-${"o".repeat(28)}`, Claude: `sk-ant-${"c".repeat(28)}` } as const;
+  let copied = "";
+  let sent = 0;
+  const replies: Record<string, unknown> = {
+    "https://api.github.com/repos/demo/sample": {
+      ...{ full_name: "demo/sample", private: false, default_branch: "main" },
+      ...{ open_issues_count: 3, stargazers_count: 7 },
+    },
+    "https://api.github.com/repos/demo/sample/git/ref/heads/main": {
+      ...{ ref: "refs/heads/main", object: { sha: "b".repeat(40) } },
+    },
+  };
+  const discover = discoverySession(
+    db,
+    async (task) =>
+      task.kind === "scan"
+        ? scan(task.root)
+        : {
+            ...{ branch: "main", state: "Clean" },
+            tracking: { name: "origin", repo: "demo/sample", branch: "main", tip: "a".repeat(40) },
+          },
+    async (url) => {
+      sent++;
+      return Response.json(replies[String(url)] ?? { output: [], content: [] });
+    },
+    {
+      profile,
+      key: () => copied,
+      vault: {
+        encrypt: async (plain) => Buffer.from(plain).reverse(),
+        decrypt: async (bytes) => Buffer.from(bytes).reverse().toString(),
+      },
+    },
+  );
+  const owner = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const settings = {
+    ...{ ...initialAI(), enabled: true, titles: true, details: true },
+    ...{ attempts: 100, dailyCents: 1000 },
+  };
+  await discover({ action: "saveAI", settings }, owner);
+  for (const provider of ["OpenAI", "Claude"] as const) {
+    copied = keys[provider];
+    await discover({ action: "storeKey", provider }, owner);
+  }
+  const { id: projectId } = db.importCandidate(
+    { ...(await inspectLocation(git, "folder")), kind: "git" },
+    { title: "Pocket Synth" },
+  );
+  const at = () => {
+    const p = db.get(projectId);
+    return { projectId, revision: p?.revision, locationId: p?.locations[0]?.id };
+  };
+  const on = () => {
+    const { locationId: _, ...target } = at();
+    return target;
+  };
+  // An agent's request waits in the Inbox, as main has it, and here the owner answers it at once.
+  const gate = new Gate();
+  const sessions = new Sessions(
+    db,
+    (caller: Caller, _method, input) =>
+      discover(input, {
+        authorize: caller.authorize,
+        choose: async () => root,
+        confirm: (message, detail) => askOwner(gate, caller, message, detail, async () => true),
+      }),
+    ...([Date.now, undefined, gate] as const),
+  );
+  const { secret } = await sessions.open({ type: "session", name: "Helper" } as never);
+  const agent = asker(secret);
+  /** What comes of it when the owner says yes to that many questions, and no to all after. */
+  async function call(input: object, yes = Number.POSITIVE_INFINITY) {
+    const had = sent;
+    let asked = 0;
+    let done: Record<string, unknown> | undefined;
+    const reply = agent("desktop", { method: "discover", input }).then((said) => {
+      done = said;
+    });
+    while (!done) {
+      for (const { id } of gate.list())
+        if (asked++ < yes) await gate.approve(id);
+        else gate.deny(id);
+      await Promise.race([reply, new Promise((tick) => setTimeout(tick, 2))]);
+    }
+    return { asked, sent: sent - had, reply: done };
+  }
+  let found: string[] = [];
+  const chosen = (n: number) => found[n] ?? "";
+  const provider = "OpenAI" as const;
+  /** One call of each action, or more where they differ. What changes the settings back is last. */
+  const calls: Record<Discovery["action"], (() => object)[]> = {
+    ai: [() => ({})],
+    saveAI: [() => ({ settings })],
+    testAI: [() => ({ provider }), () => ({ provider: "Claude" })],
+    storeKey: [() => ({ provider: "Claude" })],
+    title: [() => ({ of: "bug", text: "It hums." }), () => ({ of: "idea", text: "A lamp" })],
+    details: [() => ({ title: "Synth", brief: "", nextAction: "", projectId })],
+    design: [() => ({ provider, ...on() })],
+    scan: [() => ({})],
+    arrange: [() => ({ operation: "Undo", ids: [] })],
+    image: [() => ({ candidateId: chosen(0), imageId: chosen(1), approveRender: true })],
+    group: [
+      () => ({ provider, ids: [chosen(0)] }),
+      () => ({ provider, ids: [chosen(0)], feature: "tags" }),
+    ],
+    import: [() => ({ candidateId: chosen(0), selection: { title: "Clock" } })],
+    batch: [() => ({ rows: [{ id: chosen(2) }] })],
+    status: [at],
+    compare: [at],
+    sync: [() => ({ ...on(), repo: "demo/sample" })],
+    unlink: [on],
+    removeKey: [() => ({ provider: "Claude" })],
+    discard: [() => ({})],
+  };
+  try {
+    // Every action there is has to be here, so a new one fails this until somebody thinks of it.
+    const { oneOf = [] } = z.toJSONSchema(discovery, { io: "input" });
+    const all = oneOf.flatMap((one) => {
+      const action = (one as { properties: Record<string, { const?: string; enum?: string[] }> })
+        .properties.action;
+      return action?.enum ?? [action?.const];
+    });
+    expect(all.length).toBeGreaterThan(15);
+    expect(Object.keys(calls).sort()).toEqual(all.sort());
+
+    const seen: Record<string, [asked: number, sent: number]> = {};
+    const ledger = join(profile, "requests-v1.json");
+    for (const [action, inputs] of Object.entries(calls))
+      for (const input of inputs) {
+        const what = { action, ...input() };
+        // However far the owner goes along with it, one no is enough for nothing to go out.
+        const { asked } = await call(what, 0);
+        for (let yes = 0; yes < asked; yes++)
+          expect([action, yes, (await call(what, yes)).sent]).toEqual([action, yes, 0]);
+        const last = await call(what);
+        seen[action] = [last.asked, last.sent];
+        if (action === "scan") {
+          const { result } = last.reply as { result: { report: { items: Candidate[] } } };
+          const [first, , third] = result.report.items;
+          found = [first?.location.id ?? "", first?.images[0]?.id ?? "", third?.location.id ?? ""];
+        }
+        if (action === "title") {
+          expect(last.reply).toMatchObject({ ok: false, reason: "forbidden" });
+          expect(last.reply.why).toContain("Only the owner can ask for a suggested title");
+          expect(existsSync(ledger)).toBe(false);
+        }
+      }
+    // Asked, and then sent. What sends something asks first, and the rest sends nothing.
+    expect(seen).toEqual({
+      ...{ ai: [0, 0], saveAI: [1, 0], storeKey: [1, 0], removeKey: [1, 0], testAI: [1, 1] },
+      ...{ title: [0, 0], details: [1, 1], design: [1, 1], group: [1, 1] },
+      ...{ scan: [0, 0], arrange: [0, 0], image: [0, 0], import: [1, 0], batch: [1, 0] },
+      ...{ status: [1, 0], compare: [2, 1], sync: [1, 1], unlink: [1, 0], discard: [0, 0] },
+    });
+    expect(JSON.parse(readFileSync(ledger, "utf8")).count).toBe(4);
+    // The owner's own button works as before, and asks nothing more.
+    const asks = vi.fn(async () => true);
+    const said = await discover(
+      { action: "title", of: "bug", text: "It hums." },
+      { ...owner, confirm: asks },
+    );
+    expect(said.kind).toBe("error");
+    expect([asks.mock.calls.length, JSON.parse(readFileSync(ledger, "utf8")).count]).toEqual([
+      0, 5,
+    ]);
+  } finally {
+    sessions.close();
     db.close();
   }
 });

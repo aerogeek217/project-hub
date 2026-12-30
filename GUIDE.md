@@ -411,7 +411,7 @@ Choose **Docs** in a project's **Details**.
 
 To remove it, choose **Revoke** in Hub and delete the `project-hub` part from that file.
 
-- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it moves a folder, starts a program or sends a paid request. Its maker may see what it reads.
+- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it moves a folder, starts a program or sends a paid request. The one thing Hub doesn't ask about first is **Suggest a title**, so agents can't use that. Its maker may see what it reads.
 - **Agent access** shows what is running, and **Recent activity** the last 100 requests. **Revoke** ends the access of one, and **Revoke all** of every one, also if it's permanent. Closing Hub ends all but the permanent ones. What an agent changed stays.
 - After you update Hub, restart the agents that were connected, since they keep the tools they started with.
 
