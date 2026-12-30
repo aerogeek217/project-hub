@@ -264,8 +264,15 @@ test("no run gets a key of Hub, Cloudflare or GitHub, and the rest of the enviro
   const known = {
     ...{ HUB_SERVICE_LIMITED: `hub_${any}`, HUBSITE_PUBLISH: `hubsite_publish.example.com_${hex}` },
     ...{ PUBLISH_KEY: `github_pat_${"a".repeat(30)}`, MINE: `ghp_${"a".repeat(36)}` },
+    ...{ HEADER: `Bearer ghp_${"a".repeat(36)}`, QUOTED: `"hub_${any}"`, LINE: ` hub_${any}\r\n` },
+    ...{ BOTH: `'bearer ghs_${"a".repeat(20)}.${"b".repeat(20)}'\n` },
   };
-  const other = { HUB_SERVICE: "https://hub.example.com", NAME: "hub_name", PUBLISH: hex };
+  const other = {
+    HUB_SERVICE: "https://hub.example.com",
+    NAME: "hub_name",
+    PUBLISH: hex,
+    WHO: "Bearer x",
+  };
   expect(programEnv({ ...known, ...other }, false)).toEqual({
     ...{ env: other, left: [], unneeded: Object.keys(known).sort() },
   });

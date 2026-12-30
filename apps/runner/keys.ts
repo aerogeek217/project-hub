@@ -25,9 +25,12 @@ const whose =
   /^(?:(?:PROJECT_)?HUB|TUNNEL)_|(?:^|_)(?:(?:CLOUDFLARED?|CF|WRANGLER|GH|GIT(?!_CONFIG))_|GITHUB)/;
 const isKey =
   /(?:_|HUB)(?:KEYS?|TOKENS?|SECRETS?|PASSWORDS?|PASSWD|PASSPHRASE|PAT|CODES?|CREDENTIALS?|CRED|GRANTS?)(?:_|$)|_O?AUTH$/;
-/** What Hub and GitHub make their keys look like, so that one is known under any name. */
+/**
+ * What Hub and GitHub make their keys look like, so that one is known under any name, also in quotes,
+ * between blanks or as it goes into a request.
+ */
 const looksLikeOne =
-  /^(?:hub_[\w-]{43}|hubsite_publish\.\S+_[0-9a-f]{64}|(?:gh[pousr]|github_pat)_\w{20,})$/;
+  /^[\s"']*(?:[Bb]earer[\s"']+)?(?:hub_[\w-]{43}|hubsite_publish\.\S+_[0-9a-f]{64}|(?:gh[pousr]|github_pat)_[\w.-]{20,})[\s"']*$/;
 /**
  * The environment a run gets: the runner's own without API keys and paid providers, so that a
  * run can't become a bill unnoticed (rule 7), and without keys that no run needs, since it neither

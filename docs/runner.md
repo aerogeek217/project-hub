@@ -74,7 +74,7 @@ An agent's own commands don't look in the folder they run in either. So to run a
 
 ### What Git starts
 
-The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
+The runner uses Git to make and remove worktrees. A project's Git settings can name programs for Git to start, and an agent may be able to change them. So the runner's Git starts no hooks, no filters and nothing else that is named there. It also takes the project's files as they were committed, whatever [`git replace`](https://git-scm.com/docs/git-replace) puts in their place. It fetches nothing and gets none of the [keys](#keys-an-agent-doesnt-get) that an agent doesn't get. Your agents' own Git works as always.
 
 - **A project whose files need a filter,** such as Git LFS, would have wrong files in its worktrees. The runner says so and doesn't start until you take that project out of its settings. If only the branch of one item needs a filter, only that item isn't started.
 - **An `includeIf` in the project's `.git/config`** is refused in the same way, because the runner can't see what it would add. One in your own Git settings is fine.
@@ -84,12 +84,14 @@ Line endings are as your settings say.
 
 ### Settings that the work changed
 
-Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. That counts for files that aren't committed too, or that Git ignores. `CLAUDE.md` and `AGENTS.md` don't count, because they are only text for the agent.
+Claude Code and Codex read settings from the project's folder: hooks, permissions, servers and skills. [Claude Code uses hooks from there without asking](https://code.claude.com/docs/en/permissions#what-runs-before-you-trust-a-folder) when nobody is watching. So the runner starts nobody in a folder where the work has changed `.claude`, `.codex`, `.agents`, `.gemini` or `.mcp.json`, not for a review and not to continue. It compares the files that are in the folder, before anybody starts there: also ones that aren't committed, and at the top of the project ones that Git ignores. If it made the folder just now and something changed, it removes the folder again. `CLAUDE.md`, `AGENTS.md` and the notes that [Claude Code's subagents](https://code.claude.com/docs/en/sub-agents#enable-persistent-memory) keep in `.claude/agent-memory` don't count, because they are only text for the agent.
 
 The runner says which file it is. Look at it first:
 
 - **If you want the change,** commit the same files on the main branch. The runner then goes on by itself.
 - **If you don't,** undo it on the item's branch or in its worktree.
+
+A folder in there that can't be opened counts as changed. More than 1,000 files, 20 MB or 20 folders in each other are too much to compare, and then nobody starts there either.
 
 The settings in your main branch count as yours. If they start scripts of the project, keep those in `.claude` or `.codex` too, because only what is in there is compared.
 
@@ -100,7 +102,7 @@ The runner leaves these out of what an agent gets from your environment, and say
 - API keys and paid providers, unless you set `allowKeys` (see [At a usage limit](#at-a-usage-limit)).
 - Keys, tokens and codes of Hub, Cloudflare and GitHub, such as `PROJECT_HUB_KEY`, `CLOUDFLARE_API_TOKEN` and `GITHUB_TOKEN`. An agent that the runner starts has its own connection to Hub, and it doesn't push or deploy.
 
-It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
+It goes by the names of the variables, and knows the keys of Hub and GitHub by how they look too, also in quotes or after `Bearer`. Any other key, such as an npm token in `NPM_TOKEN`, stays, because your tests may need it. If a project does need a GitHub token, for example to install private packages, set it in the settings of Claude Code or Codex. Leaving a key out doesn't sign anybody out: an agent can still use what you're signed in to on this computer, such as Git or `gh`, as far as its permissions let it.
 
 ### Choose permissions with care
 

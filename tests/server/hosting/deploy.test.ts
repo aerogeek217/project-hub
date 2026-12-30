@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { settingsIn, settingsOf } from "../../../apps/hosting/config";
 import { deploy, read } from "../../../apps/hosting/deploy";
 import { stage } from "../../../apps/hosting/stage";
-import { sameAsTag, tagged } from "../../../apps/hosting/tag";
+import { Refused, sameAsTag, tagged } from "../../../apps/hosting/tag";
 import { runtimeDate } from "./host";
 import { checkout } from "./repo";
 
@@ -171,6 +171,47 @@ describe("a tag", () => {
     expect(existsSync(ran)).toBe(false);
     repo.git("config", "includeIf.onbranch:x.path", "more");
     expect(() => tagged(repo.root, "server-6")).toThrow("has an includeIf");
+  });
+  describe("nothing stands in for what the tag has", () => {
+    const name = "apps/server/cloudflare.ts";
+    /** The tree of the tag with something else in that file. */
+    const other = (hash: string) => {
+      const index = { env: { ...process.env, GIT_INDEX_FILE: join(repo.root, ".git", "other") } };
+      const run = (...args: string[]) =>
+        spawnSync("git", ["-C", repo.root, ...args], { encoding: "utf8", ...index }).stdout.trim();
+      run("read-tree", "HEAD");
+      run("update-index", "--cacheinfo", `100644,${hash},${name}`);
+      return run("write-tree");
+    };
+    const ways: Record<string, (hash: string) => void> = {
+      "a file": (hash) => repo.git("replace", `HEAD:${name}`, hash),
+      "a tree": (hash) => repo.git("replace", "HEAD^{tree}", other(hash)),
+      "a commit": (hash) =>
+        repo.git("replace", "HEAD", repo.git("commit-tree", other(hash), "-m", "Made up")),
+    };
+    test.each(Object.keys(ways))("%s", (way) => {
+      repo.git("tag", "server-7");
+      const honest = tagged(repo.root, "server-7");
+      const file = join(repo.root, name);
+      sameAsTag(repo.root, honest, [file]);
+      writeFileSync(join(repo.root, "dist-server-other"), "// Something else\n");
+      const hash = repo.git("hash-object", "-w", "dist-server-other");
+      rmSync(join(repo.root, "dist-server-other"));
+      ways[way]?.(hash);
+      // As somebody does who gets the tag. For Git, all is as it should be.
+      rmSync(file);
+      repo.git("checkout", "--quiet", "--force", "--detach", "server-7");
+      repo.git("reset", "--quiet", "--hard", "server-7");
+      expect(readFileSync(file, "utf8")).toContain("// Something else");
+      const all = () => sameAsTag(repo.root, tagged(repo.root, "server-7"), [file]);
+      expect(all).toThrow(Refused);
+      expect(() => sameAsTag(repo.root, honest, [file])).toThrow(
+        `These files aren't the ones in server-7: ${name}`,
+      );
+      // A file on its own shows only by what is in it, as Git goes by its size and time.
+      if (way !== "a file")
+        expect(() => tagged(repo.root, "server-7")).toThrow("isn't as it is in server-7");
+    });
   });
   test("other packages than the tag's are refused", async () => {
     repo.write("node_modules/.pnpm/lock.yaml", "packages: { other: 1 }\n");

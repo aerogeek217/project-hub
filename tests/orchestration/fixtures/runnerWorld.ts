@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -62,6 +63,19 @@ export async function until<T>(
 }
 export const git = (folder: string, ...args: string[]) =>
   execFileSync("git", ["-C", folder, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+
+/** Makes a folder that nobody may list, until what it gives back is called. */
+export function unlisted(folder: string) {
+  if (process.platform !== "win32") {
+    chmodSync(folder, 0);
+    return () => chmodSync(folder, 0o700);
+  }
+  const me = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
+  const rights = (...args: string[]) =>
+    execFileSync("icacls", [folder, ...args], { stdio: "ignore", windowsHide: true });
+  rights("/deny", `${me}:(RD)`);
+  return () => void rights("/remove:d", me);
+}
 
 /** The repository that every test starts from. */
 let first: string | undefined;
