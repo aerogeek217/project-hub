@@ -60,6 +60,7 @@ import { FullWidth } from "./FullWidth";
 import { type CameBy, IdeaView } from "./IdeaView";
 import { useMoves } from "./IssueMoves";
 import { IssueTalk, type TalkAim, type Wrote } from "./IssueTalk";
+import { IssueText } from "./IssueText";
 import { type Asks, Facts, Folds, type IssueProps, isYou, Part, Rows, Troubles } from "./IssueView";
 import { LeftNote } from "./LeftNote";
 import { Markdown } from "./Markdown";
@@ -643,7 +644,10 @@ function Sheet({
               {!own && item.description && (
                 <section className="sheet-text">
                   <h3>Description</h3>
-                  <Markdown className="panel-text" text={item.description} />
+                  <IssueText
+                    item={item}
+                    show={(text) => <Markdown className="panel-text" text={text} />}
+                  />
                 </section>
               )}
               {!own && <BugPictures project={project} item={id} />}
