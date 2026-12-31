@@ -1394,6 +1394,52 @@ test("an agent that needs a folder waits here with its project's name (PH-183)",
   expect(sent).toEqual(["approve", "approve"]);
 });
 
+test("a row has the number of what it's about, beside its project (PH-190)", async ({ page }) => {
+  const long = "A synthesizer for the pocket with a name that no list has room for";
+  const hub = await open(page, {
+    before: ({ synth }) => {
+      synth.p = { ...synth.p, title: long };
+    },
+  });
+  const list = page.locator(".ip-list");
+  const number = (text: string) => row(page, text).first().locator(".key");
+  const { synth, pad, orbit } = hub;
+  // A question, a review and a plan have it, and so has what is only worth a look.
+  for (const [text, key] of [
+    ["Which filter should the synth start with?", "PS-1"],
+    ["Speed control", "OS-5"],
+    ["Add a second key layer", "MP-1"],
+  ] as const)
+    await expect(number(text)).toHaveText(key);
+  expect([synth.p.key, pad.p.key, orbit.p.key]).toEqual(["PS", "MP", "OS"]);
+  await worthALook(page);
+  await expect(number("Tint the case")).toHaveText(/^PS-\d+$/);
+  // Several new ones share a row that is about none of them. Each has its own.
+  const many = row(page, "4 bugs");
+  await expect(many.locator(".key")).toHaveCount(0);
+  await many.click();
+  await expect(number("Moon drifts")).toHaveText("OS-1");
+  await expect(number("Pause sticks")).toHaveText("OS-4");
+  // A permission isn't about an issue, so nothing stands there.
+  const permission = row(page, "Fixer wants to install the test tools");
+  await expect(permission.locator(".key")).toHaveCount(0);
+  await expect(permission.locator(".ip-where")).toHaveText("Macro Pad");
+
+  // A long project name gives way, not the number.
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const where = row(page, "Which filter should").first().locator(".ip-where");
+    const cut = (part: string) =>
+      where.locator(part).evaluate((one) => one.scrollWidth > one.clientWidth);
+    expect([await cut("bdi"), await cut(".key")]).toEqual([true, false]);
+    const [all, key] = [await where.boundingBox(), await where.locator(".key").boundingBox()];
+    expect((key?.x ?? 0) + (key?.width ?? 0)).toBeLessThanOrEqual(
+      (all?.x ?? 0) + (all?.width ?? 0),
+    );
+    await list.screenshot({ path: `test-results/inbox-numbers-${width}.png` });
+  }
+});
+
 for (const width of [1280, 390])
   test(`what an agent suggests to publish is read here in full, at ${width} pixels (PH-189)`, async ({
     page,

@@ -192,8 +192,7 @@ function RowList({ label, rows, ...props }: RowsProps) {
                   <>
                     {row.projectId && <ProjectDot id={row.projectId} />}
                     <bdi>{row.project}</bdi>
-                    {/* The title of a message is what was asked, and says nothing of its issue. */}
-                    {row.opens.pane === "discuss" && row.key && <span>{row.key}</span>}
+                    {row.key && <span className="key">{row.key}</span>}
                   </>
                 ) : (
                   "No project"
@@ -249,6 +248,7 @@ function RowList({ label, rows, ...props }: RowsProps) {
                           {entry.origin === "idea" ? "Idea" : "Bug"} from{" "}
                           <bdi>{entry.mine ? "you" : (entry.who ?? "an agent")}</bdi>
                         </span>
+                        {entry.key && <span className="key">{entry.key}</span>}
                       </Row>
                     </li>
                   ))}
