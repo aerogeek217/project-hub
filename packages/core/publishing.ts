@@ -331,12 +331,15 @@ export const stopLine = ({ stopped, about }: Pick<PublishingState, "stopped" | "
 const day = (at: string, now?: number) => dayOf(Date.parse(at), now === undefined ? {} : { now });
 const byWhom = (by: string | null) => (by === null ? "" : by === "Owner" ? " by you" : ` by ${by}`);
 /** How the project stands on the site, in one or two short sentences. */
-export function onlineLine({ online, changed, newCard }: PublishingState, now?: number) {
+export function onlineLine({ online, changed, apart, newCard }: PublishingState, now?: number) {
   if (online === undefined) return undefined;
   if (!online) return "Not published yet.";
   return [
     `Published ${day(online.at, now)}${byWhom(online.by)}.`,
-    changed && "Your files have changed since.",
+    changed &&
+      (apart
+        ? "The files on this computer are a different version."
+        : "Your files have changed since."),
     // Of a website from before nobody knows whether it has the rest.
     changed === false &&
       (newCard === false ? "Nothing has changed since." : "Your files haven't changed since."),

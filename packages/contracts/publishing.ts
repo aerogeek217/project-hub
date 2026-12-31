@@ -87,6 +87,17 @@ export const publishedPlaces = z.strictObject({
 });
 /** The same as it is kept: sealed, so that only Hub can say what the owner picked. */
 export const placesFile = z.strictObject({ version: z.literal(1), sealed: z.base64().min(1) });
+/**
+ * The version of each project that this computer had while it was online, and at which address. With
+ * another one online, Hub can't say whose files are newer.
+ */
+export const publishedVersions = z.strictObject({
+  version: z.literal(1),
+  projects: z.record(
+    z.string().min(1).max(128),
+    z.strictObject({ domain, name: siteName, digest: sha }),
+  ),
+});
 
 /** Why nothing came of it, or not all of it. */
 export const publishStop = z.enum([
@@ -147,7 +158,10 @@ export type PublishCard = z.infer<typeof publishCard>;
 /** The same as the page showed it. With `hidden` it couldn't show the cover, so that one isn't sent. */
 export const shownCard = publishCard.extend({ hidden: z.literal(true).optional() });
 export type ShownCard = z.infer<typeof shownCard>;
-/** How a project stands on the website: as it is here, in an older version, or not at all. */
+/**
+ * How a project stands on the website: online, online while Publish would send something newer from
+ * this computer, or not at all.
+ */
 export const publishStand = z.enum(["online", "behind", "none"]);
 export type PublishStand = z.infer<typeof publishStand>;
 export const publishingRequest = z.discriminatedUnion("type", [
@@ -155,12 +169,14 @@ export const publishingRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("status"), projectId: projectId.optional() }),
   /**
    * How the projects stand on the site, for their tiles (PH-192). It asks the site, once a minute at
-   * most. With `files` it reads the files here first, to see whether the site has older ones.
+   * most. `files` then also starts to read the files here, to see whether the site has older ones.
+   * `more` waits until Hub has learned something from that, and `known` waits for nothing. Neither
+   * asks the site or starts to read.
    */
   z.strictObject({
     type: z.literal("projects"),
     projectId: projectId.optional(),
-    files: z.literal(true).optional(),
+    step: z.enum(["files", "more", "known"]).optional(),
   }),
   /** Asks the site how the project stands, and compares it with the files here. */
   z.strictObject({ type: z.literal("look"), projectId }),
@@ -220,6 +236,8 @@ export const publishingState = z.strictObject({
   online: siteProject.nullable().optional(),
   /** Whether the files here are other ones than those online. Left out where that isn't known. */
   changed: z.boolean().optional(),
+  /** They are, and this computer never had those online. So nobody can say which ones are newer. */
+  apart: z.literal(true).optional(),
   /** Whether the title, the text or the picture is another one than the website has. Left out as above. */
   newCard: z.boolean().optional(),
   /**
@@ -227,6 +245,8 @@ export const publishingState = z.strictObject({
    * say, and so is each project that this computer can't tell about.
    */
   published: z.record(projectId, publishStand).optional(),
+  /** Hub still reads files for that, so there is more to come. */
+  reading: z.literal(true).optional(),
   /** An upload of this project that is going on, in bytes. */
   sending: z.strictObject({ sent: time, total: time }).optional(),
   stopped: publishStop.optional(),

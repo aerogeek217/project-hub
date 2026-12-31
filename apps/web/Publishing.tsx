@@ -24,6 +24,7 @@ import { Artwork, type CoverIs } from "./Artwork";
 import { publishing, publishingReady } from "./catalog";
 import { Fold } from "./Fold";
 import { Help } from "./Help";
+import { firstClick } from "./press";
 import { CopyText } from "./Requests";
 
 /**
@@ -243,16 +244,16 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
 /** What goes out with the files: the cover and one line of the description, as friends see them (PH-191). */
 function FriendsSee({
   project,
-  about,
+  card: { title, about },
   cover: is,
   told,
 }: {
   project: Project;
-  about: string;
+  card: PublishCard;
   cover: CoverIs;
   told: (is: CoverIs) => void;
 }) {
-  const { id, title, cover } = project;
+  const { id, cover } = project;
   const name = useId();
   return (
     <section className="publish-card" aria-labelledby={name}>
@@ -267,7 +268,7 @@ function FriendsSee({
       <div className="publish-card-seen">
         {cover && (
           <div {...(is === "shown" ? { role: "img", "aria-label": "Cover" } : {})}>
-            <Artwork id={id} title={title} cover={cover} told={told} />
+            <Artwork id={id} title={project.title} cover={cover} told={told} />
           </div>
         )}
         <p>
@@ -282,28 +283,44 @@ function FriendsSee({
   );
 }
 
+/** Nobody reads what changed faster than this, so a press that comes sooner isn't an answer to it. */
+const readMs = 1000;
 /**
  * Publish sends only what the owner had before them. An agent can change the title, the description
  * or the cover while the page is open and nobody looks. The next press then sends nothing and says so.
  */
 function useAsRead(card: PublishCard | undefined, { send }: Publish, projectId: string) {
   const now = card && JSON.stringify(card);
-  /** What stood there as they opened the page or last pressed. Null once Hub told them to look again. */
+  /**
+   * What stood there as they opened the page, last pressed or were told to look again. Null once Hub
+   * has something newer than the page, which then counts as soon as it stands there.
+   */
   const read = useRef<string | null | undefined>(undefined);
+  const drawn = useRef(now);
+  const told = useRef(Number.NEGATIVE_INFINITY);
   const [late, setLate] = useState(false);
   useEffect(() => {
+    const before = drawn.current;
+    drawn.current = now;
     if (read.current === undefined || read.current === null) read.current = now;
     // The line above says whether the website has it, and this asks Hub for that alone.
-    else if (now !== read.current) void send({ type: "status", projectId });
+    if (before !== undefined && now !== undefined && now !== before)
+      void send({ type: "status", projectId });
   }, [now, projectId, send]);
   async function press(hidden: boolean) {
+    if (performance.now() - told.current < readMs) return;
     const asRead = !card || read.current === null || read.current === now;
     read.current = now;
     setLate(!asRead);
-    if (!asRead) return;
+    if (!asRead) {
+      told.current = performance.now();
+      return;
+    }
     const shown = card && { card: { ...card, ...(hidden ? { hidden } : {}) } };
     const said = await send({ type: "publish", projectId, ...shown });
-    if (said?.stopped === "card") read.current = null;
+    if (said?.stopped !== "card") return;
+    told.current = performance.now();
+    read.current = drawn.current === now ? null : drawn.current;
   }
   return { late, press: (hidden: boolean) => void press(hidden) };
 }
@@ -365,16 +382,25 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
             From <bdi>{place.path}</bdi>
           </p>
           {card && (
-            <FriendsSee project={project} about={card.about} cover={cover} told={setCover} />
+            <FriendsSee
+              project={project}
+              card={{ ...card, title: card.title || place.name }}
+              cover={cover}
+              told={setCover}
+            />
           )}
           <div className="actions">
             <button
               type="button"
               className="primary"
               aria-disabled={busy || !!sending || undefined}
-              onClick={() => {
-                if (!sending && !busy) press(!!card?.cover && cover !== "shown");
+              // Neither the second half of a double click nor a key that is held down counts.
+              onKeyDown={(e) => {
+                if (e.repeat && e.key === "Enter") e.preventDefault();
               }}
+              onClick={firstClick(() => {
+                if (!sending && !busy) press(!!card?.cover && cover !== "shown");
+              })}
             >
               Publish
             </button>

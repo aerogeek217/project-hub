@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
 import type { Project } from "../../packages/contracts";
@@ -12,6 +12,7 @@ import {
   placesFile,
   publishCall,
   publishedPlaces,
+  publishedVersions,
   publishingRequest,
   publishingState,
   type ShownCard,
@@ -64,11 +65,15 @@ import type { PlaceToRead } from "./readApart";
 
 export const keyFileName = "publishing-key.sealed.json";
 export const placesFileName = "publishing.sealed.json";
+/** Not sealed: it has fingerprints alone, and no more than a word on a tile goes by them. */
+export const versionsFileName = "published-versions.json";
 const fileMost = 1024 * 1024;
 /** The longest a reading takes. A disk on the network that is away would never answer. */
 const readMs = 10 * 60_000;
 /** For so long Projects goes by what the site said before, and by the files as they were read. */
 const listMs = 60_000;
+/** A project whose files take longer to read holds up the other tiles no more. */
+const patienceMs = 3000;
 
 export type PublishingOptions = {
   profile: string;
@@ -91,6 +96,9 @@ export type PublishingOptions = {
   agentWaitMs?: number;
   /** How long a reading may take. */
   readMs?: number;
+  patienceMs?: number;
+  /** An upload is over, or another one is online. */
+  told?: () => void;
   site?: Pick<SiteOptions, "waitMs" | "withinMs">;
 };
 export type PublishingAsks = {
@@ -162,8 +170,12 @@ export function publishingDesk(o: PublishingOptions) {
   let loading: Promise<void> | undefined;
   function load() {
     loading ??= (async () => {
+      versions = read(versionsFileName, publishedVersions)?.projects ?? {};
       const file = read(placesFileName, placesFile);
-      if (!file) return;
+      if (!file) {
+        unread = existsSync(join(o.profile, placesFileName));
+        return;
+      }
       try {
         const text = await o.vault()?.decrypt(Buffer.from(file.sealed, "base64"));
         const kept = JSON.parse(unmarked(text ?? "") ?? "null");
@@ -187,6 +199,36 @@ export function publishingDesk(o: PublishingOptions) {
     const file = JSON.stringify(placesFile.parse({ version: 1, sealed }));
     writePrivate(join(o.profile, placesFileName), file);
     places = projects;
+  }
+  let versions: z.output<typeof publishedVersions>["projects"] = {};
+  /** This computer has the files that are online. */
+  function alike(projectId: string, { domain, name }: PublishedPlace, digest: string) {
+    const had = versions[projectId];
+    if (had?.digest === digest && had.name === name && had.domain === domain) return;
+    versions = { ...versions, [projectId]: { domain, name, digest } };
+    try {
+      const file = JSON.stringify(publishedVersions.parse({ version: 1, projects: versions }));
+      writePrivate(join(o.profile, versionsFileName), file);
+    } catch {
+      // Then Hub knows it for this run.
+    }
+  }
+  /** Whether this computer had those files. Else another one published them, and they may be newer. */
+  function hadHere(projectId: string, domain: string, { name, digest }: SiteProject) {
+    const had = versions[projectId];
+    return !!digest && had?.digest === digest && had.name === name && had.domain === domain;
+  }
+  /** Whether other files are here than online, or undefined where the site doesn't say which it has. */
+  function compared(
+    projectId: string,
+    place: PublishedPlace,
+    online: SiteProject | null,
+    digest: string,
+  ) {
+    if (!online?.digest) return {};
+    const changed = online.digest !== digest;
+    if (!changed) alike(projectId, place, digest);
+    return { changed };
   }
   /** What the owner picked for a project, for the site of the key there is now. */
   function placeOf(projectId: string | undefined, domain = held()?.domain) {
@@ -218,7 +260,8 @@ export function publishingDesk(o: PublishingOptions) {
     if (online.about !== about || online.title !== (title || online.name)) return true;
     const key = project.cover;
     const digest = key ? (covers.get(key) ?? pictureOf(project)?.digest) : null;
-    return digest === undefined ? online.picture === null : online.picture !== digest;
+    // One that Hub can't read isn't sent, so there is nothing to publish.
+    return digest !== undefined && online.picture !== digest;
   }
   function state(projectId: string | undefined, extra: Seen = {}): PublishingState {
     const domain = held()?.domain ?? null;
@@ -226,12 +269,17 @@ export function publishingDesk(o: PublishingOptions) {
     const sending = projectId !== undefined && running?.projectId === projectId && running;
     const known = place && projectId !== undefined ? seen.get(projectId) : undefined;
     const fresh = known && projectId !== undefined ? newCard(projectId, known.online) : undefined;
+    const apart =
+      known?.changed && known.online && place && projectId !== undefined
+        ? !hadHere(projectId, place.domain, known.online)
+        : false;
     return publishingState.parse({
       secure: !o.readOnly && !!o.vault(),
       domain,
       ...(place ? { place } : {}),
       ...known,
       ...(fresh === undefined ? {} : { newCard: fresh }),
+      ...(apart ? { apart } : {}),
       ...(sending ? { sending: { sent: sending.sent, total: sending.total } } : {}),
       ...extra,
     });
@@ -356,12 +404,29 @@ export function publishingDesk(o: PublishingOptions) {
     }
     return isFresh() ? listed?.online : undefined;
   }
-  /** The project whose files are being read for its tile. */
-  let comparing: { projectId: string; end: AbortController } | undefined;
+  /** The projects whose files are being read for their tiles. */
+  const comparing = new Map<string, AbortController>();
   let comparison: Promise<void> | undefined;
   let closed = false;
-  /** Reads the files of each project that is online, one after the other and each once a minute at most. */
+  /** Whoever waits to hear more of the tiles, and whether there is some that nobody has heard. */
+  let hear = () => {};
+  const next = () =>
+    new Promise<void>((resolve) => {
+      hear = resolve;
+    });
+  let heard = next();
+  let fresh = false;
+  function tell() {
+    fresh = true;
+    hear();
+    heard = next();
+  }
+  /**
+   * Reads the files of each project that is online, once a minute at most. The next one follows when
+   * one is read, or takes long: a disk on the network that is away holds up its own tile alone.
+   */
   async function compare(online: ReadonlyMap<string, SiteProject>) {
+    const all: Promise<void>[] = [];
     for (const projectId of Object.keys(places)) {
       const place = placeOf(projectId);
       if (closed) return;
@@ -371,55 +436,85 @@ export function publishingDesk(o: PublishingOptions) {
       const had = here.get(projectId);
       if (had && samePlace(had.place, place) && recent(had.at)) continue;
       const end = new AbortController();
-      comparing = { projectId, end };
-      await picked(projectId, place, end.signal).catch(() => {
-        if (!end.signal.aborted) here.set(projectId, { place, at: now() });
+      comparing.set(projectId, end);
+      const one = picked(projectId, place, end.signal)
+        .then(
+          () => {},
+          () => {
+            if (!end.signal.aborted) here.set(projectId, { place, at: now() });
+          },
+        )
+        .finally(() => {
+          comparing.delete(projectId);
+          tell();
+        });
+      all.push(one);
+      let timer: NodeJS.Timeout | undefined;
+      const long = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, o.patienceMs ?? patienceMs);
       });
-      comparing = undefined;
+      await Promise.race([one, long]);
+      clearTimeout(timer);
     }
+    await Promise.all(all);
   }
   /**
    * How the projects stand on the site (PH-192), or undefined without a key or an answer. A project
    * is left out where it can be online from another computer or under another name.
    */
-  async function published(files = false) {
-    const first = await onlineNow();
-    if (first && files) {
+  async function published(step?: "files" | "more" | "known") {
+    const first = step === "more" || step === "known" ? undefined : await onlineNow();
+    if (first && step === "files")
       comparison ??= compare(first).finally(() => {
         comparison = undefined;
+        tell();
       });
-      await comparison;
+    if (step === "more") {
+      if (comparison && !fresh) await heard;
+      fresh = false;
     }
+    const reading = comparison ? { reading: true as const } : {};
     // An upload or another key can have come meanwhile.
     const domain = held()?.domain;
     const online = listed?.domain === domain ? listed?.online : undefined;
-    if (!domain || !online) return undefined;
+    if (!domain || !online) return {};
+    // The address of a project that isn't in Hub any more is nobody's here.
     const names = new Set(
-      Object.values(places).flatMap((place) => (place.domain === domain ? [place.name] : [])),
+      Object.entries(places).flatMap(([id, place]) =>
+        place.domain === domain && o.project(id) ? [place.name] : [],
+      ),
     );
     const strangers = [...online.values()].filter(({ name }) => !names.has(name));
     const stand = ({ id, title, elsewhere }: ReturnType<typeof o.all>[number]) => {
       const place = placeOf(id);
       const one = place && online.get(place.name);
       if (!one) {
+        // It can also be there still at the address that it had before.
+        const had = versions[id];
+        const before = had?.domain === domain ? had.name : undefined;
         const maybe =
           (unread && !place) ||
           strangers.some(
-            (it) => elsewhere || it.title === friendsTitle(title) || it.name === nameFor(title),
+            (it) =>
+              elsewhere ||
+              it.title === friendsTitle(title) ||
+              it.name === nameFor(title) ||
+              it.name === before,
           );
         return maybe ? undefined : "none";
       }
       const had = here.get(id);
       const digest = had && samePlace(had.place, place) ? had.digest : undefined;
-      const older = !!digest && !!one.digest && digest !== one.digest;
-      return older || newCard(id, one) ? "behind" : "online";
+      const { changed } = digest ? compared(id, place, one, digest) : {};
+      // What another computer published can be newer than all there is here.
+      if (!hadHere(id, domain, one)) return "online";
+      return changed || newCard(id, one) ? "behind" : "online";
     };
-    return Object.fromEntries(
-      o.all().flatMap((project): [string, PublishStand][] => {
-        const how = stand(project);
-        return how ? [[project.id, how]] : [];
-      }),
-    );
+    const stands = o.all().flatMap((project): [string, PublishStand][] => {
+      const how = stand(project);
+      return how ? [[project.id, how]] : [];
+    });
+    return { published: Object.fromEntries(stands), ...reading };
   }
   /** All who ask how a project stands get one look. An upload that is under way says it already. */
   async function look(projectId: string) {
@@ -437,7 +532,7 @@ export function publishingDesk(o: PublishingOptions) {
   function endLook(projectId: string) {
     looks.get(projectId)?.end.abort();
     looks.delete(projectId);
-    if (comparing?.projectId === projectId) comparing.end.abort();
+    comparing.get(projectId)?.abort();
   }
   /** Asks the site how a project stands, and compares it with the files here. */
   async function looksAt(projectId: string, signal: AbortSignal) {
@@ -448,8 +543,7 @@ export function publishingDesk(o: PublishingOptions) {
       const all = await list();
       online = all.find(({ name }) => name === place.name) ?? null;
       const { digest } = await picked(projectId, place, signal);
-      const changed = online?.digest ? online.digest !== digest : undefined;
-      seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
+      seen.set(projectId, { online, ...compared(projectId, place, online, digest) });
     } catch (error) {
       if (signal.aborted) return;
       seen.set(projectId, { ...(online === undefined ? {} : { online }), ...why(error) });
@@ -548,13 +642,13 @@ export function publishingDesk(o: PublishingOptions) {
       throw new PublishError("changed");
     notNow();
     await keepPlace(projectId, place);
+    const than = compared(projectId, place, online, digest);
     if (linked) {
       // The owner may have published while it waited, so what was online then says nothing now.
       seen.delete(projectId);
       return { place, asked: true };
     }
-    const changed = online?.digest ? online.digest !== digest : undefined;
-    seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
+    seen.set(projectId, { online, ...than });
     return { place, asked: true };
   }
   async function choose(
@@ -690,8 +784,8 @@ export function publishingDesk(o: PublishingOptions) {
           } catch {
             missed = true;
           }
-        const changed = said.digest !== files.digest;
-        seen.set(projectId, { online: said, changed, ...(missed ? { stopped: "picture" } : {}) });
+        const than = compared(projectId, place, said, files.digest);
+        seen.set(projectId, { online: said, ...than, ...(missed ? { stopped: "picture" } : {}) });
       } catch (error) {
         const ended = why(error);
         // What was online is only known where the last step wasn't sent, or was answered.
@@ -700,6 +794,7 @@ export function publishingDesk(o: PublishingOptions) {
         seen.set(projectId, { ...(known ? { online } : {}), ...ended });
       } finally {
         running = undefined;
+        o.told?.();
       }
     };
     const mine = { projectId, sent: 0, total: 0, end, done: Promise.resolve() };
@@ -717,10 +812,10 @@ export function publishingDesk(o: PublishingOptions) {
       if (projectId !== undefined && !o.project(projectId)) throw Error("Unknown project");
       let stopped: PublishStop | undefined;
       let about: string | undefined;
-      let online: PublishingState["published"];
+      let tiles: Pick<PublishingState, "published" | "reading"> = {};
       await load();
       try {
-        if (data.type === "projects") online = await published(data.files);
+        if (data.type === "projects") tiles = await published(data.step);
         else if (data.type === "look") await look(data.projectId);
         else if (data.type === "saveKey") stopped = await saveKey(asks);
         else if (data.type === "removeKey") stopped = await removeKey(asks);
@@ -744,7 +839,7 @@ export function publishingDesk(o: PublishingOptions) {
       return state(projectId, {
         ...(stopped ? { stopped } : {}),
         ...(about ? { about } : {}),
-        ...(online ? { published: online } : {}),
+        ...tiles,
       });
     },
     /**
@@ -797,7 +892,7 @@ export function publishingDesk(o: PublishingOptions) {
     close() {
       closed = true;
       running?.end.abort();
-      comparing?.end.abort();
+      for (const end of comparing.values()) end.abort();
     },
   };
 }

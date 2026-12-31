@@ -27,6 +27,7 @@ import {
   placesFileName,
   publishAsked,
   publishingDesk,
+  versionsFileName,
 } from "../apps/desktop/publishing";
 import { readPlaceApart } from "../apps/desktop/readApart";
 import type { Project } from "../packages/contracts";
@@ -213,7 +214,13 @@ function write(at: string, files: Record<string, string>) {
     writeFileSync(join(at, path), text);
   }
 }
-type More = Partial<PublishingOptions> & { projects?: Project[]; standard?: ReviewSetting };
+type More = Partial<PublishingOptions> & {
+  projects?: Project[];
+  standard?: ReviewSetting;
+  /** Another computer with the same website, by the name of its profile. */
+  at?: string;
+  site?: ReturnType<typeof madeUpSite>;
+};
 type Hub = {
   site: ReturnType<typeof madeUpSite>;
   profile: string;
@@ -236,6 +243,8 @@ type Hub = {
   publish(): Promise<PublishingState>;
   /** Waits until no upload goes on. */
   over(): Promise<PublishingState>;
+  /** What the tiles say once Hub has read the files as well. */
+  tiles(): Promise<PublishingState["published"]>;
   /** What an agent asks, with access that holds unless said otherwise. */
   agent(name: string, check?: boolean, live?: () => boolean): Promise<PublishingState | undefined>;
 };
@@ -243,11 +252,12 @@ function hub(more: More = {}): Hub {
   const {
     projects = [madeUp("boat", "My Boat"), madeUp("other", "Other")],
     standard,
+    at = "profile",
+    site = madeUpSite(),
     ...rest
   } = more;
-  const profile = join(dir, "profile");
+  const profile = join(dir, at);
   mkdirSync(profile, { recursive: true });
-  const site = madeUpSite();
   const h: Hub = {
     ...{ site, profile, clipboard: copied, picks: undefined, says: true, prompts: [], standard },
     covers: new Map(),
@@ -301,6 +311,11 @@ function hub(more: More = {}): Hub {
         if (!state.sending) return state;
         await new Promise((resolve) => setTimeout(resolve, 2));
       }
+    },
+    async tiles() {
+      let said = await h.ask({ type: "projects", step: "files" });
+      while (said.reading) said = await h.ask({ type: "projects", step: "more" });
+      return said.published;
     },
     agent: (name, check = false, live = () => true) => h.desk.agent("boat", name, check, live),
   };
@@ -1925,10 +1940,180 @@ test("a tile says nothing where the project can be online without this computer 
 
   // Hub can't read what was picked, so it knows of no project whether it was published from here.
   h.synced.clear();
-  writeFileSync(join(h.profile, placesFileName), JSON.stringify({ version: 1, sealed: "AAAA" }));
-  const next = hub();
-  next.site.online.set("boat", h.site.online.get("boat") as never);
-  expect((await next.ask({ type: "projects" })).published).toEqual({});
+  for (const text of ["", "{", JSON.stringify({ version: 1, sealed: "AAAA" })]) {
+    writeFileSync(join(h.profile, placesFileName), text);
+    const { site } = h;
+    expect((await hub({ site }).ask({ type: "projects" })).published).toEqual({});
+  }
+});
+
+test("a tile says nothing while the project is online under what it was before (PH-192)", async () => {
+  const h = hub();
+  const at = await h.ready();
+  await h.publish();
+  const online = async () => (await h.ask({ type: "projects" })).published;
+  // It came back to Hub as a new project.
+  const [boat] = h.projects.splice(0, 1, madeUp("again", "My Boat"));
+  expect(await online()).toEqual({ again: undefined, other: "none" });
+  // It has another title and another address now, and the old one still opens. A new start of Hub
+  // knows that as well.
+  h.projects.splice(0, 1, { ...(boat as Project), title: "Sailing game" });
+  h.picks = at;
+  const to = { type: "choose", projectId: "boat", kind: "folder", name: "sailing" } as const;
+  expect((await h.ask(to)).stopped).toBeUndefined();
+  expect(await online()).toEqual({ other: "none" });
+  const { site, projects } = h;
+  expect((await hub({ site, projects }).ask({ type: "projects" })).published).toEqual({
+    other: "none",
+  });
+  site.online.delete("boat");
+  expect((await hub({ site, projects }).ask({ type: "projects" })).published).toEqual({
+    ...{ boat: "none", other: "none" },
+  });
+});
+
+test("only a version that this computer had online can be out of date (PH-192)", async () => {
+  let now = Date.parse("2026-12-31T12:00:00.000Z");
+  const time = { now: () => now };
+  const { h, publish, change } = await withCard(time);
+  await publish();
+  const { site, projects } = h;
+  // The laptop has an older build. What is online is newer, and publishing would undo that.
+  const laptop = hub({ ...time, site, projects, at: "laptop" });
+  for (const [key, bytes] of h.covers) laptop.covers.set(key, bytes);
+  const old = join(dir, "old");
+  write(old, { "index.html": "Old build" });
+  await laptop.ask({ type: "saveKey" });
+  laptop.picks = old;
+  const to = { type: "choose", projectId: "boat", kind: "folder", name: "boat" } as const;
+  const chosen = await laptop.ask(to);
+  expect(chosen).toMatchObject({ changed: true, apart: true });
+  expect(onlineLine(chosen)).toMatch(/The files on this computer are a different version\.$/);
+  const said = async () => [(await h.tiles())?.boat, (await laptop.tiles())?.boat];
+  expect(await said()).toEqual(["online", "online"]);
+  change({ brief: "A boat with sails" });
+  expect(await said()).toEqual(["behind", "online"]);
+  change({ brief });
+
+  // It publishes, and now the first computer doesn't know whose files are newer.
+  await laptop.ask({ type: "publish", projectId: "boat", card: cardOf(projects[0] as Project) });
+  await laptop.over();
+  write(old, { "index.html": "Next build" });
+  now += 61_000;
+  expect(await said()).toEqual(["online", "behind"]);
+  const look = { type: "look", projectId: "boat" } as const;
+  expect(await h.ask(look)).toMatchObject({ changed: true, apart: true });
+  const there = await laptop.ask(look);
+  expect(there.apart).toBeUndefined();
+  expect(onlineLine(there)).toMatch(/Your files have changed since\.$/);
+
+  // The next start knows it still. Without its notes it claims nothing.
+  const again = () => hub({ ...time, site, projects, at: "laptop" });
+  const next = again();
+  for (const [key, bytes] of h.covers) next.covers.set(key, bytes);
+  expect((await next.tiles())?.boat).toBe("behind");
+  writeFileSync(join(laptop.profile, versionsFileName), "{");
+  expect((await again().tiles())?.boat).toBe("online");
+});
+
+test("one slow disk holds up no other tile (PH-192)", async () => {
+  let now = Date.parse("2026-12-31T12:00:00.000Z");
+  let stuck = "";
+  const [one, two] = [join(dir, "one"), join(dir, "two")];
+  const reads: string[] = [];
+  const h = hub({
+    ...{ now: () => now, patienceMs: 20, readMs: 1500 },
+    read: async (place, signal) => {
+      reads.push(place.path);
+      if (place.path === stuck)
+        await new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        });
+      return readPlace(place, signal);
+    },
+  });
+  await h.ask({ type: "saveKey" });
+  for (const [projectId, at] of [
+    ["boat", one],
+    ["other", two],
+  ] as const) {
+    write(at, { "index.html": projectId });
+    h.picks = at;
+    await h.ask({ type: "choose", projectId, kind: "folder", name: projectId });
+    await h.ask({ type: "publish", projectId });
+    await expect
+      .poll(async () => (await h.ask({ type: "status", projectId })).online?.name)
+      .toBe(projectId);
+  }
+  write(two, { "index.html": "Two" });
+  write(one, { "index.html": "Two" });
+  now += 61_000;
+  stuck = one;
+  reads.length = 0;
+  expect(await h.ask({ type: "projects", step: "files" })).toMatchObject({ reading: true });
+  expect(await h.ask({ type: "projects", step: "more" })).toMatchObject({
+    ...{ reading: true, published: { boat: "online", other: "behind" } },
+  });
+  // Whoever opens the page meanwhile hears it at once, and nothing is read twice.
+  expect((await h.ask({ type: "projects", step: "files" })).published?.other).toBe("behind");
+  expect(reads).toEqual([one, two]);
+  expect(await h.tiles()).toEqual({ boat: "online", other: "behind" });
+
+  // Hub ends while the first is read, so it doesn't begin with the second.
+  now += 61_000;
+  reads.length = 0;
+  await h.ask({ type: "projects", step: "files" });
+  h.desk.close();
+  await h.ask({ type: "projects", step: "more" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(reads).toEqual([one]);
+});
+
+test("a tile goes by what changes in Hub without asking the website (PH-192)", async () => {
+  let now = Date.parse("2026-12-31T12:00:00.000Z");
+  let told = 0;
+  const { h, publish, change } = await withCard({
+    now: () => now,
+    told: () => told++,
+    standard: { level: "delegated", coordinator: "Scout" },
+  });
+  const known = async () => (await h.ask({ type: "projects", step: "known" })).published?.boat;
+  // Nobody has asked the website yet.
+  h.site.asked.length = 0;
+  expect(await known()).toBeUndefined();
+  expect(h.site.asked).toEqual([]);
+  await h.tiles();
+  await publish();
+  expect(told).toBe(1);
+  now += 61_000;
+  h.site.asked.length = 0;
+  expect(await known()).toBe("online");
+  change({ brief: "A boat with sails" });
+  expect(await known()).toBe("behind");
+  change({ brief });
+  // An agent has built it anew and publishes that. Its upload is told, too.
+  write(join(dir, "dist"), { "index.html": "Two" });
+  expect(await h.tiles()).toMatchObject({ boat: "behind" });
+  await h.agent("Scout");
+  expect(told).toBe(2);
+  h.site.asked.length = 0;
+  expect(await known()).toBe("online");
+  expect(h.site.asked).toEqual([]);
+
+  // Another folder was picked, so what was read of the one before says nothing.
+  const other = join(dir, "other");
+  write(other, { "index.html": "Two" });
+  write(join(dir, "dist"), { "index.html": "Three" });
+  now += 61_000;
+  expect(await h.tiles()).toMatchObject({ boat: "behind" });
+  h.picks = other;
+  await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  expect(await known()).toBe("online");
+  // Hub can't read this cover, so there is nothing that it could send.
+  change({ cover: "0".repeat(64) });
+  h.site.cards.set("boat", { about: first, picture: null });
+  now += 61_000;
+  expect(await h.tiles()).toMatchObject({ boat: "online" });
 });
 
 test("a tile goes by the last upload, whatever the website said before it (PH-192)", async () => {
@@ -1996,7 +2181,7 @@ test("a tile says when the website has an older version (PH-192)", async () => {
     },
   });
   const tile = async (files?: true) =>
-    (await h.ask({ type: "projects", ...(files ? { files } : {}) })).published?.boat;
+    (files ? await h.tiles() : (await h.ask({ type: "projects" })).published)?.boat;
   await publish();
   reads.length = 0;
   expect(await tile(true)).toBe("online");
@@ -2062,16 +2247,16 @@ test("reading for the tiles never holds up a publishing, and ends with Hub (PH-1
   await h.publish();
   now += 61_000;
   stuck = true;
-  const tiles = h.ask({ type: "projects", files: true });
+  const tiles = h.tiles();
   await new Promise((resolve) => setTimeout(resolve, 20));
   stuck = false;
   write(join(dir, "dist"), { "index.html": "Two" });
   expect(await h.publish()).toMatchObject({ changed: false });
-  expect((await tiles).published?.boat).toBe("online");
+  expect((await tiles)?.boat).toBe("online");
   expect(ends).toEqual(["ended"]);
   now += 61_000;
   stuck = true;
-  const last = h.ask({ type: "projects", files: true });
+  const last = h.tiles();
   await new Promise((resolve) => setTimeout(resolve, 20));
   h.desk.close();
   await last;

@@ -207,8 +207,16 @@ test("what changed while nobody looked isn't sent before the owner has seen it (
     await expect(card).toContainText(Object.values(change).join());
     // The line above goes by what is there now.
     await expect(box).toContainText("Your website doesn't have the latest title, cover or");
-    await publish.click();
+    // A double click and a key that is held down are one press.
+    if (n) {
+      await publish.focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+    } else await publish.dblclick({ delay: 40 });
     await expect(refused).toHaveRole("status");
+    // And neither is one that comes sooner than anybody reads.
+    await publish.click();
+    await page.waitForTimeout(1100);
     expect(sent()).toHaveLength(n);
     // They have read it now.
     d.next.publish = { newCard: false };
@@ -217,6 +225,91 @@ test("what changed while nobody looked isn't sent before the owner has seen it (
     await expect(refused).toHaveCount(0);
     expect(sent().at(-1)).toMatchObject({ card: { title: project.title, about: project.brief } });
   }
+});
+
+test("what friends will see goes by what is in Hub, and Hub's own refusal counts (PH-191)", async ({
+  page,
+}) => {
+  let project = { title: "Radio", brief: "One" };
+  let site = { title: "Radio", about: "One" };
+  const sent: PublishingRequest[] = [];
+  let let_ = () => {};
+  let late: Promise<void> | undefined;
+  const hub = await openHub(page, {
+    also: {
+      publishing: async (input) => {
+        const cmd = input as PublishingRequest;
+        const says = (more = {}) => ({
+          ...{ secure: true, domain, place, changed: false },
+          online: { ...online, ...site, picture: null },
+          newCard: project.brief !== site.about || project.title !== site.title,
+          ...more,
+        });
+        if (cmd.type !== "publish" || !cmd.card) return says();
+        const { title, about } = cmd.card;
+        await late;
+        if (about !== project.brief) return says({ stopped: "card" });
+        sent.push(cmd);
+        site = { title, about };
+        return says();
+      },
+    },
+    before: (hub) => {
+      const { list } = hub;
+      hub.list = (had) => {
+        const all = list(had);
+        return { ...all, projects: all.projects.map((p) => ({ ...p, ...project })) };
+      };
+    },
+  });
+  await ready(page);
+  await openProject(page, "Radio");
+  const box = fold(page);
+  await box.locator("summary").click();
+  await expect(box).toContainText("Nothing has changed since.");
+  const card = box.getByRole("region", { name: "What friends will see" });
+  const publish = box.getByRole("button", { name: "Publish", exact: true });
+  const refused = box.getByText("Look at what friends will see, then press Publish again.");
+  let saves = 0;
+  const change = async (to: Partial<typeof project>, shows = Object.values(to).join()) => {
+    project = { ...project, ...to };
+    hub.issue(`Anything that saves ${saves++}`);
+    await expect(card).toContainText(shows);
+  };
+  // Changed and changed back is as it was.
+  await change({ brief: "Two" });
+  await expect(box).toContainText("Your website doesn't have the latest");
+  await change({ brief: "One" });
+  await expect(box).toContainText("Nothing has changed since.");
+  await expect(box).not.toContainText("Your website doesn't have the latest");
+
+  // Hub has another text by the time of the press, and the page draws it before the refusal comes.
+  // The one after that is new to the owner once more.
+  late = new Promise((resolve) => {
+    let_ = resolve;
+  });
+  await publish.click();
+  await change({ brief: "Two" });
+  let_();
+  await expect(refused).toBeVisible();
+  await change({ brief: "Three" });
+  await page.waitForTimeout(1100);
+  await publish.click();
+  await page.waitForTimeout(1100);
+  await expect(refused).toBeVisible();
+  expect(sent).toEqual([]);
+  await publish.click();
+  await expect.poll(() => sent.length).toBe(1);
+
+  // A mark that turns letters around isn't sent, so it isn't shown here either.
+  await change({ title: "Boat \u202Efdp.exe" }, "fdp.exe");
+  expect(await card.locator("b").innerText()).not.toContain("\u202E");
+  await publish.click();
+  await expect(refused).toBeVisible();
+  await page.waitForTimeout(1100);
+  const seen = await card.locator("b").innerText();
+  await publish.click();
+  await expect.poll(() => sent.at(-1)).toMatchObject({ card: { title: seen } });
 });
 
 for (const how of ["is gone", "never comes", "is broken"])
@@ -291,6 +384,7 @@ for (const width of [1280, 390])
   }) => {
     const asked: string[] = [];
     let published: PublishingState["published"];
+    let read = false;
     const hub = await openHub(page, {
       size: { width, height: 1000 },
       before: (hub) => {
@@ -305,18 +399,20 @@ for (const width of [1280, 390])
       also: {
         publishing: async (input) => {
           const cmd = input as PublishingRequest;
-          const files = cmd.type === "projects" && cmd.files;
-          asked.push(files ? "files" : cmd.type);
+          const step = cmd.type === "projects" ? cmd.step : undefined;
+          asked.push(step ?? cmd.type);
+          if (step === "more") read = true;
           // It reads the files after the website has answered, and says then which ones are older.
           const first = Object.entries(published ?? {}).map(([id, one]) => [
             id,
-            one === "behind" && !files ? "online" : one,
+            one === "behind" && !read ? "online" : one,
           ]);
           return {
             ...{ secure: true, domain },
             ...(cmd.type === "projects" && published
               ? { published: Object.fromEntries(first) }
               : {}),
+            ...(step === "files" ? { reading: true } : {}),
           };
         },
         sync: () => ({
@@ -354,8 +450,8 @@ for (const width of [1280, 390])
         ).toBe(true);
     }
     // One question for all of them, and one that reads the files.
-    expect(asked.filter((type) => type === "projects")).toHaveLength(1);
-    expect(asked.filter((type) => type === "files")).toHaveLength(1);
+    for (const step of ["projects", "files", "more"])
+      expect(asked.filter((type) => type === step)).toHaveLength(1);
     await page.screenshot({ path: `test-results/tiles-${width}.png`, fullPage: true });
     // The website can't be reached the next time, so nothing is claimed.
     published = undefined;
@@ -366,6 +462,47 @@ for (const width of [1280, 390])
     );
     await expect(page.locator(".publish-mark")).toHaveCount(0);
   });
+
+test("the tiles keep up while Projects is open, and ask the website only when the owner comes back (PH-192)", async ({
+  page,
+}) => {
+  let stand: PublishStand | undefined = "behind";
+  let id = "";
+  const asked: string[] = [];
+  const hub = await openHub(page, {
+    also: {
+      publishing: async (input) => {
+        const cmd = input as PublishingRequest;
+        if (cmd.type === "projects") asked.push(cmd.step ?? "site");
+        // After an upload whose end nobody knows, only the website can say it.
+        const says = stand ?? (cmd.type === "projects" && !cmd.step ? "online" : undefined);
+        return { ...{ secure: true, domain }, ...(says ? { published: { [id]: says } } : {}) };
+      },
+    },
+  });
+  id = hub.id;
+  await ready(page);
+  const mark = (await projectCard(page, "Radio")).locator(".publish-mark");
+  await expect(mark).toHaveText(words.behind);
+  expect(asked).toEqual(["site", "files"]);
+  // An agent publishes, or changes the description.
+  asked.length = 0;
+  stand = "online";
+  hub.issue("Anything that saves");
+  await expect(mark).toHaveText(words.online);
+  expect(asked).not.toContain("site");
+  asked.length = 0;
+  stand = "none";
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(mark).toHaveText(words.none);
+  expect(asked.slice(0, 2)).toEqual(["site", "files"]);
+  stand = undefined;
+  asked.length = 0;
+  hub.issue("Once more");
+  await expect(mark).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(asked.filter((step) => step === "site")).toHaveLength(1);
+});
 
 test("the tiles know at once when the key is removed or a new one is saved (PH-192)", async ({
   page,
