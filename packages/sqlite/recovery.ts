@@ -375,16 +375,19 @@ function settle(dir: string, destination: string, most = 3000) {
 }
 /**
  * Takes such a folder away again, if it's still there, and says whether it's gone. Windows can need a
- * moment for that too, so this tries again for up to `most` milliseconds.
+ * moment for that too, so this tries again for up to `most` milliseconds, and calls `waits` before.
  */
-function clear(dir: string, most = 0) {
+function clear(dir: string, most = 0, waits?: () => void) {
   const until = Date.now() + most;
+  let tell = waits;
   for (;;) {
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       return true;
     } catch (e) {
       if (!isHeld(e) || Date.now() >= until) return false;
+      tell?.();
+      tell = undefined;
       pause(200);
     }
   }
@@ -400,7 +403,13 @@ export function stage(destination: string, fill: (dir: string) => void) {
     fill(dir);
     settle(dir, destination);
   } catch (error) {
-    if (clear(dir, 10_000)) throw error;
+    const gone = clear(dir, 10_000, () =>
+      // Whoever stops the command now has to know it too, since nothing more is said then.
+      console.error(
+        `Hub is still trying to delete the unfinished copy of your data, for up to 10 seconds. If you stop it now, delete this folder yourself:\n${dir}`,
+      ),
+    );
+    if (gone) throw error;
     throw Error(
       `${error instanceof Error ? error.message : error}\nHub couldn't delete the unfinished copy of your data. Another program may be using a file in it. Delete this folder yourself:\n${dir}`,
       { cause: error },

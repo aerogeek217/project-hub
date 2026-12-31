@@ -309,16 +309,21 @@ test.skipIf(process.platform !== "win32")(
         on.remove = () => {
           if (++removes === 2 && frees) holder?.close();
         };
+        const waits = vi.spyOn(console, "error").mockImplementation(() => {});
         hurry(4000);
         const said = await run().then(
           () => "",
           (e: Error) => e.message,
         );
+        const told = waits.mock.calls.map(([text]) => String(text));
         vi.restoreAllMocks();
         delete on.rename;
         delete on.remove;
         const [left] = hidden(dir);
         if (holder?.isOpen) holder.close();
+        // It says so once, before it waits, for whoever stops it now.
+        expect(told).toHaveLength(1);
+        expect(told[0]).toContain("If you stop it now, delete this folder yourself:\n");
         expect(said).toMatch(/^E(PERM|ACCES|BUSY)/);
         expect(existsSync(target)).toBe(false);
         expect(readFileSync(others, "utf8")).toBe("mine");
@@ -328,6 +333,7 @@ test.skipIf(process.platform !== "win32")(
           continue;
         }
         expect(said.split("\n").at(-1)).toBe(join(dir, left));
+        expect(told[0]?.split("\n").at(-1)).toBe(join(dir, left));
         rmSync(join(dir, left), { recursive: true });
       }
   },
@@ -351,6 +357,7 @@ test("only Windows needs more tries to delete a copy that failed, and each syste
         removes++;
         throw Object.assign(Error(code), { code });
       };
+      const waits = vi.spyOn(console, "error").mockImplementation(() => {});
       hurry(3000);
       let said: unknown;
       try {
@@ -358,6 +365,7 @@ test("only Windows needs more tries to delete a copy that failed, and each syste
       } catch (e) {
         said = e;
       }
+      expect(waits).toHaveBeenCalledTimes(tries > 1 ? 1 : 0);
       vi.restoreAllMocks();
       delete on.write;
       delete on.remove;

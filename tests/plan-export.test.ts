@@ -373,18 +373,27 @@ test("files go in a folder beside it, and nothing that is there is replaced", as
 });
 
 test.skipIf(process.platform !== "win32")(
-  "a plan that can't be saved leaves nothing behind, also when Windows holds the new file (PH-185)",
+  "a new file that stays open on Windows is deleted when a plan can't be saved, or named (PH-185)",
   async () => {
     const r = await radio();
     r.create("Wind the coil");
+    // SQLite opens a file as other programs do, so Windows neither moves nor deletes it.
+    let holder: DatabaseSync | undefined;
     on.rename = (from) => {
-      // SQLite opens a file as other programs do, so Windows neither moves nor deletes it.
-      const holder = new DatabaseSync(from);
-      setTimeout(() => holder.close(), 500);
+      holder = new DatabaseSync(from);
+      setTimeout(() => holder?.close(), 500);
     };
     expect(await r.ask("save")).toEqual({ problem: "failed" });
     expect(readdirSync(r.dir)).toEqual([]);
+    on.rename = (from) => {
+      holder = new DatabaseSync(from);
+    };
+    const { problem, left } = await r.ask("save");
+    holder?.close();
+    expect(problem).toBe("failed");
+    expect(readdirSync(r.dir).map((name) => join(r.dir, name))).toEqual([left]);
   },
+  20_000,
 );
 
 test("the names of files are safe everywhere, and the window can name no place", async () => {

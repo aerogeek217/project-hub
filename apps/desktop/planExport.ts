@@ -104,10 +104,12 @@ export function planDesk(o: {
       await rename(temp, file);
     } catch {
       // Another program can have it open for a moment on Windows. Only with `recursive` rm tries again.
-      await rm(temp, { force: true, recursive: true, maxRetries: 8, retryDelay: 100 }).catch(
-        () => {},
+      const again = { recursive: true, maxRetries: 8, retryDelay: 100 };
+      const gone = await rm(temp, { force: true, ...again }).then(
+        () => true,
+        () => false,
       );
-      return { problem: "failed" };
+      return { problem: "failed", ...(gone ? {} : { left: temp }) };
     }
     last = file;
     return {

@@ -709,7 +709,7 @@ node dist/service.cjs "$HOME/HubRecovered/catalog.sqlite"
 node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
 ```
 
-To restore an older backup, leave out the second line and use the backup's folder, one with a manifest.json in it, as `$snapshotDir`. It can be in the folder you chose for backups. Stop at any error. If the error names a hidden folder, delete that folder yourself: it has an unfinished copy of your data in it, and Hub couldn't delete it because another program had it open. The export is for reading: projects.md has a summary, projects.json all history, planning.json your ideas and saved workflows, rules.json and the `rules` folder your rules and documents for agents, and removed.json says which projects you've removed from Hub, since those are in it too. It is private, and has no pictures.
+To restore an older backup, leave out the second line and use the backup's folder, one with a manifest.json in it, as `$snapshotDir`. It can be in the folder you chose for backups. Stop at any error. If it says that Hub couldn't delete the unfinished copy of your data, delete the folder it names yourself. Another program is often still using a file in it. The export is for reading: projects.md has a summary, projects.json all history, planning.json your ideas and saved workflows, rules.json and the `rules` folder your rules and documents for agents, and removed.json says which projects you've removed from Hub, since those are in it too. It is private, and has no pictures.
 
 **To use the restored catalog:**
 
