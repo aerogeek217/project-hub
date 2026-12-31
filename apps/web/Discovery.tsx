@@ -321,7 +321,7 @@ function Review({
         {item.images.length
           ? "These pictures are in the folder. Show one to use it as the cover."
           : "Hub found no pictures it can use in the folder."}{" "}
-        You can change the cover later under Edit project.
+        You can change the cover later on the project's Edit page.
       </small>
       <footer>
         <button className="primary" type="submit" disabled={!checked}>

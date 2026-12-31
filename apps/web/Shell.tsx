@@ -46,7 +46,7 @@ import { showDialog } from "./showDialog";
 import { useHeldRows } from "./useHeldRows";
 
 /** The pages that belong to a project's Details (B134). */
-export type ProjectView = "docs" | "history" | "release";
+export type ProjectView = "edit" | "docs" | "history" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =

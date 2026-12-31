@@ -146,6 +146,7 @@ import {
   wholeProjects,
 } from "./catalog";
 import { Editor } from "./Editor";
+import { EditLeft } from "./EditProject";
 import { EpicPage } from "./EpicPage";
 import { type EpicsDesk, EpicsOf, useEpics } from "./Epics";
 import { type PutBack, RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
@@ -279,7 +280,7 @@ function App() {
     showAll();
     if (about) nav.replace({ kind: page.kind } as Page);
   };
-  const [editing, setEditing] = useState<false | "new" | "current">(false);
+  const [creating, setCreating] = useState(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
   const [reporting, report] = useState<{ project?: string | undefined; kind: ReportKind }>();
   /** What the owner wants to make before they have said in which project. */
@@ -716,13 +717,13 @@ function App() {
   }, [choice, agentWork]);
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
-  const keys = useRef({ nav, page, editing, removing, discovering });
-  keys.current = { nav, page, editing, removing, discovering };
+  const keys = useRef({ nav, page, creating, removing, discovering });
+  keys.current = { nav, page, creating, removing, discovering };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       const k = keys.current;
       if (e.isComposing || document.querySelector("dialog[open]")) return;
-      if (k.editing || k.removing || k.discovering) return;
+      if (k.creating || k.removing || k.discovering) return;
       const target = e.target as HTMLElement | null;
       const typing = !!target?.closest?.("input, textarea, select, [contenteditable=true]");
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -800,7 +801,7 @@ function App() {
   const creates: IssueKind[] = projects?.length ? ["task", ...reports] : reports;
   const commands: PaletteCommand[] = projects
     ? [
-        { label: "New project", run: () => setEditing("new") },
+        { label: "New project", run: () => setCreating(true) },
         ...(projects.length ? [{ label: "New task", run: () => startReport("task") }] : []),
         ...reports.map((kind) => ({ label: saveLabel[kind], run: () => startReport(kind) })),
         // The names these pages had before still find them.
@@ -965,7 +966,7 @@ function App() {
                 needs={nowData.needs}
                 openNeed={(id) => openInbox(id)}
                 openProposal={(id) => openInbox(triageId(current, id))}
-                edit={() => setEditing("current")}
+                removed={removed.length > 0}
                 update={put}
                 removal={
                   wholeProjects() && (
@@ -982,6 +983,7 @@ function App() {
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
               <p>This project is no longer in Hub.</p>
+              <EditLeft id={page.id} removed={removed.length > 0} />
             </section>
           )
         ) : page.kind === "issues" ? (
@@ -1114,7 +1116,7 @@ function App() {
               openDetails(p);
             }}
             openAgents={() => openMenu("agents")}
-            newProject={() => setEditing("new")}
+            newProject={() => setCreating(true)}
             removed={removed.length ? () => showRemoved(true) : undefined}
             keep={(id, listed) =>
               nav.keep({ ...page, id, listed, again: undefined, start: undefined })
@@ -1223,7 +1225,7 @@ function App() {
                 }}
                 createProject={(session) => {
                   setFromSession(session);
-                  setEditing("new");
+                  setCreating(true);
                 }}
               />
             </Harness.Provider>
@@ -1245,7 +1247,7 @@ function App() {
             count={openCount}
             details={openDetails}
             openIdea={openIdea}
-            newProject={() => setEditing("new")}
+            newProject={() => setCreating(true)}
             find={() => showDiscovery(true)}
             removed={removed.length ? () => showRemoved(true) : undefined}
             put={put}
@@ -1389,16 +1391,15 @@ function App() {
           close={() => showRemoved(false)}
         />
       )}
-      {editing && (
+      {creating && (
         <Editor
-          project={editing === "current" ? current : undefined}
-          title={editing === "new" ? fromSession?.name : undefined}
+          title={fromSession?.name}
           close={() => {
-            setEditing(false);
+            setCreating(false);
             setFromSession(undefined);
           }}
           saved={(p) => {
-            if (fromSession && editing === "new")
+            if (fromSession)
               void harness.send({
                 type: "link",
                 sessionId: fromSession.id,
@@ -1408,18 +1409,18 @@ function App() {
             setProjects((old) =>
               freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
             );
-            if (editing === "new") cards.made(p, choice);
-            setEditing(false);
+            cards.made(p, choice);
+            setCreating(false);
           }}
           openProject={(id) => {
-            setEditing(false);
+            setCreating(false);
             setFromSession(undefined);
             openProject({ id });
           }}
           putBack={async (id, title) => {
             const came = await putBack(id, title);
             if (!came.ok) return came;
-            setEditing(false);
+            setCreating(false);
             setFromSession(undefined);
             openProject({ id });
             return came;

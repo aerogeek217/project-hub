@@ -1,5 +1,6 @@
 import { imageSize } from "image-size";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
+import { projectColor } from "../../packages/core/choice";
 import { coverData, demo } from "./catalog";
 import { samples } from "./fixtures";
 
@@ -61,6 +62,7 @@ const isSample = (id?: string) => demo && samples.some((p) => p.id === id);
 export const hasCover = ({ id, cover }: { id: string; cover?: string | undefined }) =>
   !!cover || isSample(id);
 
+/** The cover of a project, or its initials in its own color where it has none (B235). */
 export function Artwork({
   id,
   title,
@@ -72,21 +74,24 @@ export function Artwork({
   cover?: string;
   draft?: DraftCover;
 }) {
-  const [image, setImage] = useState<{ digest: string; jpeg: string }>();
+  /** What Hub has of the cover, which can be nothing. */
+  const [image, setImage] = useState<{ digest: string; jpeg?: string | null | undefined }>();
   const [failed, setFailed] = useState("");
   useEffect(() => {
     let active = true;
     if (id && cover && !draft)
       coverData(id, cover)
+        .catch(() => undefined)
         .then((jpeg) => {
-          if (active && jpeg) setImage({ digest: cover, jpeg });
-        })
-        .catch(() => {});
+          if (active) setImage({ digest: cover, jpeg });
+        });
     return () => {
       active = false;
     };
   }, [id, cover, draft]);
   const jpeg = draft?.jpeg ?? (image?.digest === cover ? image?.jpeg : undefined);
+  // The initials don't show for a moment before a cover does.
+  const waits = !!id && !!cover && !draft && image?.digest !== cover;
   const sample = isSample(id);
   const src = jpeg ? `data:image/jpeg;base64,${jpeg}` : sample && !cover ? `./${id}.svg` : "";
   const initials = title
@@ -97,11 +102,15 @@ export function Artwork({
     .join("")
     .toUpperCase();
   return (
-    <div className="art" aria-hidden="true">
+    <div
+      className="art"
+      aria-hidden="true"
+      style={id ? ({ "--own": projectColor(id) } as CSSProperties) : undefined}
+    >
       {src && src !== failed ? (
-        <img src={src} alt="" onError={() => setFailed(src)} />
+        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
       ) : (
-        <span className="monogram">{initials || "+"}</span>
+        !waits && <bdi className="monogram">{initials || "+"}</bdi>
       )}
     </div>
   );

@@ -25,7 +25,9 @@ const card = (page: Page, name: string) =>
   projects(page)
     .locator(".project-card")
     .filter({ has: page.getByRole("button", { name, exact: true }) });
-const names = (page: Page) => projects(page).locator(".project-card h2");
+const names = (page: Page) => projects(page).locator(".project-card :is(h2,h3)");
+/** What a project is for, over its cover. */
+const about = (page: Page, name: string) => card(page, name).locator(".project-card-says");
 const status = (page: Page) => projects(page).getByRole("combobox", { name: "Status" });
 const newer = (page: Page) => button(projects(page), "Show new changes");
 /** What stands above the cards: what is left out, hidden or missing. */
@@ -69,7 +71,7 @@ function synth(d: IdeaDesk) {
   return { play, filter };
 }
 
-test("a card says what a project is for, what is in Now and what comes after, and what waits (W21, B134)", async ({
+test("a card has a cover, what is in Now and what waits, and says the rest when pointed at (W21, B134, B235)", async ({
   page,
 }) => {
   const d = await desk();
@@ -83,21 +85,36 @@ test("a card says what a project is for, what is in Now and what comes after, an
   await expect(names(page)).toHaveText(["Synth", "Radio"]);
   await expect(says(page)).toContainText("Not shown: 1 Paused.");
   const own = card(page, "Synth");
-  await expect(own.locator("p")).toHaveText("A synth that fits in a coat pocket");
-  await expect(own.locator(".project-now")).toContainText(
-    /Now:\s*Play a tune\s*1 of 2 done\s*2 next, 1 later, 1 idea/,
-  );
+  await expect(own.locator(".monogram")).toHaveText("S");
+  await expect(own.locator(".project-now")).toHaveText(/^Now:\s*Play a tune\s*1 of 2 done$/);
   await expect(own.locator(".project-counts button")).toHaveText([
-    /1\s*waiting for you/,
-    /1\s*working/,
-    /1\s*open/,
+    /^1\s*waiting$/,
+    /^1\s*working$/,
+    /^1\s*open$/,
   ]);
-  // One where nothing goes on is short: one sentence, no empty bar and no zeros.
+  await expect(button(own, "1 waiting for you")).toBeVisible();
+  // What it is for comes over the cover, and nothing moves for it.
+  const box = await own.boundingBox();
+  await expect(about(page, "Synth")).toHaveCSS("opacity", "0");
+  await own.locator(".project-card-face").hover();
+  await expect(about(page, "Synth")).toHaveCSS("opacity", "1");
+  await expect(about(page, "Synth")).toHaveText(
+    "A synth that fits in a coat pocket2 next, 1 later, 1 idea",
+  );
+  expect(await own.boundingBox()).toEqual(box);
+  await says(page).hover();
+  await expect(about(page, "Synth")).toHaveCSS("opacity", "0");
+  // It is there for the keyboard and a screen reader too.
+  await page.keyboard.press("j");
+  await expect(button(own, "Synth")).toBeFocused();
+  await expect(about(page, "Synth")).toHaveCSS("opacity", "1");
+  await expect(button(own, "Synth")).toHaveAccessibleDescription(
+    /^A synth that fits in a coat pocket\s*2 next, 1 later, 1 idea$/,
+  );
+  // One where nothing goes on has no empty bar and no zeros.
   const other = card(page, "Radio");
-  await expect(other).toHaveText(/^Radio\s*Details…\s*No description yet\.$/);
   await expect(other.locator(".project-now, .project-counts, .epic-bar")).toHaveCount(0);
-  const height = async (one: Locator) => (await one.boundingBox())?.height ?? 0;
-  expect(await height(other)).toBeLessThan((await height(own)) / 1.5);
+  await expect(about(page, "Radio")).toHaveText("No description yet.");
 
   await button(says(page), "Show all").click();
   await expect(names(page)).toHaveText(["Synth", "Lamp", "Radio"]);
@@ -143,26 +160,26 @@ test("a card leads to the page of its project, and no way there changes what is 
   const heading = (name: string) => view(page).getByRole("heading", { name, level: 1 });
   const back = () => button(view(page), "Back").click();
 
-  await button(card(page, "Synth"), "Synth").click();
+  // All of the picture and the name lead to its Details.
+  await card(page, "Synth")
+    .locator(".project-card-face")
+    .click({ position: { x: 30, y: 30 } });
+  await expect(heading("Synth")).toBeVisible();
+  await expect(view(page).getByRole("region", { name: "About this project" })).toBeVisible();
+  await only(page, "Synth");
+  await back();
+  await picked(page);
+  await expect(names(page)).toHaveText(["Synth", "Radio"]);
+  await expect(button(card(page, "Synth"), "Synth")).toBeFocused();
+
+  // What is in Now leads to its epics, and so does the project's name beside an issue.
+  await card(page, "Synth").locator(".project-now").click();
   await expect(heading("Synth")).toBeVisible();
   await expect(button(view(page), "Epics")).toHaveAttribute("aria-pressed", "true");
   await expect(view(page).getByRole("region", { name: "Now", exact: true })).toContainText(
     "Play a tune",
   );
   await only(page, "Synth");
-  // Its Details are one press away.
-  await button(view(page), "Details of Synth").click();
-  await expect(view(page).getByRole("region", { name: "About this project" })).toBeVisible();
-  await only(page, "Synth");
-  await back();
-  await back();
-  await picked(page);
-  await expect(names(page)).toHaveText(["Synth", "Radio"]);
-  await expect(button(card(page, "Synth"), "Synth")).toBeFocused();
-
-  // What is in Now leads there too, and so does the project's name beside an issue.
-  await card(page, "Synth").locator(".project-now").click();
-  await expect(heading("Synth")).toBeVisible();
   await back();
   await choose(page, "Radio");
   await goTo(page, "Issues");
@@ -311,7 +328,7 @@ test("Issues comes back in the view it was left in after a count on a card (B133
   await pressed("List");
   await button(view(page), "Back").click();
   // The epics of a project is no view of theirs either.
-  await button(card(page, "Synth"), "Synth").click();
+  await card(page, "Synth").locator(".project-now").click();
   await pressed("Epics");
   await goTo(page, "Issues");
   await pressed("Backlog");
@@ -370,7 +387,7 @@ test("a card is always as it is now, and none moves while the owner is there (W2
   for (const title of ["The knob sticks", "It hums"]) d.bug(title, "", { in: d.other });
   await hears(page);
   await expect(card(page, "Radio").locator(".project-counts button").first()).toHaveText(
-    /2\s*waiting for you/,
+    /2\s*waiting/,
   );
   await expect(names(page)).toHaveText(["Synth", "Radio"]);
   await expect(button(card(page, "Synth"), "Synth")).toBeFocused();
@@ -411,7 +428,7 @@ test("search, order and labels find projects, and one press clears them (B134)",
   await button(projects(page), "Filter (1)").click();
   await expect(projects(page).getByRole("combobox", { name: "Priority" })).toHaveCount(0);
   // The page is as it was left.
-  await button(card(page, "Synth"), "Details of Synth").click();
+  await button(card(page, "Synth"), "Synth").click();
   await button(view(page), "Back").click();
   await expect(names(page)).toHaveText(["Synth"]);
 });
@@ -419,7 +436,7 @@ test("search, order and labels find projects, and one press clears them (B134)",
 test("the keyboard goes from card to card, and into one and back (W21, B134)", async ({ page }) => {
   const d = await desk();
   synth(d);
-  also(d, { title: "Lamp" }, { title: "Organ" }, { title: "Zither" });
+  also(d, { title: "Lamp" }, { title: "Organ" }, { title: "Viola" }, { title: "Zither" });
   await open(page, d);
   await goTo(page, "Projects");
   await order(page).selectOption("name");
@@ -433,13 +450,13 @@ test("the keyboard goes from card to card, and into one and back (W21, B134)", a
   await on("Lamp");
   await page.keyboard.press("k");
   await on("Lamp");
-  // Arrows go where a card is on the screen. At this width three stand side by side.
+  // Arrows go where a card is on the screen. At this width four stand side by side.
   await page.keyboard.press("ArrowRight");
   await on("Organ");
   await page.keyboard.press("ArrowDown");
   await on("Zither");
   await page.keyboard.press("ArrowLeft");
-  await on("Synth");
+  await on("Viola");
   await page.keyboard.press("ArrowUp");
   await on("Lamp");
   await page.keyboard.press("ArrowRight");
@@ -450,11 +467,13 @@ test("the keyboard goes from card to card, and into one and back (W21, B134)", a
   await page.keyboard.press("Escape");
   await on("Radio");
   await page.keyboard.press("Tab");
-  await expect(button(card(page, "Radio"), "Details of Radio")).toBeFocused();
+  await on("Synth");
+  await page.keyboard.press("Tab");
+  await expect(card(page, "Synth").locator(".project-now")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(view(page)).toHaveAccessibleName("Radio");
+  await expect(button(view(page), "Epics")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
-  await expect(button(card(page, "Radio"), "Details of Radio")).toBeFocused();
+  await expect(card(page, "Synth").locator(".project-now")).toBeFocused();
   // In the search field a letter is a letter.
   await page.keyboard.press("/");
   await page.keyboard.type("j");
@@ -462,8 +481,8 @@ test("the keyboard goes from card to card, and into one and back (W21, B134)", a
 });
 
 for (const [width, height, columns] of [
-  [1440, 900, 3],
-  [1024, 768, 2],
+  [1440, 900, 4],
+  [1024, 768, 3],
   [360, 740, 1],
 ] as const)
   test(`Projects and Details fit in ${width}x${height} (W21, B134)`, async ({ page }) => {
@@ -629,6 +648,15 @@ test("a folder that Hub can't find is said on the card, and nothing below it mov
   const gone = button(card(page, "Synth"), "Hub can't find its folder.");
   await expect(gone).toBeVisible();
   expect(await top()).toBe(before);
+  // What the project is for stands below it, and nothing sticks out of the card.
+  await card(page, "Synth").locator(".project-card-face").hover();
+  const end = async (part: Locator) => {
+    const box = await part.boundingBox();
+    return { right: (box?.x ?? 0) + (box?.width ?? 0), bottom: (box?.y ?? 0) + (box?.height ?? 0) };
+  };
+  const goal = await about(page, "Synth").locator("p").boundingBox();
+  expect(goal?.y).toBeGreaterThanOrEqual((await end(gone)).bottom);
+  expect((await end(below)).right).toBeLessThan((await end(card(page, "Synth"))).right);
   await gone.click();
   await expect(view(page)).toHaveAccessibleName("Synth");
 });
@@ -672,7 +700,7 @@ test("Details has what is known of a project and isn't work, folded, and Back le
   await button(view(page), "Back").click();
   await expect(about).toBeVisible();
   await button(view(page), "Back").click();
-  await expect(button(card(page, "Synth"), "Details of Synth")).toBeFocused();
+  await expect(button(card(page, "Synth"), "Synth")).toBeFocused();
 });
 
 test("the links on a project's page look like the views of Issues (W21, B134)", async ({
@@ -887,4 +915,166 @@ test("a new project shows beside those that are chosen, and the choice stays (B1
   await picked(page, "Radio");
   await choose(page, "Synth");
   await expect(names(page)).toHaveText(["Synth", "Radio"]);
+});
+
+/** The groups on the page, each with the projects in it. */
+const groups = (page: Page) =>
+  projects(page)
+    .locator(".project-shelf section")
+    .evaluateAll((all) =>
+      all.map((one) => [
+        one.querySelector("h2")?.textContent?.trim(),
+        [...one.querySelectorAll("h3")].map((title) => title.textContent),
+      ]),
+    );
+
+test("by status the cards stand in named groups, which stay as they are while the owner is there (B235)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  also(d, { title: "Lamp", status: "Paused" }, { title: "Organ", status: "Planned" });
+  await open(page, d);
+  await goTo(page, "Projects");
+  await expect(names(page)).toHaveText(["Synth", "Radio"]);
+  await order(page).selectOption("By status");
+  // All of them show, so nothing says that some are left out.
+  await expect(status(page)).toHaveValue("All");
+  const was = [
+    ["Active 2", ["Synth", "Radio"]],
+    ["Planned 1", ["Organ"]],
+    ["Paused 1", ["Lamp"]],
+  ];
+  expect(await groups(page)).toEqual(was);
+  await expect(says(page)).not.toContainText("Not shown");
+  await expect(projects(page).getByRole("list", { name: "Planned 1" })).toContainText("Organ");
+  // The heading says it, so the cards don't.
+  await expect(card(page, "Synth").locator(".project-card-line small")).toHaveCount(0);
+
+  // Someone else pauses one while the owner is there: it says so, and moves when they ask.
+  await button(card(page, "Synth"), "Synth").focus();
+  d.other.p = { ...d.other.p, status: "Paused", revision: d.other.p.revision + 1 };
+  await hears(page);
+  await expect(card(page, "Radio").locator(".project-card-line small")).toHaveText("Paused");
+  expect(await groups(page)).toEqual(was);
+  await newer(page).click();
+  await expect
+    .poll(() => groups(page))
+    .toEqual([
+      ["Active 1", ["Synth"]],
+      ["Planned 1", ["Organ"]],
+      ["Paused 2", ["Lamp", "Radio"]],
+    ]);
+
+  // One status alone, and back to another order, which starts with those they are at.
+  await status(page).selectOption("Paused");
+  expect(await groups(page)).toEqual([["Paused 2", ["Lamp", "Radio"]]]);
+  await order(page).selectOption("By name");
+  await expect(names(page)).toHaveText(["Lamp", "Radio"]);
+  await expect(projects(page).locator(".project-shelf section")).toHaveCount(0);
+});
+
+test("the owner puts the cards in their own order, which this computer remembers (B235)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  also(d, { title: "Lamp" }, { title: "Organ" }, { title: "Zither", status: "Paused" });
+  await open(page, d);
+  await goTo(page, "Projects");
+  const sorted = ["Synth", "Lamp", "Organ", "Radio"];
+  await expect(names(page)).toHaveText(sorted);
+  await expect(card(page, "Synth")).not.toHaveAttribute("draggable");
+  await expect(button(card(page, "Synth"), "Move Synth later")).toHaveCount(0);
+  // It starts the way the cards are.
+  await order(page).selectOption("My own order");
+  await expect(names(page)).toHaveText(sorted);
+
+  // By hand: the half of a card it is dropped on says on which side it lands.
+  const drop = async (what: string, on: string, x: number) => {
+    const target = card(page, on);
+    const box = await target.boundingBox();
+    if (!box) throw Error("No card");
+    await card(page, what).dragTo(target, {
+      targetPosition: { x: box.width * x, y: box.height / 2 },
+    });
+  };
+  await drop("Radio", "Lamp", 0.2);
+  await expect(names(page)).toHaveText(["Synth", "Radio", "Lamp", "Organ"]);
+  await drop("Synth", "Organ", 0.8);
+  await expect(names(page)).toHaveText(["Radio", "Lamp", "Organ", "Synth"]);
+  await expect(projects(page).locator("[data-held],[data-over]")).toHaveCount(0);
+
+  // With the keyboard: the focus goes along, and a line says where the card is.
+  const later = button(card(page, "Radio"), "Move Radio later");
+  await button(card(page, "Radio"), "Radio").focus();
+  await expect(button(card(page, "Radio"), "Move Radio earlier")).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect(later).toBeFocused();
+  await expect(later).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(names(page)).toHaveText(["Lamp", "Radio", "Organ", "Synth"]);
+  await expect(later).toBeFocused();
+  await expect(projects(page).locator(".project-shelf [role=status]")).toHaveText(
+    "“Radio” is now number 2 of 4.",
+  );
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(names(page)).toHaveText(["Lamp", "Organ", "Synth", "Radio"]);
+  // At the end only the way back is left, so the focus is there.
+  await expect(button(card(page, "Radio"), "Move Radio earlier")).toBeFocused();
+
+  // Another order leaves it as it is, and so does a filter. One that is hidden keeps its place.
+  await order(page).selectOption("By name");
+  await expect(names(page)).toHaveText(["Lamp", "Organ", "Radio", "Synth"]);
+  await order(page).selectOption("My own order");
+  await expect(names(page)).toHaveText(["Lamp", "Organ", "Synth", "Radio"]);
+  await choose(page, "Organ", "Radio");
+  await expect(names(page)).toHaveText(["Organ", "Radio"]);
+  await button(card(page, "Radio"), "Radio").focus();
+  await button(card(page, "Radio"), "Move Radio earlier").click();
+  await choose(page, "Organ", "Radio");
+  await expect(names(page)).toHaveText(["Lamp", "Radio", "Organ", "Synth"]);
+
+  // While several are changed, a press only selects.
+  await button(projects(page), "More for projects").click();
+  await button(projects(page), "Bulk edit…").click();
+  await expect(card(page, "Synth")).not.toHaveAttribute("draggable");
+
+  // Hub opens with it the next time, and a new project comes last.
+  also(d, { title: "Aerial" });
+  await page.reload();
+  await goTo(page, "Projects");
+  await expect(order(page)).toHaveValue("own");
+  await expect(names(page)).toHaveText(["Lamp", "Radio", "Organ", "Synth", "Aerial"]);
+});
+
+test("a broken memory of the order leaves the page as it starts (B235)", async ({ page }) => {
+  const d = await desk();
+  synth(d);
+  await page.addInitScript(() =>
+    localStorage.setItem("hub.projects.v1", JSON.stringify({ order: "constructor", own: [1] })),
+  );
+  await open(page, d);
+  await goTo(page, "Projects");
+  await expect(order(page)).toHaveValue("waits");
+  await expect(names(page)).toHaveText(["Synth", "Radio"]);
+});
+
+test("the buttons that move a card are in sight where nothing can hover (B235)", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const d = await desk();
+  synth(d);
+  await open(page, d, { width: 390, height: 800 });
+  await goTo(page, "Projects");
+  await order(page).selectOption("My own order");
+  const later = button(card(page, "Synth"), "Move Synth later");
+  await expect(later).toBeVisible();
+  await expect(card(page, "Synth").locator(".project-card-moves")).toHaveCSS("opacity", "1");
+  await later.tap();
+  await expect(names(page)).toHaveText(["Radio", "Synth"]);
+  await context.close();
 });

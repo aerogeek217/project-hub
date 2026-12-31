@@ -1,44 +1,27 @@
 import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
-import { change, type Fields, type Project } from "../../packages/contracts";
-import { display, labelIds } from "../../packages/contracts/preferences";
+import { change, type Project } from "../../packages/contracts";
+import { display } from "../../packages/contracts/preferences";
 import type { ChosenFolder, ProjectsResult } from "../../packages/contracts/projects";
-import { details } from "../../packages/core";
 import { classify } from "../../packages/core/discovery";
-import {
-  changedIn,
-  type FieldName,
-  fieldNames,
-  fieldText,
-} from "../../packages/core/projectFields";
+import { fieldsFrom, sameTyped, type Typed } from "../../packages/core/projectFields";
 import { folderIs, labelsIn, swapLabels } from "../../packages/core/projectFolder";
 import { notBack } from "../../packages/core/projectRemoval";
-import { Artwork, type DraftCover, prepareCover } from "./Artwork";
+import type { DraftCover } from "./Artwork";
 import { askProjects, submit, wholeProjects } from "./catalog";
 import { FolderStart } from "./FolderStart";
-import { Labels } from "./Labels";
 import { locationMessages } from "./Locations";
+import { CoverField, keyHelp, ProjectField } from "./ProjectField";
 import type { PutBack } from "./RemovedProjects";
-import { Config, Options } from "./Settings";
-import { type DetailName, SuggestDetails } from "./SuggestDetails";
+import { Config } from "./Settings";
+import { SuggestDetails } from "./SuggestDetails";
 import { SureDialog } from "./SureDialog";
-import { saveFields } from "./saveFields";
+import { notSaved } from "./saveFields";
 import { showDialog } from "./showDialog";
 
-const errors = {
-  conflict: "This project keeps changing, so nothing was saved. Try again.",
-  invalid:
-    "Check the date, the labels and the issue prefix. You can add up to 32 different labels of up to 80 characters each. An issue prefix has 2 to 6 letters or digits and starts with a letter.",
-  taken: "Another project uses this issue prefix or has used it before. Choose a different one.",
-  storage:
-    "Nothing was saved. Check what you typed and make sure there's enough free disk space, then try again.",
-  gone: "This project is no longer in Hub, so nothing was saved. You can still copy what you typed.",
-};
-const takenMaybeRemoved =
-  "Another project uses this issue prefix or has used it before. It may be one you removed. Choose a different prefix.";
 /** What Hub fills in from a folder. Where it recognises nothing it suggests no category. */
 const nothingFilled = { title: "", category: "" };
+/** The window for a new project (B145). One that is there has its Edit tab for that (B235). */
 export function Editor({
-  project: current,
   title: suggested,
   close,
   saved,
@@ -46,7 +29,6 @@ export function Editor({
   putBack,
   removed,
 }: {
-  project?: Project;
   /** A title to start from, such as a harness session name. Nothing else is copied. */
   title?: string;
   close: () => void;
@@ -59,60 +41,27 @@ export function Editor({
   removed: boolean;
 }) {
   const prefs = useContext(Config);
-  // The project as it was when the form opened. Only what the owner changed since is written (B134).
-  const [p] = useState(current);
-  /** The same, or what is there by now where they were asked about it. */
-  const [base, setBase] = useState(() => p && details(p));
-  /** What someone else changed too, to something else. */
-  const [clash, setClash] = useState<{ now: Fields; mine: Fields; names: FieldName[] }>();
   /** What the owner wants to go on with, while Hub asks whether what they typed may be lost. */
   const [asks, ask] = useState<{ then: () => void }>();
-  const form = useRef<HTMLFormElement>(null);
-  const first = useRef<Fields>(undefined);
-  /** The project as it was when they were asked, which the page may not have yet. */
-  const read = useRef<Project>(undefined);
-  const question = useRef<HTMLDivElement>(null);
-  const asked = clash?.now;
-  useEffect(() => {
-    // It is below everything else, so the owner is taken there.
-    if (!asked) return;
-    // With the buttons below it, as far as there is room.
-    form.current?.scrollIntoView({ block: "end" });
-    question.current?.focus();
-  }, [asked]);
-  const [categories, setCategories] = useState(
-    p?.categories.map((id) => display(prefs.categories, id)).join(", ") ?? "",
-  );
-  const [tags, setTags] = useState(p?.tags.map((id) => display(prefs.tags, id)).join(", ") ?? "");
-  const ref = useRef<HTMLDialogElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [cover, setCover] = useState(p?.cover);
-  const [draft, setDraft] = useState<DraftCover>();
-  async function choose(file: File) {
-    setBusy(true);
-    setError("");
-    try {
-      const next = await prepareCover(file);
-      setDraft(next);
-      setCover(next.digest);
-    } catch {
-      setError(
-        "Hub can't use this picture. Choose a PNG, JPEG or WebP file of up to 8 MB and 24 megapixels, with no side longer than 10,000 pixels.",
-      );
-    } finally {
-      setBusy(false);
-    }
+  const [typed, retype] = useState<Typed>(() => ({
+    ...{ title: suggested ?? "", key: "", brief: "", nextAction: "", resumeConditions: "" },
+    ...{ status: prefs.defaultStatus, priority: prefs.defaultPriority },
+    ...{ revisitDate: "", categories: "", tags: "", cover: undefined },
+  }));
+  /** What is in the form before the owner has done anything to it. */
+  const first = useRef(typed);
+  /** The same as it is now, for a folder that takes them a while to choose. */
+  const newest = useRef(typed);
+  function put(patch: Partial<Typed>) {
+    newest.current = { ...newest.current, ...patch };
+    retype(newest.current);
   }
-  const [title, setTitle] = useState(p?.title ?? suggested ?? "");
-  /** Counts what is typed, since the suggestions go by what the fields hold. */
-  const [, retype] = useState(0);
+  const ref = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState<DraftCover>();
   const [folder, setFolder] = useState<ChosenFolder>();
   const [fresh, setFresh] = useState(false);
   /** What Hub put into the form from the folder and the owner has left alone, so it goes with that. */
   const filled = useRef(nothingFilled);
-  /** The two as they are now, for a folder that takes the owner a while to choose. */
-  const mine = useRef({ title, categories });
-  mine.current = { title, categories };
   const folderAsks = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
   const undecided = !!folder && folderIs(folder) === "removed" && !fresh;
@@ -123,62 +72,40 @@ export function Editor({
   const [trouble, setTrouble] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef({ body: "", id: "" });
-  function typed(): Fields {
-    const data = new FormData(form.current ?? undefined);
-    const text = (name: FieldName) => String(data.get(name) ?? "");
-    return {
-      cover,
-      title,
-      status: text("status"),
-      priority: text("priority"),
-      categories: labelIds(prefs.categories, text("categories")),
-      tags: labelIds(prefs.tags, text("tags")),
-      brief: text("brief"),
-      nextAction: text("nextAction"),
-      resumeConditions: text("resumeConditions"),
-      revisitDate: text("revisitDate") || null,
-      key: text("key").trim() || undefined,
-    };
-  }
   useEffect(() => {
     showDialog(ref.current);
     ref.current?.querySelector<HTMLInputElement>("input[required]")?.focus();
-    first.current = typed();
   }, []);
   /** Closes, and asks first when something typed would be lost with it. */
   function leave(then = close) {
     if (busy) return;
-    if (JSON.stringify(typed()) === JSON.stringify(first.current)) then();
+    if (sameTyped(typed, first.current)) then();
     else ask({ then });
   }
   /** Fills in what Hub has read, where the owner has nothing of their own. */
   function fill(next: typeof nothingFilled) {
     const had = filled.current;
-    const now = mine.current;
+    const now = newest.current;
     const title = !now.title.trim() || now.title === had.title ? next.title : "";
-    if (title || had.title) setTitle(title);
+    if (title || had.title) put({ title });
     const labels = labelsIn(now.categories);
     const own = labels.filter((one) => one !== had.category);
     const free = !labels.length || own.length < labels.length;
     const category = free && !own.includes(next.category) ? next.category : "";
-    setCategories(swapLabels(now.categories, [had.category], category ? [category] : []));
+    put({
+      categories: swapLabels(now.categories, [had.category], category ? [category] : []),
+    });
     filled.current = { title, category };
     // None of it is theirs, so nothing they typed is lost when they leave.
-    first.current &&= {
-      ...first.current,
-      title: title || (suggested ?? ""),
-      categories: labelIds(prefs.categories, category),
-    };
+    first.current = { ...first.current, title: title || (suggested ?? ""), categories: category };
   }
   /** What they type is theirs from then on, also when it is what Hub had put there. */
-  function typeTitle(next: string) {
-    filled.current = { ...filled.current, title: "" };
-    setTitle(next);
-  }
-  function chooseCategories(next: string) {
-    if (!labelsIn(next).includes(filled.current.category))
+  function type(patch: Partial<Typed>) {
+    const had = filled.current;
+    if (patch.title !== undefined) filled.current = { ...filled.current, title: "" };
+    if (patch.categories !== undefined && !labelsIn(patch.categories).includes(had.category))
       filled.current = { ...filled.current, category: "" };
-    setCategories(next);
+    put(patch);
   }
   function start(next: ChosenFolder, anew = false) {
     held.current = next.id;
@@ -238,45 +165,13 @@ export function Editor({
       () => setTrouble(notBack(title)),
     );
   }
-  /** What a field holds, and another text for it, as suggestions need them (B146). */
-  function holds(name: DetailName) {
-    if (name === "categories") return categories;
-    if (name === "tags") return tags;
-    const field = form.current?.elements.namedItem(name);
-    return field && "value" in field ? String(field.value) : (p?.[name] ?? "");
-  }
-  function write(name: DetailName, value: string) {
-    const field = form.current?.elements.namedItem(name);
-    if (name === "categories") setCategories(value);
-    else if (name === "tags") setTags(value);
-    else if (field && "value" in field) field.value = value;
-  }
-  /** Takes over what is there now where they were asked, and keeps the rest of what they typed. */
-  function takeTheirs() {
-    if (!clash) return;
-    const { now, names } = clash;
-    for (const name of names) {
-      const field = form.current?.elements.namedItem(name);
-      if (name === "title") typeTitle(now.title);
-      else if (name === "cover") {
-        setDraft(undefined);
-        setCover(now.cover);
-      } else if (name === "categories" || name === "tags") write(name, fieldText(prefs, now, name));
-      else if (field && "value" in field) field.value = now[name] ?? "";
-    }
-    setClash(undefined);
-    form.current?.querySelector<HTMLElement>("button[type=submit]")?.focus();
-  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
     if (undecided) return folderAsks.current?.focus();
-    const fields = typed();
+    const fields = fieldsFrom(prefs, typed);
     setError("");
     setTrouble("");
-    if (base && current) return void saveChanges(base, current, fields);
-    // It went out of Hub while the owner had it open, and this is no new project.
-    if (base) return setError(errors.gone);
     const body = JSON.stringify([fields, from?.id]);
     if (retry.current.body !== body) retry.current = { body, id: crypto.randomUUID() };
     const parsed = change.safeParse({
@@ -285,7 +180,7 @@ export function Editor({
       expectedRevision: 0,
       fields,
     });
-    if (!parsed.success) return setError(errors.invalid);
+    if (!parsed.success) return setError(notSaved.invalid);
     await sending(async () => {
       const jpeg = draft?.jpeg;
       const response = from
@@ -295,9 +190,8 @@ export function Editor({
       else if (response) setError(said(response));
     });
   }
-  /** A prefix that no page shows can be that of a project they removed. */
-  const said = ({ reason, why }: { reason: keyof typeof errors; why?: string | undefined }) =>
-    why ?? (reason === "taken" && removed ? takenMaybeRemoved : errors[reason]);
+  const said = ({ reason, why }: { reason: keyof typeof notSaved; why?: string | undefined }) =>
+    why ?? notSaved[reason === "taken" && removed ? "maybeRemoved" : reason];
   /** What came of a project that starts from a folder, unless that is about the folder itself. */
   function started(reply: ProjectsResult) {
     if (reply.type === "started") return reply.result;
@@ -309,29 +203,8 @@ export function Editor({
       // Another project got it in the meantime. What the owner typed stays, and so does the title.
       setFolder(reply.folder);
       setFresh(false);
-    } else setError((reply.type === "error" && reply.why) || errors.storage);
+    } else setError((reply.type === "error" && reply.why) || notSaved.storage);
     return undefined;
-  }
-  async function saveChanges(opened: Fields, latest: Project, mine: Fields) {
-    const changed = changedIn(opened, mine);
-    // Labels that Hub shows by another name by now read as others, though nobody touched them.
-    for (const name of ["categories", "tags"] as const)
-      if (!clash && first.current?.[name].join() === mine[name].join()) delete changed[name];
-    await sending(async () => {
-      const response = await saveFields(
-        opened,
-        read.current && read.current.revision > latest.revision ? read.current : latest,
-        changed,
-        changed.cover ? draft?.jpeg : undefined,
-      );
-      if (response.ok) return saved(response.project);
-      if (response.reason !== "clash") return setError(said(response));
-      read.current = response.now;
-      const now = details(response.now);
-      // They have seen it now, so the next save writes over it.
-      setBase({ ...opened, ...Object.fromEntries(response.names.map((n) => [n, now[n]])) });
-      setClash({ now, mine, names: response.names });
-    });
   }
   async function sending(
     send: () => Promise<void>,
@@ -349,6 +222,7 @@ export function Editor({
       setBusy(false);
     }
   }
+  const field = { typed, type };
   return (
     <dialog
       ref={ref}
@@ -367,16 +241,9 @@ export function Editor({
       }}
       aria-labelledby="editor-title"
     >
-      <form
-        onSubmit={save}
-        ref={form}
-        onInput={() => {
-          retype((n) => n + 1);
-          if (clash) setClash({ ...clash, mine: typed() });
-        }}
-      >
-        <h2 id="editor-title">{p ? "Edit project" : "New project"}</h2>
-        {!p && wholeProjects() && (
+      <form onSubmit={save}>
+        <h2 id="editor-title">New project</h2>
+        {wholeProjects() && (
           <FolderStart
             folder={folder}
             fresh={fresh}
@@ -390,145 +257,42 @@ export function Editor({
             startFresh={() => folder && start(folder, true)}
           />
         )}
-        <div className="cover-editor">
-          <Artwork id={p?.id} title={title} cover={cover} draft={draft} />
-          <div>
-            <input
-              type="file"
-              ref={fileInput}
-              hidden
-              aria-label="Project cover"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) void choose(file);
-              }}
-            />
-            <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}>
-              {cover ? "Replace cover" : "Choose cover"}
-            </button>
-            {cover && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setDraft(undefined);
-                  setCover(undefined);
-                  setError("");
-                }}
-              >
-                Remove cover
-              </button>
-            )}
-            <small>PNG, JPEG or WebP, up to 8 MB</small>
-          </div>
-        </div>
-        <label>
-          Title
-          <input
-            value={title}
-            required
-            maxLength={160}
-            onChange={(e) => typeTitle(e.target.value)}
-            placeholder="Give your project a name"
-          />
-        </label>
-        <label>
-          Issue prefix
-          <input
-            name="key"
-            defaultValue={p?.key}
-            maxLength={6}
-            autoComplete="off"
-            spellCheck={false}
-            pattern="[A-Za-z][A-Za-z0-9]{1,5}"
-            placeholder={p ? undefined : "Suggested from the title"}
-            aria-describedby="key-help"
-          />
-          <small id="key-help">
-            Issues here are called {p?.key ?? "PS"}-12, for example. If you change the prefix, the
-            old one still works.
-          </small>
-        </label>
+        <CoverField
+          title={typed.title}
+          cover={typed.cover}
+          draft={draft}
+          busy={busy}
+          wait={setBusy}
+          choose={(picture) => {
+            setDraft(picture);
+            put({ cover: picture?.digest });
+          }}
+          problem={setError}
+        />
+        <ProjectField name="title" {...field} hint="Give your project a name" />
+        <ProjectField name="key" {...field} hint="Suggested from the title" help={keyHelp()} />
         <div className="pair">
-          <label>
-            Status
-            <select name="status" defaultValue={p?.status ?? prefs.defaultStatus}>
-              <Options rows={prefs.statuses} />
-            </select>
-          </label>
-          <label>
-            Priority
-            <select name="priority" defaultValue={p?.priority ?? prefs.defaultPriority}>
-              <Options rows={prefs.priorities} />
-            </select>
-          </label>
+          <ProjectField name="status" {...field} />
+          <ProjectField name="priority" {...field} />
         </div>
-        {/* Not beside the question what to keep, which has its own two texts. */}
-        <div hidden={!!clash}>
-          <SuggestDetails
-            projectId={p?.id}
-            folder={from?.id}
-            chosen={folder?.id}
-            title={title}
-            read={holds}
-            write={write}
-          />
-        </div>
+        <SuggestDetails
+          folder={from?.id}
+          chosen={folder?.id}
+          title={typed.title}
+          read={(name) => newest.current[name]}
+          write={(name, value) => type({ [name]: value })}
+        />
         <div className="pair">
-          <Labels
-            name="categories"
-            label="Categories"
-            rows={prefs.categories}
-            value={categories}
-            change={chooseCategories}
-          />
-          <Labels name="tags" label="Tags" rows={prefs.tags} value={tags} change={setTags} />
+          <ProjectField name="categories" {...field} />
+          <ProjectField name="tags" {...field} />
         </div>
-        <label>
-          Description
-          <textarea name="brief" maxLength={16000} defaultValue={p?.brief} />
-        </label>
-        <label>
-          Next action
-          <input name="nextAction" maxLength={1000} defaultValue={p?.nextAction} />
-        </label>
+        <ProjectField name="brief" {...field} />
+        <ProjectField name="nextAction" {...field} />
         <div className="pair">
-          <label>
-            Resume when
-            <input name="resumeConditions" maxLength={2000} defaultValue={p?.resumeConditions} />
-          </label>
-          <label>
-            Reminder date
-            <input name="revisitDate" type="date" defaultValue={p?.revisitDate ?? ""} />
-          </label>
+          <ProjectField name="resumeConditions" {...field} />
+          <ProjectField name="revisitDate" {...field} />
         </div>
         {error && <p role="alert">{error}</p>}
-        {clash && (
-          <div role="alert" className="editor-clash" tabIndex={-1} ref={question}>
-            <p>
-              {clash.names.length === 1 ? "This has" : "These have"} changed while you were editing,
-              so nothing is saved yet. What you typed is still here.
-            </p>
-            <dl>
-              {clash.names.map((name) => (
-                <div key={name}>
-                  <dt>{fieldNames[name]}</dt>
-                  <dd>
-                    Now: <bdi>{fieldText(prefs, clash.now, name) || "nothing"}</bdi>
-                  </dd>
-                  <dd>
-                    Yours: <bdi>{fieldText(prefs, clash.mine, name) || "nothing"}</bdi>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <button type="button" className="soft" disabled={busy} onClick={takeTheirs}>
-              Use latest version
-            </button>
-          </div>
-        )}
         <footer>
           <button type="button" onClick={() => leave()} disabled={busy}>
             Cancel
@@ -536,7 +300,7 @@ export function Editor({
           <button
             type="submit"
             className="primary"
-            disabled={busy || (!title.trim() && !undecided)}
+            disabled={busy || (!typed.title.trim() && !undecided)}
             aria-disabled={undecided}
             onClick={(e) => {
               if (!undecided) return;
@@ -544,13 +308,7 @@ export function Editor({
               folderAsks.current?.focus();
             }}
           >
-            {busy && !choosing
-              ? "Saving…"
-              : clash
-                ? "Keep my version"
-                : p
-                  ? "Save changes"
-                  : "Create project"}
+            {busy && !choosing ? "Saving…" : "Create project"}
           </button>
         </footer>
       </form>

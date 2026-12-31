@@ -38,7 +38,8 @@ export function windowOf(h: RemovedHub, dir: string) {
   const shortcuts = shortcutSession(dir, store.get);
   const methods: Record<Method, (caller: Caller, ...args: never[]) => unknown> = {
     preferences: (caller, input) => definitionsReply(caller, store, input),
-    save: (caller, input, jpeg) => saveReply(() => store.save(input, jpeg, caller.name)),
+    save: (caller, input, jpeg) =>
+      saveReply(() => store.save(input, jpeg, caller.name), caller.name),
     cover: (_caller, id, key) => store.cover(id, key),
     planning: (caller) => planningReply(caller, store),
     plan: (caller, input) => planReply(caller, store, input),

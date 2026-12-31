@@ -9,6 +9,7 @@ import {
   type SyncOffer,
   type SyncState,
   sentWords,
+  syncShort,
   syncWords,
 } from "../packages/core/syncShown";
 import { RequirementDesk } from "./fixtures/requirements-desk";
@@ -232,4 +233,28 @@ test("the window says what gets sent, without what there is none of (PH-23, S04)
   expect(placesWords(offer({ places: 3 }))).toBe(
     "3 texts seem to have a folder path or an address in them.",
   );
+});
+
+test("a card says how a project syncs in a few words, and what needs the owner stands out (B235)", () => {
+  const unsaved = { id: 1, projectId: "p", at: at.toISOString(), says: "You wrote a note." };
+  const short = (state: SyncState, n = 0) => {
+    const rows = Array.from({ length: n }, (_, id) => ({ ...unsaved, id, unsure: false }));
+    const { tone, text } = syncShort({ state, unsaved: rows as never });
+    return `${tone}: ${text}`;
+  };
+  expect(short({ is: "current" })).toBe("calm: Up to date");
+  expect(short({ is: "sending" })).toBe("calm: Syncing…");
+  expect(short({ is: "sending", percent: 64 })).toBe("calm: Syncing… 64%");
+  // The switch in the Details says that it is off by itself. A card has none, so it says so.
+  expect(short({ is: "off" })).toBe("calm: This computer only");
+  expect(short({ is: "off", failed: "The server is full." })).toBe("wait: Not synced");
+  expect(short({ is: "away", computer: "Laptop" })).toBe("calm: Only on Laptop");
+  expect(short({ is: "offline" })).toBe("wait: No connection");
+  expect(short({ is: "stopped", text: "Two projects have this prefix." })).toBe(
+    "wait: Sync stopped",
+  );
+  // What never got to the server is lost unless the owner looks, also where all else is fine.
+  expect(short({ is: "current" }, 1)).toBe("wait: 1 unsaved change");
+  expect(short({ is: "current" }, 2)).toBe("wait: 2 unsaved changes");
+  expect(short({ is: "offline" }, 2)).toBe("wait: No connection");
 });

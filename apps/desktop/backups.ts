@@ -297,6 +297,12 @@ export function backupDesk({
       return { ...(await state()), ...came };
     },
     save: () => save("manual"),
+    /** Where backups are, for what Hub keeps to itself (PH-186). One that isn't there now is left out. */
+    async places() {
+      const all = [usual, ...(set.folder ? [set.folder] : []), ...set.earlier];
+      const there = await Promise.all(all.map(isThere));
+      return all.filter((_, i) => there[i]);
+    },
     /** One a day, wherever the ones of today are. */
     async daily() {
       if (hasToday([usual])) return;

@@ -18,6 +18,9 @@ export async function metadata(response: Response, limit = 131072) {
     await reader.cancel();
   }
 }
+/** Whether fetch refused a redirect, which is how GitHub answers for a renamed repository. */
+export const redirected = (error: unknown) =>
+  error instanceof Error && error.cause instanceof Error && /redirect/i.test(error.cause.message);
 export async function github(input: string, request: typeof fetch = fetch) {
   const repo = repoName.parse(input);
   try {
@@ -47,8 +50,8 @@ export async function github(input: string, request: typeof fetch = fetch) {
       stars: data.stargazers_count,
       at: new Date().toISOString(),
     });
-  } catch {
-    return "offline";
+  } catch (error) {
+    return redirected(error) ? "denied" : "offline";
   }
 }
 

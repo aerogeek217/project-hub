@@ -87,7 +87,7 @@ test("demo works offline after loading", async ({ page, context }) => {
   await context.setOffline(true);
   await page.getByRole("searchbox").fill("filter");
   await expect(cards).toHaveCount(1);
-  await page.getByRole("button", { name: "Details of Pocket Synth" }).click();
+  await page.getByRole("button", { name: "Pocket Synth", exact: true }).click();
   await expect(view(page)).toContainText("oscillator");
   await page.keyboard.press("Escape");
   await expect(view(page)).toHaveCount(0);
@@ -138,16 +138,15 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.getByLabel("Title").fill("Studio clock");
   await page.getByRole("button", { name: "Create project" }).click();
   await openProject(page, "Studio clock");
-  await page.getByRole("button", { name: "Edit project" }).click();
+  await projectLink(page, "Edit");
   await page.getByLabel("Title").fill("Workshop clock");
   await page.getByLabel("Categories", { exact: true }).fill("Electronics, Art");
   await page.getByLabel("Tags", { exact: true }).fill("brass, led");
-  await page.getByRole("dialog").getByLabel("Status").selectOption("Paused");
-  await page.getByRole("dialog").getByLabel("Next action").fill("Buy parts");
+  await page.getByLabel("Next action").fill("Buy parts");
   await page.screenshot({ path: "test-results/editor.png" });
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(view(page)).toHaveAccessibleName("Workshop clock");
+  await view(page).getByRole("combobox", { name: "Status" }).selectOption("Paused");
   await page.reload();
   await goTo(page, "Projects");
   await openProject(page, "Workshop clock");
@@ -173,7 +172,7 @@ test("keyboard search and labels find a project, and its card has the focus agai
   await page.getByRole("combobox", { name: "Priority" }).selectOption("Normal");
   await expect(page.getByRole("button", { name: "Filter (3)" })).toBeVisible();
   await expect(cards).toHaveCount(1);
-  const details = page.getByRole("button", { name: "Details of Pocket Synth" });
+  const details = page.getByRole("button", { name: "Pocket Synth", exact: true });
   await details.press("Enter");
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
   await page.keyboard.press("Escape");
@@ -211,13 +210,16 @@ test("reject non-images and preview, persist, replace and remove a cover", async
   await openProject(page, "My radio");
   await expect(cover).toHaveJSProperty("naturalHeight", 480);
   const original = await cover.getAttribute("src");
-  await page.getByRole("button", { name: "Edit project", exact: true }).click();
+  await projectLink(page, "Edit");
   await file.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: replacement });
   await page.getByText("Save changes").click();
+  await projectLink(page, "Details");
   await expect(cover).not.toHaveAttribute("src", original ?? "");
-  await page.getByRole("button", { name: "Edit project", exact: true }).click();
+  await projectLink(page, "Edit");
   await page.getByText("Remove cover").click();
   await page.getByText("Save changes").click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await projectLink(page, "Details");
   await expect(cover).toHaveCount(0);
   await page.reload();
   await openProject(page, "My radio");
@@ -245,7 +247,7 @@ test("many projects are searched beyond the first cards, and a missing cover sho
   await expect(cards).toHaveCount(60);
   await page.getByRole("searchbox").fill("radio 59");
   await expect(cards).toHaveCount(1);
-  await page.getByRole("button", { name: "Details of Radio 59" }).click();
+  await page.getByRole("button", { name: "Radio 59", exact: true }).click();
   await expect(view(page)).toHaveAccessibleName("Radio 59");
   await expect(view(page).locator(".monogram")).toHaveText("R5");
 });
@@ -842,11 +844,12 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await project.getByLabel("Public GitHub repository").fill("demo/sample");
   await click("Link this repository");
   await expect(project.getByText(/Hub read this from GitHub/)).toBeVisible();
-  await click("Edit project");
+  await projectLink(page, "Edit");
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: "manual.png", mimeType: "image/png", buffer: replacement });
   await click("Save changes");
+  await projectLink(page, "Details");
   await expect(cover).not.toHaveAttribute("src", original ?? "");
   await goTo(page, "Projects");
   await findProjects(page);
@@ -904,6 +907,7 @@ test("what Tools & runs and named launches left stays, and nothing leads to them
     await expect(said.getByText(words, { exact: true })).toHaveCount(1);
   await expect(projectLinks(page).getByRole("link")).toHaveText([
     "Details",
+    "Edit",
     "Docs (0)",
     "History",
     "Epics",
@@ -1095,7 +1099,7 @@ test("folder selection preserves broader assignments through overrides and atomi
   await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText("Desk Lamp");
-  await click("Details of Desk Lamp");
+  await click("Desk Lamp");
   await expect(view(page).getByRole("region", { name: "About this project" })).toContainText(
     "Electronics",
   );
@@ -1214,7 +1218,7 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await page
     .getByRole("combobox", { name: "Category", exact: true })
     .selectOption({ label: "Programs" });
-  await click("Details of Orbit Planner");
+  await click("Orbit Planner");
   const about = view(page).getByRole("region", { name: "About this project" });
   await expect(about).toContainText("Imported");
   const programs = about.locator("li", { hasText: "Programs" });
@@ -1512,9 +1516,9 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await page.getByLabel("Title").fill("Markdown clock");
   await page.getByRole("button", { name: "Create project" }).click();
   await openProject(page, "Markdown clock");
-  await page.getByRole("button", { name: "Edit project" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog
+  await projectLink(page, "Edit");
+  const form = view(page).getByRole("form", { name: "Edit project" });
+  await form
     .getByLabel("Description")
     .fill(
       [
@@ -1530,9 +1534,10 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
         "![pixel](http://example.invalid/p.png)",
       ].join("\n"),
     );
-  await dialog.getByLabel("Next action").fill("Order the **escapement**");
+  await form.getByLabel("Next action").fill("Order the **escapement**");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(form).toContainText("Saved");
+  await projectLink(page, "Details");
   const brief = view(page).locator(".project-about .md.brief");
   await expect(brief.getByRole("heading", { name: "Markdown clock" })).toBeVisible();
   await expect(brief.locator("b", { hasText: "brass" })).toBeVisible();
@@ -1599,7 +1604,7 @@ test("Details leads to the issues of a project and to its epics, and closes back
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
   await expect(
-    projects(page).getByRole("button", { name: "Details of Pocket Synth" }),
+    projects(page).getByRole("button", { name: "Pocket Synth", exact: true }),
   ).toBeFocused();
 });
 
@@ -1674,7 +1679,7 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await expect(issue(page)).toContainText("Copied sc-1-gear-train");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("sc-1-gear-train");
   await openProject(page, "Studio clock");
-  await click("Edit project");
+  await projectLink(page, "Edit");
   await page.getByLabel("Issue prefix").fill("clk");
   await click("Save changes");
   await expect(d.locator(".project-bar .prefix")).toHaveText("CLK");
@@ -1794,7 +1799,7 @@ test("project Back stays in reach while scrolling and returns to the card (B30)"
   await page.goto("/");
   await openProject(page, "Pocket Synth");
   const d = view(page);
-  const card = projects(page).getByRole("button", { name: "Details of Pocket Synth" });
+  const card = projects(page).getByRole("button", { name: "Pocket Synth", exact: true });
   const back = d.getByRole("button", { name: "Back", exact: true });
   await expect(d.getByRole("heading", { level: 1, name: "Pocket Synth" })).toBeFocused();
   await page.screenshot({ path: "test-results/overview.png" });
@@ -1819,7 +1824,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
   const inbox = entry(page, "Inbox");
   const list = projects(page);
-  const synth = list.getByRole("button", { name: "Details of Pocket Synth" });
+  const synth = list.getByRole("button", { name: "Pocket Synth", exact: true });
   // Hub opens on the Inbox and leaves focus alone. The demo's sample question and check are counted in amber.
   await expect(view(page)).toHaveAccessibleName("Inbox");
   await expect(inbox).toHaveAttribute("aria-current", "page");
@@ -1947,7 +1952,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   // Narrow windows keep one column, under the menu and the top bar.
   await page.setViewportSize({ width: 360, height: 740 });
   await goTo(page, "Projects");
-  await list.getByRole("button", { name: "Details of Macro Pad" }).click();
+  await list.getByRole("button", { name: "Macro Pad", exact: true }).click();
   await expect(view(page)).toHaveAccessibleName("Macro Pad");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/shell-narrow.png" });
@@ -2619,7 +2624,7 @@ test("one change to several projects saves each with a revision check, (B33)", a
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const paused = page.locator(".project-card", { hasText: "Paused" });
-  await expect(paused).toHaveText([/^Desk/, /^Lamp/]);
+  await expect(paused.getByRole("heading")).toHaveText(["Desk", "Lamp"]);
   const later = await saves();
   expect(later.map((s) => [s.title, s.status, s.priority])).toEqual([
     ["Lamp", "Active", "High"],
@@ -3447,6 +3452,7 @@ test("Details leads to the rest of a project, its card counts what waits, and it
   const links = projectLinks(page);
   await expect(links.getByRole("link")).toHaveText([
     "Details",
+    "Edit",
     "Docs (0)",
     "History",
     "Epics",

@@ -13,7 +13,16 @@ import {
   suggested,
 } from "../packages/core/detailsPage";
 import { focus } from "../packages/core/focus";
-import { changedIn, clashes, fieldText, isThere } from "../packages/core/projectFields";
+import {
+  changedIn,
+  clashes,
+  editedIn,
+  fieldsFrom,
+  fieldText,
+  isThere,
+  sameTyped,
+  typedFrom,
+} from "../packages/core/projectFields";
 import { requirementRows } from "../packages/core/requirementPage";
 import { requirements } from "../packages/core/requirements";
 import { workspace } from "../packages/core/work";
@@ -129,6 +138,31 @@ test("a form writes only what the owner changed, and asks only about the same fi
   expect(clashes(opened, { nextAction: "" }, { ...opened, nextAction: "Sand it" })).toEqual([
     "nextAction",
   ]);
+});
+
+test("a form has a text for each field, and only what the owner touched is written (B235)", () => {
+  const prefs = defaults();
+  const f = {
+    ...details(new IdeaDesk(now).p),
+    ...{ categories: ["Electronics"], tags: ["Studio", "Home"], revisitDate: null, brief: "Hum" },
+  };
+  const was = typedFrom(prefs, f);
+  expect(was).toMatchObject({ tags: "Studio, Home", revisitDate: "", categories: "Electronics" });
+  expect(changedIn(f, fieldsFrom(prefs, was))).toEqual({});
+  expect(sameTyped(was, { ...was })).toBe(true);
+  const typed = { ...was, tags: "Studio", revisitDate: "2027-01-15", key: " " };
+  expect(sameTyped(was, typed)).toBe(false);
+  expect(editedIn(prefs, { ...f, key: "SY" }, { ...was, key: "SY" }, typed)).toEqual({
+    ...{ tags: ["Studio"], revisitDate: "2027-01-15", key: undefined },
+  });
+  // Settings has another name for a label since the form opened. That is no change of the owner's.
+  const renamed = {
+    ...prefs,
+    categories: prefs.categories.map((one) =>
+      one.id === "Electronics" ? { ...one, name: "Circuits" } : one,
+    ),
+  };
+  expect(editedIn(renamed, f, was, { ...was, brief: "Buzz" })).toEqual({ brief: "Buzz" });
 });
 
 test("a field reads as the page says it", () => {

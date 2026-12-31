@@ -9,14 +9,12 @@ export function Labels({
   value,
   change,
   placeholder,
-  name,
 }: {
   label: string;
   rows: Definition[];
   value: string;
   change: (value: string) => void;
   placeholder?: string;
-  name?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -87,7 +85,6 @@ export function Labels({
   return (
     <div className="labels">
       <label htmlFor={id}>{label}</label>
-      {name && <input type="hidden" name={name} value={value} />}
       <div className="chipbox">
         {parts.map((s, i) => (
           <button

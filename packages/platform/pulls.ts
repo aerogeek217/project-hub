@@ -22,7 +22,7 @@ import {
   readRuns,
   sameRepo,
 } from "../core/pulls";
-import { metadata } from "./github";
+import { metadata, redirected } from "./github";
 
 /**
  * Reads pull requests from GitHub (H41, D03; ADR 0044, B67). Every request is a
@@ -73,9 +73,6 @@ function whole(response: Response, name: string) {
   const value = response.headers.get(name) ?? "";
   return /^[0-9]{1,12}$/.test(value) ? Number(value) : undefined;
 }
-/** Whether fetch refused a redirect, which is how GitHub answers for a renamed repository. */
-const redirected = (error: unknown) =>
-  error instanceof Error && error.cause instanceof Error && /redirect/i.test(error.cause.message);
 
 /**
  * When the key ends, from GitHub's header: `2027-03-22 09:00:00 UTC`, with an

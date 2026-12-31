@@ -1,4 +1,4 @@
-import { Clock, CloudOff, Monitor, TriangleAlert, X } from "lucide-react";
+import { Clock, CloudCheck, CloudOff, Monitor, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Unsaved } from "../../packages/contracts/syncing";
@@ -11,6 +11,7 @@ import {
   type SyncOffer,
   sentWords,
   staysWords,
+  syncShort,
   syncWords,
   unsavedShown,
   unsavedWords,
@@ -92,6 +93,29 @@ const icons: { [is: string]: typeof Clock } = {
   limit: Clock,
   away: Monitor,
 };
+const calm: { [is: string]: typeof Clock } = {
+  off: Monitor,
+  away: Monitor,
+  sending: RefreshCw,
+  current: CloudCheck,
+};
+/** How a project syncs, on its card (B235). It isn't there while nothing knows of sync. */
+export function SyncMark({ project }: { project: Project }) {
+  const sync = useProjectSync(project.id);
+  if (!sync) return null;
+  const { state } = sync;
+  const { tone, text } = syncShort(sync);
+  const Icon = (tone === "calm" ? calm : icons)[state.is] ?? TriangleAlert;
+  return (
+    <span className="sync-mark" data-tone={tone}>
+      <Icon size={15} aria-hidden="true" />
+      <span>
+        <span className="sr-only">Sync: </span>
+        <Named text={text} name={state.is === "away" ? state.computer : undefined} />
+      </span>
+    </span>
+  );
+}
 /** Under the menu of a project, while something about its sync isn't as usual. */
 export function SyncLine({ project }: { project: Project }) {
   const unsaved = useProjectSync(project.id)?.unsaved ?? [];

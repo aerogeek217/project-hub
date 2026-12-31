@@ -1,4 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Project } from "../packages/contracts";
+import type { Location } from "../packages/contracts/locations";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, sideways } from "./fixtures/idea-page";
 import { pane } from "./fixtures/inbox";
@@ -11,6 +13,7 @@ import {
   openPart,
   openProject,
   projectLink,
+  projectLinks,
   projects,
   view,
 } from "./fixtures/nav";
@@ -190,7 +193,12 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
   await expect(status).toHaveValue("Paused");
 });
 
-test("Edit project saves what the owner changed, whatever else was written meanwhile (B60, B134)", async ({
+/** The form on the Edit tab of the open project (B235). */
+const editing = (page: Page) => view(page).getByRole("form", { name: "Edit project" });
+const editTab = (page: Page) => projectLinks(page).getByRole("link", { name: /^Edit/ });
+const saveLine = (page: Page) => editing(page).locator(".edit-acts [role=status]");
+
+test("Edit saves what the owner changed, whatever else was written meanwhile (B60, B134, B235)", async ({
   page,
 }) => {
   const d = await desk();
@@ -198,31 +206,37 @@ test("Edit project saves what the owner changed, whatever else was written meanw
   d.claim(id, -8);
   await open(page, d);
   await openProject(page);
-  await button(view(page), "Edit project").click();
-  const form = page.getByRole("dialog", { name: "Edit project" });
-  await form.getByLabel("Status").selectOption("Paused");
+  await projectLink(page, "Edit");
+  await expect(editTab(page)).toHaveAttribute("aria-current", "page");
+  const form = editing(page);
+  await form.getByLabel("Priority").selectOption("High");
   await form.getByLabel("Description").fill("A synth that fits in a coat pocket");
+  await expect(editTab(page)).toHaveText("Edit (not saved)");
   // An agent reports, and another field is changed in another window.
   reports(d, id, "Measured it");
   changes(d, { nextAction: "Order the knobs" });
   await button(form, "Save changes").click();
-  await expect(form).toHaveCount(0);
+  await expect(saveLine(page)).toHaveText("Saved");
+  await expect(editTab(page)).toHaveText("Edit");
   expect(d.p).toMatchObject({
-    ...{ status: "Paused", brief: "A synth that fits in a coat pocket" },
-    ...{ nextAction: "Order the knobs" },
+    ...{ priority: "High", brief: "A synth that fits in a coat pocket" },
+    ...{ nextAction: "Order the knobs", status: "Active" },
   });
+  // The form has what was written meanwhile, and the owner is still in it.
+  await expect(form.getByLabel("Next action")).toHaveValue("Order the knobs");
+  await projectLink(page, "Details");
   await expect(view(page)).toContainText("A synth that fits in a coat pocket");
   await expect(view(page)).toContainText("Order the knobs");
 });
 
-test("the form asks only when the same field has changed, and shows both (B60, B134)", async ({
+test("Edit asks only when the same field has changed, and shows both (B60, B134, B235)", async ({
   page,
 }) => {
   const d = await desk();
   await open(page, d, { width: 1280, height: 740 });
   await openProject(page);
-  await button(view(page), "Edit project").click();
-  const form = page.getByRole("dialog", { name: "Edit project" });
+  await projectLink(page, "Edit");
+  const form = editing(page);
   const next = form.getByLabel("Next action");
   await next.fill("Order the caps");
   await form.getByLabel("Resume when").fill("When they are here");
@@ -232,10 +246,14 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   await expect(asks).toContainText("This has changed while you were editing");
   await expect(asks).toContainText("Now: Sand the case");
   await expect(asks).toContainText("Yours: Order the caps");
+  await expect(asks).toBeFocused();
   await expect(asks).toBeInViewport({ ratio: 1 });
   await expect(button(form, "Keep my version")).toBeInViewport({ ratio: 1 });
-  // Nothing was written, and nothing typed is lost.
+  // Nothing was written, and nothing typed is lost, also after a look elsewhere.
   expect(d.p.nextAction).toBe("Sand the case");
+  await projectLink(page, "History");
+  await projectLink(page, "Edit");
+  await expect(asks).toContainText("Now: Sand the case");
   await expect(next).toHaveValue("Order the caps");
   await button(asks, "Use latest version").click();
   await expect(next).toHaveValue("Sand the case");
@@ -248,24 +266,118 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   await button(form, "Save changes").click();
   await expect(asks).toContainText("Now: Sand it twice");
   await button(form, "Keep my version").click();
-  await expect(form).toHaveCount(0);
+  await expect(saveLine(page)).toHaveText("Saved");
   expect(d.p).toMatchObject({
     ...{ nextAction: "Order the caps", resumeConditions: "When they are here" },
   });
 });
 
-test("closing a form with something typed asks once, and an untouched one just closes (B134)", async ({
+test("what is typed on Edit stays wherever the owner looks, until they save or discard it (B60, B235)", async ({
   page,
 }) => {
   const d = await desk();
   await open(page, d);
   await openProject(page);
-  const form = page.getByRole("dialog", { name: "Edit project" });
+  // Where there is no description, one press leads to its field.
+  await button(view(page), "Add one").click();
+  const form = editing(page);
+  const what = form.getByLabel("Description");
+  const save = button(form, "Save changes");
+  const discard = button(form, "Discard changes");
   const sure = page.getByRole("alertdialog");
-  await button(view(page), "Edit project").click();
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  await expect(discard).toHaveAttribute("aria-disabled", "true");
+  await what.fill("Two hours of thought.");
+  await expect(saveLine(page)).toHaveText("Not saved yet. It stays here if you open another tab.");
+  // Another tab, another page of Hub, and other words from somebody else in another field.
+  await projectLink(page, "History");
+  await expect(editTab(page)).toHaveText("Edit (not saved)");
+  await goTo(page, "Issues");
+  changes(d, { nextAction: "Sand the case" });
+  await openProject(page, "Radio");
+  await expect(editTab(page)).toHaveText("Edit");
+  await openProject(page);
+  await editTab(page).click();
+  await expect(what).toHaveValue("Two hours of thought.");
+  expect(d.p.brief).toBe("");
+  // Back as it was, there is nothing to save.
+  await what.fill("");
+  await expect(editTab(page)).toHaveText("Edit");
+  await hears(page);
+  await expect(form.getByLabel("Next action")).toHaveValue("Sand the case");
+  await what.fill("Two hours of thought.");
+
+  await discard.click();
+  await expect(sure).toContainText("Discard unsaved changes?");
+  await page.keyboard.press("Escape");
+  await expect(what).toHaveValue("Two hours of thought.");
+  await discard.click();
+  await button(sure, "Discard changes").click();
+  await expect(what).toHaveValue("");
+  await expect(editTab(page)).toHaveText("Edit");
+  await expect(discard).toBeFocused();
+  expect(d.p.brief).toBe("");
+});
+
+test("a picture Hub can't use is said without a word of what was saved before (B235)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await projectLink(page, "Edit");
+  const form = editing(page);
+  await form.getByLabel("Next action").fill("Order the caps");
+  await button(form, "Save changes").click();
+  await expect(saveLine(page)).toHaveText("Saved");
+  await form.getByLabel("Project cover").setInputFiles({
+    ...{ name: "cover.png", mimeType: "image/png", buffer: Buffer.from("<svg></svg>") },
+  });
+  await expect(form.getByRole("alert")).toContainText("Hub can't use this picture.");
+  await expect(saveLine(page)).toBeEmpty();
+});
+
+test("what is typed while Edit saves is still the owner's afterwards (B235)", async ({ page }) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await projectLink(page, "Edit");
+  await page.evaluate(() => {
+    const hub = window as unknown as {
+      portfolio: { save: (change: unknown) => Promise<unknown> };
+      go?: () => void;
+    };
+    const save = hub.portfolio.save;
+    hub.portfolio.save = async (change) => {
+      await new Promise<void>((done) => {
+        hub.go = done;
+      });
+      return save(change);
+    };
+  });
+  const form = editing(page);
+  await form.getByLabel("Description").fill("A pocket synth");
+  await button(form, "Save changes").click();
+  await expect(button(form, "Saving…")).toBeDisabled();
+  await form.getByLabel("Next action").fill("Order the board");
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(button(form, "Save changes")).toBeEnabled();
+  expect(d.p).toMatchObject({ brief: "A pocket synth", nextAction: "" });
+  await expect(form.getByLabel("Next action")).toHaveValue("Order the board");
+  await expect(editTab(page)).toHaveText("Edit (not saved)");
+});
+
+test("closing the window for a new project with something typed asks once (B134)", async ({
+  page,
+}) => {
+  await open(page, await desk());
+  await goTo(page, "Projects");
+  const form = page.getByRole("dialog", { name: "New project" });
+  const sure = page.getByRole("alertdialog");
+  await button(projects(page), "New project").click();
   await page.keyboard.press("Escape");
   await expect(form).toHaveCount(0);
-  await button(view(page), "Edit project").click();
+  await button(projects(page), "New project").click();
   const what = form.getByLabel("Description");
   await what.fill("Two hours of thought.");
   await page.keyboard.press("Escape");
@@ -278,25 +390,17 @@ test("closing a form with something typed asks once, and an untouched one just c
     await page.keyboard.press("Escape");
     await expect(sure).toBeVisible();
   }
+  await button(sure, "Keep editing").click();
+  await button(form, "Cancel").click();
   await button(sure, "Discard changes").click();
   await expect(form).toHaveCount(0);
-  expect(d.p.brief).not.toContain("Two hours");
-
-  // A new project has the same care, and the same word for what it is for.
-  await goTo(page, "Projects");
-  await button(projects(page), "New project").click();
-  const made = page.getByRole("dialog", { name: "New project" });
-  await made.getByLabel("Description").fill("A kite with a camera");
-  await button(made, "Cancel").click();
-  await button(sure, "Keep editing").click();
-  await expect(made.getByLabel("Description")).toHaveValue("A kite with a camera");
 });
 
 test("Escape asks again although the browser tells of the last answer late (B134)", async ({
   page,
 }) => {
   await open(page, await desk());
-  await openProject(page);
+  await goTo(page, "Projects");
   // On a busy machine it says that a dialog has closed long after it's gone.
   await page.evaluate(() =>
     window.addEventListener(
@@ -309,9 +413,9 @@ test("Escape asks again although the browser tells of the last answer late (B134
       true,
     ),
   );
-  const form = page.getByRole("dialog", { name: "Edit project" });
+  const form = page.getByRole("dialog", { name: "New project" });
   const sure = page.getByRole("alertdialog");
-  await button(view(page), "Edit project").click();
+  await button(projects(page), "New project").click();
   const what = form.getByLabel("Description");
   await what.fill("Two hours of thought.");
   for (let i = 0; i < 4; i++) {
@@ -328,13 +432,13 @@ test("details an AI model suggests stand beside the form until the owner uses th
   d.p = { ...d.p, brief: "A synth.", nextAction: "" };
   await open(page, d);
   await openProject(page);
-  const form = page.getByRole("dialog", { name: "Edit project" });
+  const form = editing(page);
   const press = button(form, "Suggest details");
   // Nothing of it is there until the owner has turned it on and saved a key.
-  await button(view(page), "Edit project").click();
-  await expect(form.getByLabel("Title")).toBeFocused();
+  await projectLink(page, "Edit");
+  await expect(form).toBeVisible();
   await expect(press).toHaveCount(0);
-  await button(form, "Cancel").click();
+  await projectLink(page, "Details");
   const details = {
     brief: "A synth that fits in a coat pocket, for playing on the train.",
     nextAction: "Order the board",
@@ -346,7 +450,7 @@ test("details an AI model suggests stand beside the form until the owner uses th
     { kind: "details", details },
     { kind: "details", details: { brief: "", nextAction: "", categories: [], tags: [] } },
   ]);
-  await button(view(page), "Edit project").click();
+  await projectLink(page, "Edit");
   const line = form.locator(".suggest [role=status]");
   await expect(press).toHaveAccessibleDescription(
     "You'll see what goes to Claude before Hub sends it.",
@@ -405,7 +509,7 @@ test("details an AI model suggests stand beside the form until the owner uses th
   // Nothing was saved until now.
   expect(d.p.brief).toBe("A synth.");
   await button(form, "Save changes").click();
-  await expect(form).toHaveCount(0);
+  await expect(saveLine(page)).toHaveText("Saved");
   expect(d.p).toMatchObject({
     ...{ brief: details.brief, nextAction: "Order two boards" },
     ...{ resumeConditions: "When the parts are here" },
@@ -437,8 +541,8 @@ test("Details are one press away from the page of a project, from an issue and f
   await open(page, d);
   const about = view(page).getByRole("region", { name: "About this project" });
   // Beside its name on its own page, where the issues stand in the open while there is no epic.
-  await goTo(page, "Projects");
-  await button(projects(page), "Synth").click();
+  await openProject(page);
+  await projectLinks(page).getByRole("link", { name: "Epics", exact: true }).click();
   const loose = view(page).getByRole("region", { name: /^Issues/ });
   await expect(loose).toContainText("Tune the filter");
   await expect(loose).toContainText("An epic groups issues that share one goal.");
@@ -468,7 +572,7 @@ test("Details are one press away from the page of a project, from an issue and f
   d.issue("Play a tune", { kind: "Epic", lane: "Now" });
   await hears(page);
   await goTo(page, "Projects");
-  await button(projects(page), "Synth").click();
+  await projects(page).locator(".project-now").click();
   await expect(view(page).locator("summary", { hasText: "1 issue" })).toBeVisible();
   await expect(loose).toHaveCount(0);
 });
@@ -498,7 +602,7 @@ test("names that run right to left keep their marks, on a card, in the facts and
   const card = projects(page).locator(".project-card").filter({ hasText: synth });
   await expect(card).toContainText("Now:");
   expect(await loose(card)).toEqual([]);
-  await button(card, `Details of ${synth}`).click();
+  await button(card, synth).click();
   const facts = view(page).locator(".project-about dl");
   await expect(facts).toContainText("طلب المقابض (12)!");
   expect(await loose(facts)).toEqual([]);
@@ -510,4 +614,45 @@ test("names that run right to left keep their marks, on a card, in the facts and
   await expect(history.locator("article bdi", { hasText: "case" })).toHaveText(
     '“Print" the "case”',
   );
+});
+
+test("the history says what became of a folder, and which agent linked it (PH-186)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const at = "2026-07-14T09:00:00.000Z";
+  const place = (kind: Location["kind"], fileId: string, path = "D:\\Synth"): Location => ({
+    ...{ id: "3b0d7c52-9f61-4e8a-b2c4-5d6e7f809112", kind, path, platform: "win32" },
+    ...{ rootDevice: "7", device: "7", fileId },
+  });
+  const entry = (what: object, agent?: string) => {
+    const revision = d.p.revision + 1;
+    const data = d.p.history.at(-1)?.after as Project["history"][number]["after"];
+    const who = agent ? { actor: "Agent" as const, agent } : { actor: "Owner" as const };
+    const added = { revision, at, ...who, before: data, after: data, ...what };
+    d.p = { ...d.p, revision, history: [...d.p.history, added] };
+  };
+  const plain = place("folder", "1");
+  // Another folder is at the same path later, and it's still a plain one.
+  const [other, git] = [place("folder", "2"), place("git", "2")];
+  const moved = place("git", "3", "D:\\Synth 2");
+  entry({ location: { before: null, after: plain } });
+  entry({ location: { before: plain, after: other } });
+  entry({ location: { before: other, after: git } }, "Builder");
+  entry({ location: { before: git, after: moved } });
+  d.p = { ...d.p, locations: [moved] };
+  entry({ github: { repo: "demo/synth", branch: "main", issues: 1, stars: 0, at } }, "Builder");
+  await open(page, d);
+  await openProject(page);
+  await projectLink(page, "History");
+  const lines = view(page).locator(".project-history article");
+  await expect(lines.nth(0)).toContainText("Linked to demo/synth on GitHub");
+  await expect(lines.nth(0)).toContainText("Builder");
+  await expect(lines.nth(1)).toContainText("Linked folder changed: D:\\Synth → D:\\Synth 2");
+  await expect(lines.nth(2)).toContainText("Now linked as a Git repository: D:\\Synth");
+  await expect(lines.nth(2)).not.toContainText("→");
+  await expect(lines.nth(2)).toContainText("Builder");
+  await expect(lines.nth(3)).toContainText("Linked folder changed: D:\\Synth → D:\\Synth");
+  await expect(lines.nth(3)).not.toContainText("Builder");
+  await expect(lines.nth(4)).toContainText("Linked: D:\\Synth");
 });

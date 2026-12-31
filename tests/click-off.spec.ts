@@ -1,15 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
-import {
-  findProjects,
-  goTo,
-  openProject,
-  openSettings,
-  projects,
-  settingsButton,
-  topBar,
-  view,
-} from "./fixtures/nav";
+import { findProjects, goTo, openSettings, projects, settingsButton, topBar } from "./fixtures/nav";
 
 /* A click outside a popup closes it (B168, W21). What is typed and not saved is never lost by it. */
 const outside = (page: Page) => page.mouse.click(6, 450);
@@ -98,14 +89,14 @@ test("Settings asks again at once after a click outside its question (B168)", as
 
 test("a click outside a form asks before it loses what was typed (B168)", async ({ page }) => {
   const hub = await openHub(page);
-  await openProject(page, "Radio");
-  const edit = view(page).getByRole("button", { name: "Edit project", exact: true });
-  const form = page.getByRole("dialog", { name: "Edit project" });
-  await edit.click();
+  await goTo(page, "Projects");
+  const create = projects(page).getByRole("button", { name: "New project", exact: true });
+  const form = page.getByRole("dialog", { name: "New project" });
+  await create.click();
   await expect(form).toBeVisible();
   await outside(page);
   await expect(form).toHaveCount(0);
-  await edit.click();
+  await create.click();
   await form.getByLabel("Title", { exact: true }).fill("Radios");
   // Twice in a row, since a browser lets a dialog say no only once.
   for (let n = 0; n < 2; n++) {
