@@ -155,6 +155,11 @@ export function publishingDesk(o: PublishingOptions) {
   let removed = false;
   /** What the site said last of each project, and what came of the last try. For this run alone. */
   const seen = new Map<string, Seen>();
+  /**
+   * What came of the last upload of each project. It is kept apart, since the window can be closed by
+   * then, and another key, another choice or a look at the site changes the rest.
+   */
+  const ended = new Map<string, NonNullable<PublishingState["ended"]>>();
   let running:
     | { projectId: string; sent: number; total: number; end: AbortController; done: Promise<void> }
     | undefined;
@@ -302,7 +307,9 @@ export function publishingDesk(o: PublishingOptions) {
       ...known,
       ...(fresh === undefined ? {} : { newCard: fresh }),
       ...(apart ? { apart } : {}),
-      ...(sending ? { sending: { sent: sending.sent, total: sending.total } } : {}),
+      ...(sending
+        ? { sending: { sent: sending.sent, total: sending.total } }
+        : { ended: projectId === undefined ? undefined : ended.get(projectId) }),
       ...extra,
     });
   }
@@ -697,11 +704,14 @@ export function publishingDesk(o: PublishingOptions) {
     asks.authorize();
     // The answer can take minutes, and it was about this website and this name.
     const other = fits(projectId, name).domain !== domain;
-    const now = placeOf(projectId);
-    if (other || (linked && (!linked() || (before ? !samePlace(now, before) : now))))
+    const kept = placeOf(projectId);
+    if (other || (linked && (!linked() || (before ? !samePlace(kept, before) : kept))))
       throw new PublishError("changed");
     notNow();
     await keepPlace(projectId, place);
+    // It was read just now, so the tiles say at once that the website has something else.
+    here.set(projectId, { place, at: now(), digest });
+    if (running?.projectId !== projectId) ended.delete(projectId);
     const than = compared(projectId, place, online, digest);
     if (linked) {
       // The owner may have published while it waited, so what was online then says nothing now.
@@ -837,6 +847,19 @@ export function publishingDesk(o: PublishingOptions) {
     waiting.get(projectId)?.abort(new PublishError("busy"));
     const { online } = seen.get(projectId) ?? {};
     seen.set(projectId, online === undefined ? {} : { online });
+    ended.delete(projectId);
+    /** What the window says. The owner can have chosen something else while this was on its way. */
+    const says = (what: Seen) => {
+      const { stopped, about, online } = what;
+      const end = { ...(stopped ? { stopped } : {}), ...(about ? { about } : {}) };
+      ended.set(projectId, end);
+      const now = placeOf(projectId);
+      if (samePlace(now, place)) return void seen.set(projectId, what);
+      if (!now || addressOf(now) !== addressOf(place)) return;
+      const { digest } = here.get(projectId) ?? {};
+      const than = online && digest ? compared(projectId, now, online, digest) : {};
+      seen.set(projectId, { ...(online === undefined ? {} : { online }), ...than, ...end });
+    };
     // A cover that the page couldn't show is one that the owner hasn't seen.
     const seenCover = card && !(card.hidden && cover);
     const picture = seenCover && pictureOf(project);
@@ -866,13 +889,15 @@ export function publishingDesk(o: PublishingOptions) {
             missed = true;
           }
         const than = compared(projectId, place, said, goes.digest);
-        seen.set(projectId, { online: said, ...than, ...(missed ? { stopped: "picture" } : {}) });
+        const other = "url" in goes && said.elsewhere !== goes.url;
+        const stopped = other ? "otherlink" : missed ? "picture" : undefined;
+        says({ online: said, ...than, ...(stopped ? { stopped } : {}) });
       } catch (error) {
-        const ended = why(error);
+        const end = why(error);
         // What was online is only known where the last step wasn't sent, or was answered.
-        const known = online !== undefined && ended.stopped !== "unsure";
-        if (ended.stopped === "unsure") forgetList();
-        seen.set(projectId, { ...(known ? { online } : {}), ...ended });
+        const known = online !== undefined && end.stopped !== "unsure";
+        if (end.stopped === "unsure") forgetList();
+        says({ ...(known ? { online } : {}), ...end });
       } finally {
         running = undefined;
         o.told?.();

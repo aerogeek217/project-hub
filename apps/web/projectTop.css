@@ -1,7 +1,39 @@
 /* Who approves finished work and Sync, beside the name of a project (B203, PH-117, PH-23). */
 .project-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;min-width:0}
-/* The head of the issues is as narrow as its list, so each part goes where there is room. */
+/* In the head of the issues each part goes where there is room. */
 .issues-top>.project-top{display:contents}
+/* From 960 pixels up all of it is on one line, the same one in every view (B244). The name gives way,
+   since the bar above has it too. In a narrower one what is as usual goes without its words. */
+@container issues (min-width:960px){
+.issues-top:has(>.project-top){flex-wrap:nowrap}
+.issues-top:has(>.project-top)>.crumbs{flex:0 1 auto}
+.issues-top:has(>.project-top)>.crumbs :is(ol,h1){flex-wrap:nowrap;white-space:nowrap}
+.issues-top:has(>.project-top)>.crumbs h1{overflow:hidden;text-overflow:ellipsis}
+.issues-top:has(>.project-top)>.crumbs>:is(.back,.text-link),.issues-top:has(>.project-top)>.crumbs li:not(:last-child){flex:none;white-space:nowrap}
+.project-top>:is(.approval,.sync){flex:0 1 auto;flex-wrap:nowrap}
+.project-top>.publish-top{flex:none;flex-wrap:nowrap}
+.project-top :is(.approval-box,.sync-switch){flex:none}
+.project-top>*>:is(.approval-except,.sync-beside){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@container issues (min-width:960px) and (max-width:1279px){
+.issues-top:has(>.project-top){column-gap:12px}
+.issues-top:has(>.project-top)>nav button{padding:0 9px}
+.issues-top:has(>.project-top)>.crumbs li:not(:last-child){display:none}
+.issues-top:has(>.project-top)>.crumbs li:last-child::before{content:none}
+.project-top>.publish-top .publish-mark span,.project-top>.sync>.sync-beside:not([data-tone]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@container issues (min-width:960px) and (max-width:1059px){
+.project-top>.approval>.top-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+/* With an issue open beside the list there is room for the name and the views. The line is as high as
+   before, so no row moves. */
+@container issues (max-width:959px){
+#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top){flex-wrap:nowrap}
+#root:has(>.issue-panel[data-beside]) .issues-top>.project-top,#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs :is(li:not(:last-child),nav+.text-link){display:none}
+#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs li:last-child::before{content:none}
+#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs{flex:0 1 auto}
+#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
 .top-label{flex:none;font-size:14px;font-weight:600;color:#17221f}
 .approval{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;min-width:0}
 .approval-box{min-width:0}
@@ -84,6 +116,6 @@
 .sync-dialog input{width:16px;height:16px;flex:none;margin:0;accent-color:#1b6b55}
 /* With these in its first line the head of the issues has no place to keep for what is new. It stands
    on the line below, as in a narrow window. */
-@media(max-width:1439px){.issues-top:has(>.project-top)>[role=status]{position:absolute;right:20px;bottom:-14px;z-index:1}}
+.issues-top:has(>.project-top)>[role=status]{position:absolute;right:20px;bottom:-14px;z-index:1}
 @media(max-width:650px){.project-top{display:contents}.popup.approval-menu{position-anchor:auto;top:calc(100% + 6px);left:0;width:min(350px,calc(100vw - 48px));position-try-fallbacks:none}}
 @media(prefers-reduced-motion:reduce){.sync-switch,.sync-switch::after,.how-far progress::-webkit-progress-value{transition:none}}

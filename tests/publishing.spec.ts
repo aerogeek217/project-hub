@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type {
   PublishingRequest,
   PublishingState,
@@ -7,8 +7,11 @@ import type {
 } from "../packages/contracts/publishing";
 import type { SyncState } from "../packages/contracts/syncing";
 import { openHub } from "./fixtures/hub-page";
+import { openRow, pane } from "./fixtures/inbox";
+import { openInbox } from "./fixtures/inbox-page";
 import {
   goTo,
+  issuesView,
   openProject,
   projectCard,
   projectIssues,
@@ -33,9 +36,17 @@ function desktop(state: PublishingState) {
     state,
     asked: [] as PublishingRequest[],
     next: {} as Partial<Record<PublishingRequest["type"], Partial<PublishingState>>>,
+    /** How many of the next calls get no answer. */
+    fails: {} as Partial<Record<PublishingRequest["type"], number>>,
+    /** What the answer to Publish waits for. */
+    wait: undefined as Promise<void> | undefined,
     publishing: async (input: unknown) => {
       const cmd = input as PublishingRequest;
       d.asked.push(cmd);
+      if (cmd.type === "publish") await d.wait;
+      const fails = d.fails[cmd.type] ?? 0;
+      d.fails[cmd.type] = Math.max(0, fails - 1);
+      if (fails) throw Error("No answer");
       const { stopped: _stopped, about: _about, ...before } = d.state;
       d.state = { ...before, ...d.next[cmd.type] };
       return d.state;
@@ -47,6 +58,9 @@ const place = { domain, name: "radio", kind: "folder", path } as const;
 const opened = (page: Page) => page.getByRole("dialog", { name: /^Publish / });
 const publishButton = (page: Page) =>
   view(page).getByRole("button", { name: "Publish…", exact: true });
+const answers = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
+/** What the last step came to, below all else in the window. */
+const saidIn = (box: Locator) => box.locator(".publishing > [role=status]");
 const cover = "c".repeat(64);
 const brief =
   "**A pocket radio** that finds the next station by itself.\n\nNotes for agents: none of this.";
@@ -465,6 +479,89 @@ for (const width of [1280, 1000, 390])
     await expect(mark).toHaveText(words.online);
   });
 
+for (const [width, title] of [
+  [1200, "Radio"],
+  [1280, "Pocket weather display"],
+  [1440, "Pocket weather display"],
+  [1920, "Radio"],
+] as const)
+  test(`the top of a project is one line in every view of its issues, at ${width} pixels (B244, B203)`, async ({
+    page,
+  }) => {
+    let id = "";
+    const hub: Awaited<ReturnType<typeof openHub>> = await openHub(page, {
+      size: { width, height: 900 },
+      before: (hub) => {
+        if (title !== "Radio") hub.add(title, "PW");
+        const one = hub.list().projects.find((one) => one.title === title);
+        const action = { type: "create", fields: { kind: "Issue", title: "Solder the board" } };
+        const command = { projectId: one?.id, expectedRevision: one?.revision, action };
+        const requestId = crypto.randomUUID();
+        expect(hub.work({ ...command, requestId })).toMatchObject({ ok: true });
+      },
+      also: {
+        publishing: async (input) => ({
+          ...{ secure: true, domain, place, online, changed: true },
+          ...((input as PublishingRequest).type === "projects"
+            ? { published: { [id]: "behind" as const } }
+            : {}),
+        }),
+        sync: () => ({
+          ok: true,
+          status: {
+            ...{ others: [], differs: false, out: false },
+            projects: hub.store.sync
+              .standing()
+              .map((one) => ({ ...one, state: { is: "current" as const } })),
+          },
+        }),
+      },
+    });
+    id = hub.list().projects.find((one) => one.title === title)?.id ?? "";
+    await ready(page);
+    await page.evaluate(() => dispatchEvent(new Event("portfolio:changed")));
+    await expect((await projectCard(page, title)).locator(".publish-mark")).toHaveText(
+      words.behind,
+    );
+    await expect((await projectCard(page, title)).locator(".sync-mark")).toHaveText("Sync: Synced");
+    await openProject(page, title);
+    await projectIssues(page);
+    const top = view(page).locator(".issues-top");
+    const seen = async () => {
+      const box = await top.boundingBox();
+      const parts = await top
+        .locator(":scope > .crumbs, .approval, .sync, .publish-top, :scope > nav")
+        .evaluateAll((all) =>
+          all
+            .map((one) => one.getBoundingClientRect())
+            .filter(({ width }) => width)
+            .map(({ left, right }) => [left, right]),
+        );
+      // Nothing lies over anything else or outside.
+      for (const [n, [, right = 0]] of parts.entries())
+        expect(right).toBeLessThanOrEqual(
+          (parts[n + 1]?.[0] ?? (box?.x ?? 0) + (box?.width ?? 0)) + 1,
+        );
+      return { height: box?.height ?? 0, parts: parts.length };
+    };
+    for (const name of ["Epics", "List", "Board", "Backlog"] as const) {
+      await issuesView(page, name);
+      await page.screenshot({ path: `test-results/head-${width}-${name.toLowerCase()}.png` });
+      const { height, parts } = await seen();
+      expect(height, name).toBeLessThanOrEqual(42);
+      expect(parts, name).toBe(5);
+    }
+    // An open issue beside the list leaves less room, and still no row moves for it.
+    await issuesView(page, "List");
+    const row = view(page).locator(".issue-list").getByRole("button", { name: "Solder the board" });
+    const was = await row.boundingBox();
+    await row.click();
+    await expect(page.locator(".issue-panel")).toBeVisible();
+    await page.screenshot({ path: `test-results/head-${width}-beside.png` });
+    expect((await seen()).height).toBeLessThanOrEqual(42);
+    expect((await row.boundingBox())?.y).toBe(was?.y);
+  });
+
 for (const width of [1280, 390])
   test(`a link to another website is entered, corrected and shown whole at ${width} pixels (PH-200)`, async ({
     page,
@@ -530,22 +627,107 @@ test("an upload goes on without its window, and the bar says what became of it (
 }) => {
   const d = desktop({ secure: true, domain, place, online: null });
   const box = await details(page, d);
-  for (const [stopped, says] of [
-    [undefined, "“Radio” is published."],
-    ["large", "Publishing “Radio”: That's too large."],
-  ] as const) {
-    d.next.publish = { sending: { sent: 1024 * 1024, total: 4 * 1024 * 1024 } };
-    await box.getByRole("button", { name: "Publish", exact: true }).click();
-    await expect(box.getByRole("status")).toContainText("Uploading 1.0 of 4.0 MB");
-    await box.getByRole("button", { name: "Close" }).click();
-    await page.waitForTimeout(900);
-    expect(d.asked.some(({ type }) => type === "stop")).toBe(false);
+  const press = () => box.getByRole("button", { name: "Publish", exact: true }).click();
+  const shut = () => box.getByRole("button", { name: "Close" }).click();
+  const published = page.getByText("“Radio” is published.");
+  const sending = { sending: { sent: 1024 * 1024, total: 4 * 1024 * 1024 }, ended: undefined };
+  const ends = (ended: PublishingState["ended"], more: Partial<PublishingState> = {}) => {
     const { sending: _sending, ...rest } = d.state;
-    d.state = { ...rest, online };
-    if (stopped) d.next.status = { stopped };
-    await expect(page.getByText(says)).toBeVisible();
-    await publishButton(page).click();
-  }
+    d.state = { ...rest, ...more, ended };
+  };
+  // Hub couldn't be asked, so nothing is online and nobody says it is.
+  d.fails.publish = 1;
+  await press();
+  await expect(saidIn(box)).toContainText("That didn't work. Try again.");
+  await shut();
+  await page.waitForTimeout(900);
+  await expect(published).toHaveCount(0);
+
+  // Refused, and closed before Hub had said so.
+  await publishButton(page).click();
+  let answer = () => {};
+  d.wait = new Promise((resolve) => {
+    answer = resolve;
+  });
+  d.next.publish = { stopped: "busy" };
+  await press();
+  await shut();
+  answer();
+  await expect(
+    page.getByText("Publishing “Radio”: Hub is still publishing something else."),
+  ).toBeVisible();
+  await expect(published).toHaveCount(0);
+
+  // One that fails. The window was opened and closed once more, and Hub misses a question.
+  await publishButton(page).click();
+  d.next.publish = sending;
+  await press();
+  await expect(saidIn(box)).toContainText("Uploading 1.0 of 4.0 MB");
+  await shut();
+  await publishButton(page).click();
+  await shut();
+  d.fails.status = 1;
+  await page.waitForTimeout(900);
+  expect(d.asked.some(({ type }) => type === "stop")).toBe(false);
+  ends({ stopped: "large" });
+  await expect(page.getByText("Publishing “Radio”: That's too large.")).toBeVisible();
+  await expect(published).toHaveCount(0);
+  // The window says it too, until the next try.
+  await publishButton(page).click();
+  await expect(saidIn(box)).toContainText("Last try: That's too large.");
+
+  await press();
+  await expect(saidIn(box)).toContainText("Uploading 1.0 of 4.0 MB");
+  await shut();
+  ends({}, { online });
+  await expect(published).toBeVisible();
+});
+
+test("an upload that ends leaves an answer its time for Undo (PH-201)", async ({ page }) => {
+  const d = desktop({ secure: true, domain, place, online: null });
+  const hub = await openInbox(page, {
+    before: ({ desktop }) => Object.assign(desktop, { publishing: d.publishing }),
+  });
+  await openProject(page, "Pocket Synth");
+  await publishButton(page).click();
+  d.next.publish = { sending: { sent: 0, total: 1024 } };
+  await opened(page).getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(saidIn(opened(page))).toContainText("Uploading");
+  await opened(page).getByRole("button", { name: "Close" }).click();
+  await goTo(page, "Inbox");
+  await openRow(page, "Which filter");
+  await pane(page)
+    .getByRole("radio", { name: /Low-pass/ })
+    .check();
+  await pane(page).getByRole("button", { name: "Answer", exact: true }).click();
+  const { sending: _sending, ...rest } = d.state;
+  d.state = { ...rest, online, ended: {} };
+  // By then it is over and the bar knows it. The answer still waits, and its Undo is there.
+  await page.waitForTimeout(1600);
+  const says = page.getByText("“Pocket Synth” is published.");
+  await expect(says).toHaveCount(0);
+  await expect(answers(page).getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(hub.synth.sent).toEqual([]);
+  await expect(says).toBeVisible({ timeout: 10_000 });
+  expect(hub.synth.sent).toHaveLength(1);
+});
+
+test("the window says where the website leads when that isn't the chosen link (PH-200)", async ({
+  page,
+}) => {
+  const url = "https://made-up-games.example/radio";
+  const link = { domain, name: "radio", kind: "link", url } as const;
+  const leads = (elsewhere: string) => ({ ...online, elsewhere });
+  const d = desktop({ secure: true, domain, place: link, changed: false, online: leads(url) });
+  const box = await details(page, d);
+  await expect(box).toContainText(`Download link: ${url}`);
+  await expect(box).not.toContainText("On your website now");
+  const other = "https://made-up-games.example/other";
+  d.next.publish = { online: leads(other), changed: true, stopped: "otherlink" };
+  await box.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(box).toContainText(`On your website now: ${other}`);
+  await expect(saidIn(box)).toContainText("isn't the one you chose");
+  await page.screenshot({ path: "test-results/publish-other-link.png" });
 });
 
 for (const width of [1280, 390])

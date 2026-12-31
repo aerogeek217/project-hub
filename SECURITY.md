@@ -847,10 +847,11 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 **A link to another website** (PH-200)
 
 - The owner types or pastes the address in the page, since no window of the system asks for one. It counts only after the native prompt, which shows all of it and names the website it leads to. So a page that somebody else has changed can't put another one online unseen.
-- Hub takes only `https://` with the name of a website: no user name or password, no bare number or `localhost`, no space or hidden character, up to 2,000 characters. Letters of other alphabets are written out in plain ones, so a name that only looks like another one shows what it is. An address on the owner's own website is refused, since it is most likely a secret link copied by mistake.
+- Hub takes only `https://` with the name of a website: no user name or password, no bare number, no name that only works on this computer or the network at home, such as `localhost` or `.local`, no space, up to 2,000 characters. All of it is written out in plain letters. So a name that only looks like another one shows what it is, and a hidden character shows as a code or is left out before the owner reads the address. An address on the owner's own website is refused, since it is most likely a secret link copied by mistake.
 - Hub never opens the address, and neither does the website. So nobody checks what is there, whether it is safe, or whether it changes later. The prompt says so.
 - It goes to the owner's website with the title, who published, and the cover and line as above, and is kept in the sealed file with what else the owner picked. Whoever can open the project or the index sees it, and may use it or pass it on without the secret link.
-- The website checks the address again and gives back the one it has. If that is another one than the owner said yes to, Hub says that the link has changed.
+- The website checks the address again and gives back the one it has. If that is another one than the owner said yes to, Hub says so after the upload, and its window shows the one that is online. An agent reads that one too.
+- Without an answer to the last step Hub looks at what is online before it tries again. If another computer has published there meanwhile, it stops.
 - A website that doesn't know links yet gets nothing published, and Hub says why.
 
 **What the website checks**

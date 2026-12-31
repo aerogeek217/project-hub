@@ -14,9 +14,11 @@ import {
   downloadAt,
   goodName,
   homeOf,
+  lastLine,
   nameFor,
   onlineLine,
   onSite,
+  otherLink,
   overLine,
   publishStops,
   sendingLine,
@@ -42,20 +44,42 @@ import { showDialog } from "./showDialog";
 
 /** How often a running upload is asked for. It asks this computer alone. */
 const everyMs = 700;
+/** How often in a row Hub may not answer that. */
+const missesMost = 5;
 
+/** What came of an upload in the end, or undefined where nobody can say. */
+type Ended = PublishingState["ended"];
 /** The uploads whose window the owner has closed. What becomes of one is said in the bar. */
 const goesOn = new Map<string, object>();
-function sayOnceOver({ id, title }: Pick<Project, "id" | "title">, say: AnswersApi["say"]) {
+/** `asked` is the answer to the press on Publish, where that is still to come. */
+async function sayOnceOver(
+  { id, title }: Pick<Project, "id" | "title">,
+  { sayAfter, tell }: Pick<AnswersApi, "sayAfter" | "tell">,
+  asked: Promise<PublishingState | undefined> | undefined,
+) {
   const mine = {};
   goesOn.set(id, mine);
-  const look = async () => {
-    const now = await publishing({ type: "status", projectId: id }).catch(() => undefined);
-    if (goesOn.get(id) !== mine) return;
-    if (now?.sending) return void setTimeout(look, everyMs);
-    goesOn.delete(id);
-    if (now) say({ id: `publish:${id}`, projectId: id, text: overLine(title, now) });
+  const over = async (): Promise<Ended> => {
+    const first = await asked;
+    // It never began, and this says why.
+    if (first?.stopped && !first.sending) return first;
+    for (let misses = 0; misses < missesMost && goesOn.get(id) === mine; ) {
+      const now = await publishing({ type: "status", projectId: id }).catch(() => undefined);
+      if (now && !now.sending) return now.ended;
+      misses = now ? 0 : misses + 1;
+      await new Promise((resolve) => setTimeout(resolve, everyMs));
+    }
+    return undefined;
   };
-  void look();
+  const ended = await over();
+  // The owner has the window open again, and reads it there.
+  if (goesOn.get(id) !== mine) return;
+  goesOn.delete(id);
+  const text = overLine(title, ended);
+  // What went wrong stays until they close it. They stopped it themself, or it is online.
+  if (ended && (!ended.stopped || ended.stopped === "stopped"))
+    sayAfter({ id: `publish:${id}`, projectId: id, text });
+  else tell({ about: "", projectId: id, text });
 }
 
 function usePublishing(projectId?: string) {
@@ -63,24 +87,36 @@ function usePublishing(projectId?: string) {
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const running = useRef(false);
-  /** Something was sent off, and nobody has seen yet what became of it. */
-  const sent = useRef(false);
+  /**
+   * Something was sent off, and nobody has seen yet what became of it. An upload that went on without
+   * its window is that too, once the window is open again.
+   */
+  const sent = useRef(projectId !== undefined && goesOn.has(projectId));
+  /** The answer to the last press on Publish, until it is there. */
+  const asked = useRef<Promise<PublishingState | undefined>>(undefined);
   /** One at a time. What it came to, or undefined when Hub couldn't be asked. */
   const send = useCallback(async (input: PublishingRequest) => {
     if (running.current) return undefined;
     running.current = true;
     setBusy(true);
     fail(false);
-    if (input.type === "publish") sent.current = true;
+    const answer = publishing(input);
+    if (input.type === "publish") {
+      sent.current = true;
+      asked.current = answer.catch(() => undefined);
+    }
     try {
-      const now = await publishing(input);
+      const now = await answer;
       sent.current = !!now.sending;
       set(now);
       return now;
     } catch {
+      // Nobody knows then whether an upload has begun, unless there was one before.
+      if (input.type === "publish") sent.current = false;
       fail(true);
       return undefined;
     } finally {
+      if (input.type === "publish") asked.current = undefined;
       running.current = false;
       setBusy(false);
     }
@@ -102,13 +138,15 @@ function usePublishing(projectId?: string) {
     const timer = setInterval(again, everyMs);
     return () => clearInterval(timer);
   }, [sending, projectId]);
-  return { state, busy, failed, send, on, sent };
+  return { state, busy, failed, send, on, sent, asked };
 }
 type Publish = ReturnType<typeof usePublishing>;
 
 /** What the last step came to. A stop is said until the next one. */
 function Said({ state, failed, done }: { state: PublishingState; failed: boolean; done?: string }) {
-  const says = failed ? "That didn't work. Try again." : (stopLine(state) ?? done);
+  const says = failed
+    ? "That didn't work. Try again."
+    : (stopLine(state) ?? done ?? lastLine(state));
   return <p role="status">{says}</p>;
 }
 
@@ -481,6 +519,7 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
   const { late, press } = useAsRead(card, hub, projectId);
   // The site is asked when the owner opens this, and again when there is something new to ask about.
   const at = domain && place && addressOf(place);
+  const there = state && otherLink(state);
   useEffect(() => {
     if (at) void send({ type: "look", projectId });
   }, [at, projectId, send]);
@@ -527,6 +566,11 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
               </>
             )}
           </p>
+          {there && (
+            <p className="publish-from">
+              On your website now: <bdi>{there}</bdi>
+            </p>
+          )}
           {card && (
             <FriendsSee
               project={project}
@@ -594,21 +638,22 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
  */
 export function PublishDialog({ project, close }: { project: Project; close: () => void }) {
   const hub = usePublishing(project.id);
-  const { say } = useAnswerDesk();
+  const { sayAfter, tell } = useAnswerDesk();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const latest = useRef({ project, say });
-  latest.current = { project, say };
-  const { sent } = hub;
+  const latest = useRef({ project, sayAfter, tell });
+  latest.current = { project, sayAfter, tell };
+  const { sent, asked } = hub;
   useEffect(() => {
     showDialog(dialog.current);
     goesOn.delete(latest.current.project.id);
     return () => {
       // The tiles and the top of the project go by what the site has said meanwhile.
       dispatchEvent(new Event(publishSeen));
-      if (sent.current) sayOnceOver(latest.current.project, latest.current.say);
+      const { project, ...bar } = latest.current;
+      if (sent.current) void sayOnceOver(project, bar, asked.current);
     };
-  }, [sent]);
+  }, [sent, asked]);
   /** Closed by itself, so that focus goes back to what opened it. */
   const shut = () => {
     dialog.current?.close();

@@ -23,6 +23,7 @@ const others: Record<string, string> = {
   "Run workflow": "a button of GitHub",
   "Create key": "a button on the owner's website",
   "Create link": "a button on the owner's website",
+  Download: "a button on the owner's website",
   "Delete link": "a button on the owner's website",
   "On the index": "a choice on the owner's website",
 };

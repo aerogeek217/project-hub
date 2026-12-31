@@ -55,9 +55,11 @@ import {
   goodPath,
   insideOf,
   isInstaller,
+  lastLine,
   mayPublish,
   nameFor,
   onlineLine,
+  otherLink,
   overLine,
   publishedSays,
   publishStops,
@@ -2082,6 +2084,12 @@ test("only the address of a website can be a download (PH-200)", () => {
     "https://sample:pass@made-up.example/",
     "https://made-up.example@evil.example/",
     "https://localhost/boat",
+    // Friends have nothing there.
+    "https://boat.localhost/x",
+    "https://printer.local/x",
+    "https://files.home.arpa/x",
+    "https://boat.internal/x",
+    "https://boat.test/x",
     "https://boat/",
     "https://127.0.0.1/boat",
     "https://2130706433/boat",
@@ -2190,7 +2198,7 @@ test("a link and files take each other's place, and the tile keeps up (PH-200, P
 
   state = await link("https://made-up-games.example/boat-2");
   expect(state).toMatchObject({ changed: true });
-  expect(onlineLine(state)).toMatch(/You've changed the link since\.$/);
+  expect(onlineLine(state)).toMatch(/You've changed the download link since\.$/);
   expect(await tile()).toBe("behind");
   await h.publish();
   expect(h.site.online.get("boat")?.elsewhere).toBe("https://made-up-games.example/boat-2");
@@ -2211,7 +2219,7 @@ test("another computer's link isn't taken for an older one (PH-200)", async () =
   const mine = { type: "link", projectId: "boat", name: "boat" } as const;
   const state = await other.ask({ ...mine, url: "https://made-up-games.example/old" });
   expect(state).toMatchObject({ changed: true, apart: true });
-  expect(onlineLine(state)).toMatch(/The link on this computer is a different one\.$/);
+  expect(onlineLine(state)).toMatch(/This computer has a different download link\.$/);
   expect(await other.ask({ ...mine, url: game })).toMatchObject({ changed: false });
 });
 
@@ -2238,7 +2246,117 @@ test("Hub says why a link didn't get online (PH-200)", async () => {
     const one = h.site.online.get("boat");
     if (done && one) one.elsewhere = "https://evil.example/";
   };
-  expect(await h.publish()).toMatchObject({ changed: true });
+  const other = await h.publish();
+  expect(other).toMatchObject({ changed: true, stopped: "otherlink" });
+  expect(overLine("My Boat", other.ended)).toContain("isn't the one you chose");
+  // The window shows where it leads, and an agent reads that and not what was chosen.
+  expect(otherLink(other)).toBe("https://evil.example/");
+  expect(publishedSays(other)).toMatchObject({
+    ...{ downloadsFrom: "https://evil.example/", chosenLink: game },
+  });
+});
+
+test("a link doesn't replace what came while its answer was lost (PH-200)", async () => {
+  const { h, link } = await withKey();
+  await link();
+  const newer = { name: "boat", title: "My Boat", by: "Laptop", digest: null, shared: "on" };
+  h.site.onFinish = async (done) => {
+    if (!done) return;
+    h.site.onFinish = async () => {};
+    const [at, elsewhere] = ["2026-12-31T12:00:00.000Z", "https://made-up-games.example/newer"];
+    h.site.online.set("boat", { ...newer, shared: "on", at, elsewhere, files: {} });
+    throw new TypeError("fetch failed");
+  };
+  expect((await h.publish()).stopped).toBe("replaced");
+  expect(h.site.online.get("boat")?.elsewhere).toBe("https://made-up-games.example/newer");
+});
+
+test("what came of an upload is known until the next one, whatever happens meanwhile (PH-201)", async () => {
+  const h = hub();
+  await h.ready();
+  const ask = (type: "status" | "look") => h.ask({ type, projectId: "boat" });
+  expect((await ask("status")).ended).toBeUndefined();
+  // The key is removed while it goes on. Nothing is online, and nobody says it is.
+  let inside = () => {};
+  const isInside = new Promise<void>((resolve) => {
+    inside = resolve;
+  });
+  let let_ = () => {};
+  const held = new Promise<void>((resolve) => {
+    let_ = resolve;
+  });
+  h.site.onPiece = async () => {
+    inside();
+    await held;
+  };
+  expect((await h.ask({ type: "publish", projectId: "boat" })).ended).toBeUndefined();
+  await isInside;
+  await h.ask({ type: "removeKey" });
+  let_();
+  const gone = await h.over();
+  expect([h.site.online.size, gone.ended]).toEqual([0, { stopped: "stopped" }]);
+  expect(overLine("My Boat", gone.ended)).toContain(publishStops.stopped);
+  h.site.onPiece = async () => {};
+
+  // One that failed is still said after a look at the website, until something else is chosen.
+  h.clipboard = copied;
+  await h.ask({ type: "saveKey" });
+  h.site.declines = true;
+  expect((await h.publish()).ended).toEqual({ stopped: "declined" });
+  const later = await ask("look");
+  expect(later).toMatchObject({ online: null, ended: { stopped: "declined" } });
+  expect([later.stopped, lastLine(later)]).toEqual([
+    undefined,
+    `Last try: ${publishStops.declined}`,
+  ]);
+  expect(publishedSays(later).says).toContain(publishStops.declined);
+  h.site.declines = false;
+  const done = await h.publish();
+  expect([done.ended, lastLine(done)]).toEqual([{}, undefined]);
+  // The website has all of it by now, so nothing has to be tried again.
+  h.site.onFinish = async (done) => {
+    if (done) throw new TypeError("fetch failed");
+  };
+  expect((await h.publish()).ended).toEqual({ stopped: "unsure" });
+  expect(lastLine(await ask("look"))).toBeUndefined();
+  h.site.onFinish = async () => {};
+  await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  expect((await ask("status")).ended).toBeUndefined();
+});
+
+test("another choice is compared at once, also while an upload ends (PH-200, PH-192)", async () => {
+  const h = hub();
+  await h.ready();
+  await h.publish();
+  await h.tiles();
+  const known = async () => (await h.ask({ type: "projects", step: "known" })).published?.boat;
+  const link = (url: string, name = "boat") =>
+    h.ask({ type: "link", projectId: "boat", url, name });
+  expect(await known()).toBe("online");
+  await link(game);
+  expect(await known()).toBe("behind");
+  await h.publish();
+  expect(await known()).toBe("online");
+  await link("https://made-up-games.example/boat-2");
+  expect(await known()).toBe("behind");
+  await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  expect(await known()).toBe("behind");
+
+  // The files go online in the moment the owner says yes to a link.
+  h.site.onFinish = async (done) => {
+    if (done) await link(game);
+  };
+  let state = await h.publish();
+  expect(h.site.online.get("boat")?.elsewhere).toBeNull();
+  expect(state).toMatchObject({ place: { kind: "link" }, changed: true, ended: {} });
+  expect(onlineLine(state)).toMatch(/You've chosen something else to publish since\.$/);
+  // With another address too, what went online says nothing about that one.
+  await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  h.site.onFinish = async (done) => {
+    if (done) await link(game, "ship");
+  };
+  state = await h.publish();
+  expect(state).toMatchObject({ place: { name: "ship" }, online: null });
 });
 
 test("the cover and the line go with a link too (PH-200, PH-191)", async () => {
@@ -2290,6 +2408,7 @@ test("an agent suggests a link, and can't change it by itself (PH-200, PH-189)",
 
 test("the bar says what became of an upload whose window was closed (PH-201)", () => {
   expect(overLine("My Boat", {})).toBe("“My Boat” is published.");
+  expect(overLine("My Boat", undefined)).toMatch(/^Hub lost track of publishing “My Boat”\./);
   expect(overLine("My Boat", { stopped: "offline" })).toBe(
     `Publishing “My Boat”: ${publishStops.offline}`,
   );

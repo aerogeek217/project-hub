@@ -306,9 +306,16 @@ export function site(o: SiteOptions) {
    * Puts an upload online. The site says the same when it is asked again, so a lost answer is asked
    * for once more. Without one, nobody here knows which version is online.
    */
-  async function finish(at: string, about: string, link = false) {
+  async function finish(
+    at: string,
+    about: string,
+    link = false,
+    /** Whether the project is still as it was. A second try would replace what came meanwhile. */
+    same?: () => Promise<boolean>,
+  ) {
     for (let n = 1; ; n++)
       try {
+        if (n > 1 && same && !(await same())) return stop("replaced");
         const method = link ? "PUT" : "POST";
         return (await ask(siteFinished, method, at, about, true, link)).project;
       } catch (error) {
@@ -334,11 +341,19 @@ export function site(o: SiteOptions) {
      * else first, or Hub couldn't tell a site that is out of reach from an answer that got lost.
      */
     async link(name: string, elsewhere: string, about: Said): Promise<SiteProject> {
-      await again(list);
+      const there = async () => {
+        const one = (await list()).find((one) => one.name === name);
+        return { to: one?.elsewhere, is: JSON.stringify([one?.at, one?.by, one?.digest]) };
+      };
+      const before = await again(there);
       return finish(
         `/${name}/elsewhere`,
         JSON.stringify({ ...said(name, about), elsewhere }),
         true,
+        async () => {
+          const now = await there();
+          return now.to === elsewhere || (now.to === before.to && now.is === before.is);
+        },
       );
     },
     /**

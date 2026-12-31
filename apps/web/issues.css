@@ -235,8 +235,8 @@ dialog.close-epic{width:min(500px,94%);padding:22px;font-size:15px;line-height:1
 #root:has(>.issue-panel[data-beside]) .issue-list :is(th,td):is(:nth-child(4),:nth-child(6)){display:none}
 }
 
-/* The lines of the head are the same with the panel beside the list, so no row moves when it opens. */
-@media(min-width:1200px){:is(.issues-hint:has(>.issue-filters),.issues-head:has(.issue-filters) .issues-top){max-width:calc(100vw - var(--menu) - var(--panel-now) - 56px)}}
+/* The filters have the same lines with the panel beside the list, so no row moves when it opens. */
+@media(min-width:1200px){.issues-hint:has(>.issue-filters){max-width:calc(100vw - var(--menu) - var(--panel-now) - 56px)}}
 @media(min-width:1200px) and (max-width:1439px){
 /* Close together, so that all five stay on one line. */
 .issues-hint:has(>.issue-filters){column-gap:6px}

@@ -59,6 +59,8 @@ export function nameFor(title: string) {
 export const homeOf = (domain: string) => `${domain}/projects/`;
 export const addressOf = ({ name, domain }: Pick<PublishedPlace, "name" | "domain">) =>
   homeOf(domain) + name;
+/** Names that lead nowhere outside this computer or the network at home. The site refuses them too. */
+const atHome = /\.(?:localhost|local|lan|internal|home\.arpa|test|invalid)$/;
 /**
  * Where friends download something, as Hub keeps, shows and sends it (PH-200). Undefined for what
  * can't be that: it has to be a website with a name, over https, without a user name or password. It
@@ -70,7 +72,8 @@ export function downloadAt(text: string) {
   if (!/^https:\/\/[^\s/\\]/i.test(given) || /[\s\p{Cc}]/u.test(given)) return undefined;
   try {
     const { href, protocol, username, password, hostname, host } = new URL(given);
-    const named = /^(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(hostname);
+    const named =
+      /^(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(hostname) && !atHome.test(hostname);
     const fits = href.length <= publishLimits.link && /^[\x21-\x7e]+$/.test(href);
     if (protocol !== "https:" || username || password || !named || !fits) return undefined;
     return { url: href, host, hostname };
@@ -361,6 +364,8 @@ export const publishStops: Record<PublishStop, string> = {
   link: "Enter the full web address of the download, such as https://example.com/my-game. It has to start with https:// and can't have a user name or password in it.",
   ownsite:
     "That address is on your own website. Enter the address on the other website, where people download it.",
+  otherlink:
+    "It's online, but the download link on your website isn't the one you chose. Check it before you share the project.",
   missing: "The file or folder you chose is gone. Build the project again, or choose another one.",
   noindex:
     "There's no index.html or installer, such as a .dmg or .exe, directly in this folder. Choose the one with the finished pages or the installers.",
@@ -404,7 +409,7 @@ function sinceLine({ place, online, changed, apart, newCard }: PublishingState) 
   if (!changed) {
     // Of a website from before nobody knows whether it has the rest.
     if (newCard === false) return "Nothing has changed since.";
-    return link ? "The link hasn't changed since." : "Your files haven't changed since.";
+    return link ? "The download link hasn't changed since." : "Your files haven't changed since.";
   }
   if (link !== !!online?.elsewhere)
     return apart
@@ -412,8 +417,8 @@ function sinceLine({ place, online, changed, apart, newCard }: PublishingState) 
       : "You've chosen something else to publish since.";
   if (link)
     return apart
-      ? "The link on this computer is a different one."
-      : "You've changed the link since.";
+      ? "This computer has a different download link."
+      : "You've changed the download link since.";
   return apart
     ? "The files on this computer are a different version."
     : "Your files have changed since.";
@@ -436,11 +441,29 @@ export function sharedLine({ online }: PublishingState) {
   if (online.shared === "on") return "Anyone with the link can open it.";
   return online.shared === "off" ? "Its own link is stopped." : "It has no link of its own.";
 }
-/** What became of an upload after its window was closed. */
-export const overLine = (title: string, state: Pick<PublishingState, "stopped" | "about">) =>
-  state.stopped
-    ? `Publishing ${titled(title)}: ${stopLine(state)}`
+/** What became of an upload after its window was closed. Undefined for one that Hub lost track of. */
+export function overLine(title: string, ended: PublishingState["ended"]) {
+  if (!ended)
+    return `Hub lost track of publishing ${titled(title)}. Choose Publish… to see whether it's online.`;
+  return ended.stopped
+    ? `Publishing ${titled(title)}: ${stopLine(ended)}`
     : `${titled(title)} is published.`;
+}
+/**
+ * Why the last try came to nothing, for who opens the window after it. It isn't said of one that the
+ * owner stopped, or once the website has all there is here.
+ */
+export function lastLine({ ended, stopped, sending, changed, newCard, place }: PublishingState) {
+  if (!place || !ended?.stopped || ended.stopped === "stopped" || stopped || sending)
+    return undefined;
+  if (changed === false && !newCard) return undefined;
+  return `Last try: ${stopLine(ended)}`;
+}
+/** The download link on the website, where that is another one than the chosen one. */
+export const otherLink = ({ online, place }: PublishingState) =>
+  online?.elsewhere && !(place?.kind === "link" && place.url === online.elsewhere)
+    ? online.elsewhere
+    : undefined;
 export function sendingLine({ sending, place }: Pick<PublishingState, "sending" | "place">) {
   if (!sending) return undefined;
   if (place?.kind === "link") return "Publishing…";
@@ -476,7 +499,8 @@ export function publishedSays(state: PublishingState) {
   const link = place?.kind === "link";
   return {
     ...(place ? { address: addressOf(place) } : {}),
-    ...(link ? { downloadsFrom: place.url } : {}),
+    ...(online?.elsewhere ? { downloadsFrom: online.elsewhere } : {}),
+    ...(link && online?.elsewhere !== place.url ? { chosenLink: place.url } : {}),
     ...(online === undefined
       ? {}
       : {
@@ -497,6 +521,7 @@ export function publishedSays(state: PublishingState) {
             sharedLine(state),
             cardLine(state),
             state.newCard && "Only the owner's own Publish sends the cover and description.",
+            lastLine(state),
           ]
             .filter(Boolean)
             .join(" ")),

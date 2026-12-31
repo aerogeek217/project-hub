@@ -144,6 +144,8 @@ export const publishStop = z.enum([
   /** This can't be the address of a download, or it is one on the owner's own site. */
   "link",
   "ownsite",
+  /** It is online, and the site says it leads to another address than the owner chose. */
+  "otherlink",
   "missing",
   "noindex",
   "installers",
@@ -294,6 +296,13 @@ export const publishingState = z.strictObject({
   reading: z.literal(true).optional(),
   /** An upload of this project that is going on, in bytes. */
   sending: z.strictObject({ sent: time, total: time }).optional(),
+  /** What came of the last upload of this project in this run: online, unless it says what went wrong. */
+  ended: z
+    .strictObject({
+      stopped: publishStop.optional(),
+      about: z.string().max(publishLimits.path).optional(),
+    })
+    .optional(),
   stopped: publishStop.optional(),
   /** The file the last stop is about, as a path inside what was picked, and what it asks for. */
   about: z.string().max(publishLimits.path).optional(),

@@ -153,6 +153,8 @@ export type AnswersApi = {
   turn: number;
   /** Says something new, or what came of something the bar has a line about. */
   say: (told: Told) => void;
+  /** The same for what ended by itself. It lets an answer that still waits be, and comes after it. */
+  sayAfter: (told: Told) => void;
   /** The owner has gone on, or closed the line. What still waits is saved at once. */
   pass: () => void;
   goBack: GoBack;
@@ -343,6 +345,17 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       setLine(next);
     },
     [outbox, setLine],
+  );
+  const sayAfter = useCallback(
+    (line: Told) => {
+      if (!outbox.busy) return say(line);
+      const stop = subscribe(() => {
+        if (outbox.busy) return;
+        stop();
+        say(line);
+      });
+    },
+    [outbox, say, subscribe],
   );
   const pass = useCallback(() => {
     outbox.pass();
@@ -551,6 +564,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       turn,
       back,
       say,
+      sayAfter,
       pass,
       goBack,
       takes: (one) => taken.has(keyOf(one)),
@@ -622,7 +636,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     }),
     [
       ...[list, asks, notices, told, turn, back, taken, outbox, drafts, triage, app.heard],
-      ...[answered, say, pass, setLine],
+      ...[answered, say, sayAfter, pass, setLine],
     ],
   );
 }
