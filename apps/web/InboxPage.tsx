@@ -174,6 +174,12 @@ const said = {
   denied: "You said no, and the agent knows.",
   gone: "This request is no longer waiting for you.",
 } as const;
+/** The same where they choose a folder or a program for an agent. */
+const saidChosen = {
+  ...said,
+  approved: "Hub is checking what you chose.",
+  cancelled: "You didn't choose anything, so the request is still waiting for you.",
+} as const;
 /** It is read again before this is said, so there is nothing to reload. */
 const unreached = "Hub didn't answer. Try again in a moment.";
 
@@ -688,13 +694,22 @@ export function InboxPage({
     if (!sent.ok && sent.held) void heldBack(p, action, sent.held, once);
     return sent.ok;
   }
-  const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
+  const settleCall = (
+    one: string,
+    request: Extract<InboxRequest, { id: string }>,
+    chooses = false,
+  ) =>
     act(async () => {
       // It is the last thing they answer, and it has no Undo, so none stands there for one before it.
       answers.pass();
-      if (request.type === "approve") say("Answer in the window that Hub has just opened.");
+      if (request.type === "approve")
+        say(
+          chooses
+            ? "Choose it in the window that has just opened."
+            : "Answer in the window that Hub has just opened.",
+        );
       const result = await inbox.send(request);
-      say(result?.outcome ? said[result.outcome] : unreached);
+      say(result?.outcome ? (chooses ? saidChosen : said)[result.outcome] : unreached);
       if (result?.outcome && result.outcome !== "cancelled") finish(one);
     });
   const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
@@ -1332,7 +1347,9 @@ export function InboxPage({
             request={request}
             now={now}
             busy={busy}
-            approve={() => void settleCall(here, { type: "approve", id: request.id })}
+            approve={() =>
+              void settleCall(here, { type: "approve", id: request.id }, request.choose)
+            }
             deny={(comment) =>
               void settleCall(here, {
                 type: "deny",

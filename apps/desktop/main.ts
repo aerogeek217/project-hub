@@ -22,6 +22,7 @@ import {
   Menu,
   Notification,
   nativeImage,
+  type OpenDialogOptions,
   safeStorage,
   session,
   shell,
@@ -53,6 +54,7 @@ import { linkPort } from "../../packages/core/issueLink";
 import { calledHere } from "../../packages/core/joined";
 import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
+import type { Question } from "../../packages/core/question";
 import { requirements } from "../../packages/core/requirements";
 import { listSince, newOnly } from "../../packages/core/since";
 import { atOnce, closedToAgents, type Through } from "../../packages/core/syncing";
@@ -69,8 +71,6 @@ import { agentLinks } from "./agentLinks";
 import { AgentRules } from "./agentRules";
 import {
   agentName,
-  ask,
-  type Caller,
   definitionsReply,
   type Handler,
   planningReply,
@@ -79,6 +79,7 @@ import {
   workReply,
 } from "./agents";
 import { approvalDesk } from "./approvals";
+import { askedBy, discoverAsked, inTurn, shortcutAsked, type Windows } from "./asked";
 import { background, trayPixels } from "./background";
 import { backupDesk } from "./backups";
 import { commitsSource } from "./commits";
@@ -318,10 +319,33 @@ app
         return writes.has(method) ? newOnly(reply as object, args[0]) : reply;
       });
     }
-    function prompt(ctx: Caller, message: string) {
-      ctx.authorize();
-      return ctx.name ? `“${ctx.name}” asks: ${message}` : message;
-    }
+    // Every window that the owner answers in, one at a time (PH-183).
+    const turn = inTurn();
+    const asks = (question: () => Question) => turn(() => askOwner(win, question()));
+    const picks = async (options: () => OpenDialogOptions) => {
+      const picked = await turn(() => dialog.showOpenDialog(win, options()));
+      return picked.canceled ? undefined : picked.filePaths[0];
+    };
+    const mac = process.platform === "darwin";
+    const windows: Windows = {
+      ask: async (question) => (smoke ? 0 : asks(question)),
+      async pick(what, title) {
+        if (smoke) return undefined;
+        if (what === "folder")
+          return picks(() => ({
+            title: title(),
+            properties: ["openDirectory", "dontAddToRecent"],
+          }));
+        return picks(() => ({
+          title: title(),
+          properties: ["openFile", "dontAddToRecent"],
+          ...(mac ? { defaultPath: "/Applications" } : {}),
+          filters: mac
+            ? [{ name: "Applications", extensions: ["app"] }]
+            : [{ name: "Windows applications", extensions: ["exe"] }],
+        }));
+      },
+    };
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
       if (args.length > 1) throw Error("Invalid request");
@@ -357,10 +381,10 @@ app
       },
       confirm: async ({ message, detail, yes }) => {
         if (smoke || win.isDestroyed()) return false;
-        const result = await askOwner(win, {
+        const result = await asks(() => ({
           ...{ message, detail },
           buttons: yes ? ["Cancel", yes] : ["Close"],
-        });
+        }));
         return result === 1;
       },
     });
@@ -552,16 +576,12 @@ app
         authorize: () => authorize(event),
         confirm: async ({ message, detail, yes }) => {
           if (smoke) return false;
-          const answer = await askOwner(win, {
-            message,
-            detail,
-            buttons: ["Cancel", yes],
-          });
+          const answer = await asks(() => ({ message, detail, buttons: ["Cancel", yes] }));
           return answer === 1;
         },
         choose: async (kind) => {
           if (smoke) return undefined;
-          const picked = await dialog.showOpenDialog(win, {
+          return picks(() => ({
             title:
               kind === "folder"
                 ? "Choose the folder with the finished pages or the installers"
@@ -570,8 +590,7 @@ app
             ...(kind === "file"
               ? { filters: [{ name: "HTML", extensions: ["html", "htm"] }] }
               : {}),
-          });
-          return picked.canceled ? undefined : picked.filePaths[0];
+          }));
         },
       });
       authorize(event);
@@ -602,11 +621,7 @@ app
         if (args.length !== 1) throw Error("Invalid request");
         const result = await run(args[0], async ({ message, detail, yes }) => {
           if (smoke) return false;
-          const answer = await askOwner(win, {
-            message,
-            detail,
-            buttons: ["Cancel", yes],
-          });
+          const answer = await asks(() => ({ message, detail, buttons: ["Cancel", yes] }));
           authorize(event);
           return answer === 1;
         });
@@ -619,7 +634,7 @@ app
       if (args.length !== 1) throw Error("Invalid request");
       const result = await switches.request(args[0], async ({ message, detail, answers }) => {
         if (smoke) return undefined;
-        const answer = await askOwner(win, { message, detail, buttons: ["Cancel", ...answers] });
+        const answer = await asks(() => ({ message, detail, buttons: ["Cancel", ...answers] }));
         authorize(event);
         return answer > 0 ? answer - 1 : undefined;
       });
@@ -641,42 +656,16 @@ app
         throw Error("Invalid request");
       return waitingForOwner(store, store.discussedProjects(), sure);
     });
-    const shortcuts = shortcutSession(app.getPath("userData"), store.get);
+    const shortcuts = shortcutAsked({
+      ...{ gate, windows },
+      shortcuts: shortcutSession(app.getPath("userData"), store.get),
+    });
     register("shortcut", async (event, ...args) => {
       event.authorize();
       // Windows executables and macOS app bundles (ADR 0034); no other platform.
-      const mac = process.platform === "darwin";
       if (args.length !== 1 || smoke || (process.platform !== "win32" && !mac))
         return { status: "unavailable", items: [] };
-      return shortcuts(args[0], {
-        authorize: event.authorize,
-        async choose() {
-          const result = await dialog.showOpenDialog(win, {
-            title: prompt(event, "Choose a program you trust"),
-            properties: ["openFile", "dontAddToRecent"],
-            ...(mac ? { defaultPath: "/Applications" } : {}),
-            filters: mac
-              ? [{ name: "Applications", extensions: ["app"] }]
-              : [{ name: "Windows applications", extensions: ["exe"] }],
-          });
-          event.authorize();
-          return result.canceled ? undefined : result.filePaths[0];
-        },
-        async confirm(text) {
-          // The question is the first line.
-          const [question = "", ...rest] = text.split("\n");
-          const detail = rest.join("\n");
-          return ask(agents.gate, event, question, detail, async () => {
-            const choice = await askOwner(win, {
-              message: prompt(event, question),
-              detail,
-              buttons: ["Cancel", "Allow"],
-            });
-            event.authorize();
-            return choice === 1;
-          });
-        },
-      });
+      return shortcuts(event, args[0]);
     });
     // Keys use user-bound protection: DPAPI on Windows, the login Keychain on macOS (ADR 0034).
     const vault =
@@ -706,50 +695,14 @@ app
         (id) => projects.folder(id, client),
         through,
       );
-    const scans = new Map<string, ReturnType<typeof makeScanner>>();
-    let interacting = false;
+    const scans = discoverAsked({ gate, windows, scanner: makeScanner });
     register("discover", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
-      const key = event.client ?? "desktop";
-      const discover = scans.get(key) ?? makeScanner(event.client);
-      scans.set(key, discover);
-      // Isolate scan selections, serialize changes to watch rules and provider budgets.
-      const polling =
-        args[0] && typeof args[0] === "object" && "action" in args[0] && args[0].action === "poll";
-      if (interacting) return { kind: "error", reason: "changed" };
-      if (!polling) interacting = true;
-      try {
-        const result = await discover(args[0], {
-          authorize: event.authorize,
-          async choose() {
-            if (smoke) return;
-            const selected = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Choose a folder to scan, up to ten levels deep"),
-              properties: ["openDirectory", "dontAddToRecent"],
-            });
-            event.authorize();
-            return selected.canceled ? undefined : selected.filePaths[0];
-          },
-          async confirm(message, detail, yes = "Allow") {
-            return ask(agents.gate, event, message, detail, async () => {
-              if (smoke) return false;
-              const result = await askOwner(win, {
-                message: prompt(event, message),
-                detail,
-                buttons: ["Cancel", yes],
-              });
-              event.authorize();
-              return result === 1;
-            });
-          },
-        });
-        // A repository unlinked or replaced ends its pull request permission at once (B67).
-        if (result.kind === "project") pulls.tidy(result.project);
-        return result;
-      } finally {
-        if (!polling) interacting = false;
-      }
+      const result = await scans.run(event, args[0]);
+      // A repository unlinked or replaced ends its pull request permission at once (B67).
+      if (result.kind === "project") pulls.tidy(result.project);
+      return result;
     });
     register("preferences", async (event, ...args) => {
       event.authorize();
@@ -804,13 +757,11 @@ app
         return false;
       }
     });
-    pickFolder = async () => {
-      const picked = await dialog.showOpenDialog(win, {
+    pickFolder = () =>
+      picks(() => ({
         title: "Choose a folder for Hub's backups",
         properties: ["openDirectory", "createDirectory", "dontAddToRecent"],
-      });
-      return picked.canceled ? undefined : picked.filePaths[0];
-    };
+      }));
     ipcMain.handle("portfolio:backups", async (event, ...args) => {
       authorize(event);
       if (args.length !== 1 || smoke) throw Error("Invalid request");
@@ -843,28 +794,7 @@ app
     register("manageLocation", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || smoke) throw Error("Invalid request");
-      const prompts: Parameters<typeof manageLocation>[2] = {
-        authorize: event.authorize,
-        async choose(kind) {
-          const picked = await dialog.showOpenDialog(win, {
-            title: prompt(event, kind === "git" ? "Choose a Git repository" : "Choose a folder"),
-            properties: ["openDirectory", "dontAddToRecent"],
-          });
-          event.authorize();
-          return picked.canceled ? undefined : picked.filePaths[0];
-        },
-        async confirm(message, detail, yes = "Allow") {
-          return ask(agents.gate, event, message, detail, async () => {
-            const result = await askOwner(win, {
-              message: prompt(event, message),
-              detail,
-              buttons: ["Cancel", yes],
-            });
-            event.authorize();
-            return result === 1;
-          });
-        },
-      };
+      const prompts = { authorize: event.authorize, ...askedBy(event, gate, windows) };
       if (event.client && linking.takes(args[0]))
         return linking.run(event, args[0], prompts.confirm);
       return manageLocation(store, args[0], prompts, through);
@@ -894,7 +824,7 @@ app
         return run(caller, ...args);
       },
       Date.now,
-      (id) => scans.delete(id),
+      scans.ended,
       gate,
       pictures,
       workflow,
@@ -920,11 +850,10 @@ app
         authorize: () => authorize(event),
         async choose() {
           if (smoke) return smokeFolder;
-          const picked = await dialog.showOpenDialog(win, {
+          return picks(() => ({
             title: "Choose the project's folder",
             properties: ["openDirectory", "dontAddToRecent"],
-          });
-          return picked.canceled ? undefined : picked.filePaths[0];
+          }));
         },
       });
       authorize(event);
@@ -946,12 +875,14 @@ app
       picture: (key) => readPicture(path, key),
       documents: app.getPath("documents"),
       async save(at) {
-        const picked = await dialog.showSaveDialog(win, {
-          title: "Save the plan",
-          defaultPath: at,
-          filters: [{ name: "Text (Markdown)", extensions: ["md"] }],
-          properties: ["showOverwriteConfirmation", "createDirectory", "dontAddToRecent"],
-        });
+        const picked = await turn(() =>
+          dialog.showSaveDialog(win, {
+            title: "Save the plan",
+            defaultPath: at,
+            filters: [{ name: "Text (Markdown)", extensions: ["md"] }],
+            properties: ["showOverwriteConfirmation", "createDirectory", "dontAddToRecent"],
+          }),
+        );
         return picked.canceled ? undefined : picked.filePath;
       },
       show: shell.showItemInFolder,
@@ -1066,7 +997,7 @@ app
       if (action.type === "grant" && !p) throw Error("Unknown project");
       granting = true;
       try {
-        const choice = await askOwner(win, {
+        const choice = await asks(() => ({
           message:
             action.type === "session"
               ? `Give ${action.name} full access until you quit Hub?`
@@ -1095,7 +1026,7 @@ app
               : "Anyone who has the access key can use it, and the clipboard's history or sync may keep a copy. Only give it to an agent you trust on this computer. What it reads may go to its AI model.",
           ].join("\n\n"),
           buttons: ["Cancel", action.type === "remember" ? "Add agent" : "Copy access key"],
-        });
+        }));
         authorize(event);
         if (choice !== 1) return status();
         // The question named the project, and agents write in it all the time (B141).
@@ -1130,7 +1061,7 @@ app
     await win.loadFile(page);
     if (!smoke)
       await leftMove(profile, store.wasMade, (message, detail) =>
-        askOwner(win, { message, detail, buttons: ["Close"] }),
+        asks(() => ({ message, detail, buttons: ["Close"] })),
       );
     if (smoke) {
       const ok = await win.webContents.executeJavaScript(

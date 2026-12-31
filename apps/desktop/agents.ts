@@ -79,7 +79,8 @@ import { heardEvery, type WorkflowStore } from "./workflow";
 /**
  * Ask the owner before a gated action. The owner's own calls prompt at once.
  * An agent's call waits in the inbox, and the native confirmation opens only
- * when the owner approves there (ADR 0032).
+ * when the owner approves there (ADR 0032). With `choose` they choose a folder
+ * or a program there instead (PH-183).
  */
 export async function ask(
   gate: Gate,
@@ -87,6 +88,7 @@ export async function ask(
   message: string,
   detail: string,
   native: () => Promise<boolean>,
+  choose = false,
 ) {
   if (!caller.client) return native();
   if (caller.paused?.()) {
@@ -103,6 +105,7 @@ export async function ask(
       detail,
       projectId: caller.project?.id,
       project: caller.project?.title,
+      ...(choose ? { choose } : {}),
     },
     native,
   );

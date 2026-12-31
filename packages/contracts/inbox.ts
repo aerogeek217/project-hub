@@ -23,6 +23,8 @@ export const pendingRequest = z.strictObject({
   expires: z.number().int().nonnegative(),
   /** True while the native confirmation for this request is open. */
   confirming: z.boolean(),
+  /** The owner chooses a folder or a program in the window that opens (PH-183). */
+  choose: z.literal(true).optional(),
 });
 export type PendingRequest = z.infer<typeof pendingRequest>;
 export const inboxState = z.strictObject({ pending: pendingRequest.array().max(100) });

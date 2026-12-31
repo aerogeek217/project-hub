@@ -6,7 +6,7 @@ The Verify and package workflow built, install-tested and uploaded the Windows i
 
 **Decision.**
 
-- **Verify** (`verify.yml`) runs on every PR, main push and manual dispatch on Linux and Windows. It runs `pnpm check` and the standalone catalog check. For each system that is three jobs beside each other: everything but the browser tests (`pnpm check:code`), and the browser tests in two halves. On Windows it also starts the unpackaged desktop app in smoke mode, so a PR still proves desktop startup. It builds no installers.
+- **Verify** (`verify.yml`) runs on every PR, main push and manual dispatch on Linux and Windows. It runs `pnpm check` and the standalone catalog check. For each system that is four jobs beside each other: the code (`pnpm check:code`), the server's tests (`pnpm test:server`), and the browser tests in two halves. On Windows it also starts the unpackaged desktop app in smoke mode, so a PR still proves desktop startup. It builds no installers.
 - **Release** (`release.yml`) holds the packaging job from ADR 0001: the Windows installer with unpacked and installed smoke tests. It also zips the tested app folder so it can run without setup. A manual run uploads artifacts for 14 days and publishes nothing. A `v*` tag runs the same job, checks that the tag matches package.json's version, and then a separate job creates a GitHub prerelease with the files and one SHA256SUMS.txt.
 - Only the publish job gets `contents: write`, and only on a tag. The packaging job keeps read-only permission, reads no secrets and does not persist the checkout credential. Releases stay prereleases, because the builds are not code signed.
 

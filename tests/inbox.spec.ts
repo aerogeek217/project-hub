@@ -1347,6 +1347,52 @@ test("a line says who reviews what waited for the owner until now (B211)", async
   );
 });
 
+test("an agent that needs a folder waits here with its project's name (PH-183)", async ({
+  page,
+}) => {
+  const asks = (project: string) => ({
+    ...{ id: crypto.randomUUID(), agent: "Fixer", action: "manageLocation · attach" },
+    message: `Choose a Git repository for “${project}”`,
+    detail: "Once you've chosen, Hub shows you the folder and asks if it should link it.",
+    ...{ projectId: null, project, created: Date.now(), expires: Date.now() + 540_000 },
+    ...{ confirming: false, choose: true },
+  });
+  let pending = [asks("Synth"), asks("Shelf")];
+  /** What the owner does in the window: they close it first, and choose one the second time. */
+  const outcomes = ["cancelled", "approved"];
+  const sent: string[] = [];
+  await open(page, {
+    every: false,
+    instead: async (name, cmd) => {
+      if (name !== "inbox") return undefined;
+      if (cmd.type === "list") return { state: { pending } };
+      sent.push(String(cmd.type));
+      await new Promise((done) => setTimeout(done, 600));
+      const outcome = outcomes.shift();
+      if (outcome === "approved") pending = pending.slice(1);
+      return { state: { pending }, outcome };
+    },
+  });
+  await expect(row(page, "Choose a Git repository for “Shelf”")).toBeVisible();
+  await openRow(page, "Choose a Git repository for “Synth”");
+  await expect(title(page)).toHaveText("Choose a Git repository for “Synth”");
+  await expect(view(page)).toContainText(
+    "A separate window opens where you choose it. If you close that window without choosing, the request stays here.",
+  );
+  expect(sent).toEqual([]);
+  await press(page, "Choose…");
+  await expect(did(page)).toContainText("Choose it in the window that has just opened.");
+  await expect(did(page)).toContainText(
+    "You didn't choose anything, so the request is still waiting for you.",
+  );
+  await expect(row(page, "Choose a Git repository for “Synth”")).toBeVisible();
+  await press(page, "Choose…");
+  await expect(did(page)).toContainText("Hub is checking what you chose.");
+  await expect(row(page, "Choose a Git repository for “Synth”")).toHaveCount(0);
+  await expect(row(page, "Choose a Git repository for “Shelf”")).toBeVisible();
+  expect(sent).toEqual(["approve", "approve"]);
+});
+
 test("the focus never ends on the page as the last one goes (B211)", async ({ page }) => {
   const permission = {
     ...{ id: crypto.randomUUID(), agent: "Fixer", action: "Run a command" },
