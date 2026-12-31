@@ -13,7 +13,7 @@ For agents with full access that file work for others, hand it out or review it.
 2. \`feed\` with \`waiting: true\`: blockers, late reports, and work that has stopped or can start now.
 3. \`next\`: keep the first few items ready. Before you hand one out, name its reviewer. \`whoChecks\` in \`inspect\` then says who does.
 4. While something waits for the owner, go on with other work.
-5. Chosen by name for all finished work? \`desktop\` with \`publish\` puts approved work online. Where nothing is chosen for that yet, \`suggest\` in it asks the owner.
+5. Chosen by name for all finished work? \`desktop\` with \`publish\` puts approved work online.
 6. Nothing left? Don't look on a timer: \`standard\` with \`topic: "waiting"\` gives a command that wakes you.
 
 ## A ticket, a task or a message

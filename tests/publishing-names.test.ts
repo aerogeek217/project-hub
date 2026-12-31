@@ -60,7 +60,7 @@ test("no refusal names a file of a folder that a link led to for a moment (PH-18
       ({ reason, about }: PublishError) => [reason, about],
     );
   // A key, a name Hub can't publish, a folder, and a file like any other.
-  for (const name of ["bank.kdbx", "a\u200bb.txt", "clients/plan.txt", "plan.txt"]) {
+  for (const name of ["bank.kdbx", "a\u202eb.txt", "clients/plan.txt", "plan.txt"]) {
     mkdirSync(join(outside, name, ".."), { recursive: true });
     writeFileSync(join(outside, name), "PRIVATE");
     // The link stays, or is gone again when Hub looks.
