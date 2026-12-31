@@ -21,8 +21,8 @@ import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
 /* A project's plan as a file for anybody to read (B228, PH-144), with made-up projects. */
-/** What happens just before the finished file gets its name. */
-const on: { rename?: (from: string) => void } = {};
+/** What happens just before the finished file gets its name, and before one is deleted. */
+const on: { rename?: (from: string) => void; remove?: () => void } = {};
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
   return {
@@ -31,12 +31,17 @@ vi.mock("node:fs/promises", async (original) => {
       on.rename?.(String(of[0]));
       return real.rename(...of);
     },
+    rm: async (...of: Parameters<typeof real.rm>) => {
+      on.remove?.();
+      return real.rm(...of);
+    },
   };
 });
 const dirs: string[] = [];
 const closes: (() => void)[] = [];
 afterEach(() => {
   delete on.rename;
+  delete on.remove;
   for (const close of closes.splice(0)) close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -395,6 +400,16 @@ test.skipIf(process.platform !== "win32")(
   },
   20_000,
 );
+
+test("no file is named as left behind that was never written (PH-185)", async () => {
+  const r = await radio();
+  r.create("Wind the coil");
+  r.pick(join(r.dir, "unplugged", "HUB-PLAN.md"));
+  on.remove = () => {
+    throw Object.assign(Error("no such drive"), { code: "UNKNOWN" });
+  };
+  expect(await r.ask("save")).toEqual({ problem: "failed" });
+});
 
 test("the names of files are safe everywhere, and the window can name no place", async () => {
   expect(fileName('RA-1 a/b\\c:d*?"<>|.png', [])).toBe("RA-1 a-b-c-d------.png");

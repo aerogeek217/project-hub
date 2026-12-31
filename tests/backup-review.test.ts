@@ -321,8 +321,8 @@ test.skipIf(process.platform !== "win32")(
         delete on.remove;
         const [left] = hidden(dir);
         if (holder?.isOpen) holder.close();
-        // It says so once, before it waits, for whoever stops it now.
-        expect(told).toHaveLength(1);
+        // It says so once, before it waits, for whoever stops it now, and then that it's gone.
+        expect(told.slice(1)).toEqual(frees ? ["Hub has deleted the unfinished copy."] : []);
         expect(told[0]).toContain("If you stop it now, delete this folder yourself:\n");
         expect(said).toMatch(/^E(PERM|ACCES|BUSY)/);
         expect(existsSync(target)).toBe(false);

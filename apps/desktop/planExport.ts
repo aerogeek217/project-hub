@@ -105,11 +105,16 @@ export function planDesk(o: {
     } catch {
       // Another program can have it open for a moment on Windows. Only with `recursive` rm tries again.
       const again = { recursive: true, maxRetries: 8, retryDelay: 100 };
-      const gone = await rm(temp, { force: true, ...again }).then(
-        () => true,
+      const left = await rm(temp, { force: true, ...again }).then(
         () => false,
+        // A drive that went away fails here too, and then there may never have been a file.
+        () =>
+          stat(temp).then(
+            () => true,
+            () => false,
+          ),
       );
-      return { problem: "failed", ...(gone ? {} : { left: temp }) };
+      return { problem: "failed", ...(left ? { left: temp } : {}) };
     }
     last = file;
     return {

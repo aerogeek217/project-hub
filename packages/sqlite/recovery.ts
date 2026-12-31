@@ -403,13 +403,18 @@ export function stage(destination: string, fill: (dir: string) => void) {
     fill(dir);
     settle(dir, destination);
   } catch (error) {
-    const gone = clear(dir, 10_000, () =>
+    let told = false;
+    const gone = clear(dir, 10_000, () => {
       // Whoever stops the command now has to know it too, since nothing more is said then.
+      told = true;
       console.error(
         `Hub is still trying to delete the unfinished copy of your data, for up to 10 seconds. If you stop it now, delete this folder yourself:\n${dir}`,
-      ),
-    );
-    if (gone) throw error;
+      );
+    });
+    if (gone) {
+      if (told) console.error("Hub has deleted the unfinished copy.");
+      throw error;
+    }
     throw Error(
       `${error instanceof Error ? error.message : error}\nHub couldn't delete the unfinished copy of your data. Another program may be using a file in it. Delete this folder yourself:\n${dir}`,
       { cause: error },
