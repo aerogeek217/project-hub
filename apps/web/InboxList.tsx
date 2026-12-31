@@ -216,7 +216,7 @@ function RowList({ label, rows, ...props }: RowsProps) {
               onClick={() => unfold(group)}
               onKeyDown={(e) => keys(e, row.id)}
             >
-              <span className="ip-side">
+              <span className="ip-begin">
                 <span className="ip-word">{row.word}</span>
               </span>
               <span className="ip-main">
@@ -299,7 +299,7 @@ function Row({
     >
       {/* The numbers stand under each other, so that one is quick to find (PH-190). */}
       {(word || number) && (
-        <span className="ip-side">
+        <span className="ip-begin">
           {word && <span className="ip-word">{word}</span>}{" "}
           {number && <span className="key">{number}</span>}
         </span>

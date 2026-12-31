@@ -1428,14 +1428,19 @@ test("a row has the number of what it's about, all in one column on the left (PH
   await expect(permission.locator(".ip-where")).toHaveText("Macro Pad");
 
   // They stand under each other, left of the title, and none is cut.
-  for (const width of [1280, 390]) {
+  for (const width of [1920, 1280, 1000, 390]) {
     await page.setViewportSize({ width, height: 800 });
     const at = async (rows: string) =>
       page.locator(rows).evaluateAll((all) =>
         all.map((one) => {
-          const key = one.querySelector(".key")?.getBoundingClientRect();
-          const title = one.querySelector(".ip-main b")?.getBoundingClientRect();
-          return { left: key?.left, clear: !!key && !!title && key.right <= title.left };
+          const box = (part: string) => one.querySelector(part)?.getBoundingClientRect();
+          const [key, title, word] = [box(".key"), box(".ip-main b"), box(".ip-word")];
+          return {
+            left: key?.left,
+            clear: !!key && !!title && key.right <= title.left,
+            // On one line of its own, and not squeezed in beside the kind.
+            whole: !!key && key.height < 24 && (!word || key.top >= word.bottom - 1),
+          };
         }),
       );
     for (const some of [
@@ -1446,13 +1451,25 @@ test("a row has the number of what it's about, all in one column on the left (PH
       expect(places.length).toBeGreaterThan(2);
       expect(new Set(places.map(({ left }) => left)).size, some).toBe(1);
       expect(
-        places.every(({ clear }) => clear),
-        some,
-      ).toBe(true);
+        places.filter(({ clear, whole }) => !clear || !whole),
+        `${some} at ${width}`,
+      ).toEqual([]);
     }
     await list.evaluate((one) => one.querySelector(".ip-rows")?.scrollTo(0, 0));
     await list.screenshot({ path: `test-results/inbox-numbers-${width}.png` });
   }
+});
+
+test("Pros and Cons keep the size of the text beside them (PH-190)", async ({ page }) => {
+  await open(page);
+  await openRow(page, "Which filter");
+  const size = (e: Element) => getComputedStyle(e).fontSize;
+  const pros = page.locator(".ip-option", { hasText: "Low-pass" }).locator(".ip-case > span");
+  await expect(pros).toHaveText([/Pros\s*Right for bass\./, /Cons\s*Thin sounds have to wait\./]);
+  for (const one of await pros.all())
+    expect(await one.locator("b").first().evaluate(size)).toBe(
+      await one.locator(".req-text").evaluate(size),
+    );
 });
 
 for (const width of [1280, 390])
