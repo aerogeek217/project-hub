@@ -29,6 +29,7 @@ import {
   allowNext,
   backNext,
   checkNext,
+  chooseNext,
   decideNext,
   entryNext,
   handoffNext,
@@ -805,6 +806,9 @@ test("what Hub can't do itself says who does, at awkward values too (B139)", () 
     "If you allow it, Hub asks you again in a separate window. Nothing runs before that. You can't undo either answer.",
     "If you deny it, nothing runs. Scout is told, with your comment if you add one. You can't undo that.",
   ]);
+  expect(chooseNext().text).toBe(
+    "A separate window opens where you choose it. If you close that window without choosing, the request stays here.",
+  );
   const places = [session(), session({ surface: "vscode", machine: "Studio" })];
   expect(places.map((one) => sessionNext(one).text)).toEqual([
     "Answer in Claude Code. Once it continues, you will no longer see it here.",

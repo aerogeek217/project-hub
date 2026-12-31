@@ -12,6 +12,8 @@ export type Hold = {
   detail: string;
   projectId?: string | null;
   project?: string | null;
+  /** They choose a folder or a program in the window that opens. */
+  choose?: true;
   /** The grant's own expiry, when it ends before the hold would. */
   until?: number;
 };
@@ -54,6 +56,7 @@ export class Gate {
         created,
         expires: Math.min(created + holdMs, input.until ?? Number.POSITIVE_INFINITY),
         confirming: false,
+        ...(input.choose ? { choose: true as const } : {}),
       };
       const entry: Entry = {
         request,

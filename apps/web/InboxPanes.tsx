@@ -63,6 +63,7 @@ import {
   allowNext,
   backNext,
   checkNext,
+  chooseNext,
   decideNext,
   handoffNext,
   proposalNext,
@@ -1091,7 +1092,8 @@ export function ApproveOpen({
   const id = useId();
   const [denying, setDenying] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(denying);
-  const left = Math.max(0, Math.ceil((r.expires - now) / 60_000));
+  // The page looks at the clock now and then, so a new request can be younger than what it knows.
+  const left = Math.max(0, Math.ceil((r.expires - Math.max(now, r.created)) / 60_000));
   return (
     <>
       <Title>
@@ -1122,7 +1124,7 @@ export function ApproveOpen({
           />
         ) : (
           <div className="req-form">
-            <NextStep next={allowNext(r.agent)} id={`${id}-next`} />
+            <NextStep next={r.choose ? chooseNext() : allowNext(r.agent)} id={`${id}-next`} />
             <div className="actions">
               <button
                 type="button"
@@ -1132,7 +1134,7 @@ export function ApproveOpen({
                 aria-describedby={`${id}-next`}
                 onClick={firstClick(approve)}
               >
-                Allow…
+                {r.choose ? "Choose…" : "Allow…"}
               </button>
               <button
                 ref={opener}

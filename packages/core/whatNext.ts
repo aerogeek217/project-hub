@@ -518,6 +518,11 @@ export function allowNext(agent: string, deny = false): Told {
         "If you allow it, Hub asks you again in a separate window. Nothing runs before that. You can't undo either answer.",
       );
 }
+/** Where an agent needs a folder or a program that only the owner can choose (PH-183). */
+export const chooseNext = () =>
+  told(
+    "A separate window opens where you choose it. If you close that window without choosing, the request stays here.",
+  );
 /** Hub can't answer in a session, so this says where to. */
 export function sessionNext({ session: s, harness }: SessionRow): Told {
   const place = [s.surface && `in ${surfaceLabel[s.surface]}`, s.machine && `on ${s.machine}`];

@@ -7,6 +7,7 @@ import {
   locationAction,
 } from "../../packages/contracts/locations";
 import { Conflict, storageWhy } from "../../packages/core";
+import { type Choice, linkChoice } from "../../packages/core/choosing";
 import { previousLocation, propose, sameDirectory, samePlace } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
 import { atOnce, type Through } from "../../packages/core/syncing";
@@ -19,7 +20,7 @@ type Store = {
 };
 export interface Prompts {
   authorize?(): void;
-  choose(kind: Location["kind"]): Promise<string | undefined>;
+  choose(what: "folder", choice: Choice): Promise<string | undefined>;
   confirm(title: string, detail: string, yes?: string): Promise<boolean>;
 }
 function describe({ before, after }: LocationDelta) {
@@ -55,8 +56,10 @@ export async function manageLocation(
     if (action.action !== "detach") {
       const kind = action.action === "attach" ? action.kind : previous?.kind;
       if (!kind) throw new Conflict();
-      const path = await prompts.choose(kind);
+      const path = await prompts.choose("folder", linkChoice(kind, current.title, previous?.path));
       if (!path) return { ok: false, reason: "cancelled" };
+      // An agent's request can wait for minutes, and then this may be linked or gone.
+      newest(current.revision);
       candidate = await inspectLocation(path, kind);
     }
     const delta = propose(current, action, candidate);
