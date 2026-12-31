@@ -16,7 +16,9 @@ test("a kind that waits has its color in the Inbox, and its word has room (B183)
       return {
         color: getComputedStyle(e).color,
         // Its title begins where the others do only while the word fits its place.
-        title: Math.round(e.nextElementSibling?.getBoundingClientRect().left ?? 0),
+        title: Math.round(
+          e.closest(".ip-row")?.querySelector(".ip-main")?.getBoundingClientRect().left ?? 0,
+        ),
       };
     });
   await expect(word("Which filter")).toHaveText("Decision");
