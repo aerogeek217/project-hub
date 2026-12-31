@@ -34,6 +34,9 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip .ip-row[aria-current]{background:#e3eee8;box-shadow:none}
 .ip .ip-row:focus-visible{outline-offset:-3px}
 .ip-word{flex:0 0 66px;white-space:nowrap;font-size:12px;font-weight:600;color:#55625c}
+/* Under the kind, and a long one goes on in the next line. */
+.ip-word .key{display:block;margin-top:2px;white-space:normal;overflow-wrap:anywhere;font-size:12.5px;line-height:18px;color:#33423b}
+.ip-entries .ip-word .key{margin-top:0}
 .ip-row[data-word=Decision] .ip-word{color:#8a4b00}
 .ip-row[data-word=Review] .ip-word{color:#1f4f8f}
 /* What is only worth a look asks for nothing, so it has no color that says it waits. */
@@ -42,9 +45,6 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip-main b{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;text-wrap:pretty}
 .ip-where{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;line-height:18px;color:#55625c}
 .ip-where bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* A long name gives way before the number does. */
-.ip-where bdi:has(+.key){flex:0 1000 auto}
-.ip-where .key{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:#33423b}
 .ip-where .project-dot{width:8px;height:8px;border-radius:2px}
 .ip-note{font-size:13px;font-weight:600;line-height:18px;color:#14513f}
 .ip-age{flex:none;font-size:12px;color:#55625c;white-space:nowrap}

@@ -1394,7 +1394,9 @@ test("an agent that needs a folder waits here with its project's name (PH-183)",
   expect(sent).toEqual(["approve", "approve"]);
 });
 
-test("a row has the number of what it's about, beside its project (PH-190)", async ({ page }) => {
+test("a row has the number of what it's about, all in one column on the left (PH-190)", async ({
+  page,
+}) => {
   const long = "A synthesizer for the pocket with a name that no list has room for";
   const hub = await open(page, {
     before: ({ synth }) => {
@@ -1425,17 +1427,30 @@ test("a row has the number of what it's about, beside its project (PH-190)", asy
   await expect(permission.locator(".key")).toHaveCount(0);
   await expect(permission.locator(".ip-where")).toHaveText("Macro Pad");
 
-  // A long project name gives way, not the number.
+  // They stand under each other, left of the title, and none is cut.
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    const where = row(page, "Which filter should").first().locator(".ip-where");
-    const cut = (part: string) =>
-      where.locator(part).evaluate((one) => one.scrollWidth > one.clientWidth);
-    expect([await cut("bdi"), await cut(".key")]).toEqual([true, false]);
-    const [all, key] = [await where.boundingBox(), await where.locator(".key").boundingBox()];
-    expect((key?.x ?? 0) + (key?.width ?? 0)).toBeLessThanOrEqual(
-      (all?.x ?? 0) + (all?.width ?? 0),
-    );
+    const at = async (rows: string) =>
+      page.locator(rows).evaluateAll((all) =>
+        all.map((one) => {
+          const key = one.querySelector(".key")?.getBoundingClientRect();
+          const title = one.querySelector(".ip-main b")?.getBoundingClientRect();
+          return { left: key?.left, clear: !!key && !!title && key.right <= title.left };
+        }),
+      );
+    for (const some of [
+      ".ip-rows .ip-row:has(.key):not(.ip-entries .ip-row):visible",
+      ".ip-entries .ip-row:visible",
+    ]) {
+      const places = await at(some);
+      expect(places.length).toBeGreaterThan(2);
+      expect(new Set(places.map(({ left }) => left)).size, some).toBe(1);
+      expect(
+        places.every(({ clear }) => clear),
+        some,
+      ).toBe(true);
+    }
+    await list.evaluate((one) => one.querySelector(".ip-rows")?.scrollTo(0, 0));
     await list.screenshot({ path: `test-results/inbox-numbers-${width}.png` });
   }
 });
