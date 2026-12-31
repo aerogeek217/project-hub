@@ -32,6 +32,7 @@ import {
   view,
 } from "./fixtures/nav";
 import { drawing } from "./fixtures/pictures";
+import { suggested } from "./fixtures/suggested";
 
 /* The Inbox (B126, W22): one list of all that waits for the owner, beside what is open. A stubbed
    desktop answers by the rules every write follows, on made-up projects. */
@@ -1397,16 +1398,7 @@ for (const width of [1280, 390])
   test(`what an agent suggests to publish is read here in full, at ${width} pixels (PH-189)`, async ({
     page,
   }) => {
-    const folder = "C:\\Users\\Sample\\Projects\\Pocket synthesizer\\packages\\web\\dist";
-    const message = "Publish “Synth” at made-up.example/projects/synth?";
-    // As `choosePrompt` and `insideOf` put it.
-    const detail = [
-      folder,
-      "It has 5 files now, 2.5 MB in all. Folders in it: “assets”, “sounds”. Files directly in it: “icon.png”, “index.html”.",
-      "From now on, Publish uploads everything in this folder to that address, except hidden files. Nothing is uploaded yet.",
-      "Nobody can open it until you create a link for it on the site's admin page.",
-      "If you let one agent approve all finished work in this project, that agent can publish this too.",
-    ].join("\n\n");
+    const { message, detail } = suggested;
     let pending = [
       {
         ...{

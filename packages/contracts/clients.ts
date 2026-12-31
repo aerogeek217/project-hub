@@ -444,6 +444,7 @@ export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "manageLocation",
   "shortcut",
   "backup",
+  "publish",
 ]);
 /** What an agent hears when too many of its requests are open for another one to be taken. */
 export const manyWait =

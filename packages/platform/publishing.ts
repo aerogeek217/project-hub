@@ -76,23 +76,38 @@ async function pieceOf(file: FileHandle, n: number, size: number) {
   return piece;
 }
 /** A folder that is one itself, and no link to another. */
-async function folderAt(at: string, path?: string) {
+async function folderAt(at: string) {
   const info = await lstat(at, { bigint: true });
-  return info.isDirectory() ? { at, dev: info.dev, ino: info.ino } : stop("moved", path);
+  return info.isDirectory() ? { at, dev: info.dev, ino: info.ino } : stop("moved");
+}
+/** The folders on the way are still the same ones, and none became a link. */
+async function unmoved(folders: Found["folders"]) {
+  for (const was of folders) if (!same(was, await folderAt(was.at))) stop("moved");
+}
+/**
+ * Refuses a file or a folder by its name. While its folder was listed, that may have been a link to
+ * somebody else's files. So the name is only said once it's found where it should be.
+ */
+async function refused(reason: PublishStop, { path, at, folders }: Found): Promise<never> {
+  await unmoved(folders);
+  await lstat(at).catch(() => stop("moved"));
+  await unmoved(folders);
+  return stop(reason, path);
 }
 /**
  * Opens a regular file without following a link. A file with a second name may belong somewhere
  * else, so it is refused. The way to it is looked at again once it is open, since a folder that
  * became a link meanwhile leads to somebody else's file.
  */
-async function opened({ at, path, folders }: Found) {
+async function opened(found: Found) {
+  const { at, path, folders } = found;
   const look = () => lstat(at, { bigint: true });
   const info = await look();
-  if (!info.isFile() || info.nlink > 1n) return stop("unsafe", path);
+  if (!info.isFile() || info.nlink > 1n) return refused("unsafe", found);
   const file = await open(at, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const now = await file.stat({ bigint: true });
-    for (const was of folders) if (!same(was, await folderAt(was.at, path))) stop("moved", path);
+    await unmoved(folders);
     if (now.isFile() && same(now, info) && same(now, await look()))
       return { file, size: Number(now.size) };
     return stop("moved", path);
@@ -133,18 +148,21 @@ async function listed(root: string) {
   const files: Found[] = [];
   const names = new Set<string>();
   async function walk(folder: string, before: string, above: Found["folders"]) {
-    const folders = [...above, await folderAt(folder, before.slice(0, -1) || undefined)];
-    for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const folders = [...above, await folderAt(folder)];
+    const entries = await readdir(folder, { withFileTypes: true });
+    await unmoved(folders);
+    for (const entry of entries) {
       if (left(entry.name)) continue;
       const path = `${before}${entry.name}`.normalize("NFC");
       const at = join(folder, entry.name);
-      if (!goodPath(path)) stop("unsafe", path);
+      const found = { path, at, folders };
+      if (!goodPath(path)) await refused("unsafe", found);
       if (entry.isDirectory()) await walk(at, `${path}/`, folders);
-      else if (!entry.isFile() || names.has(path)) stop("unsafe", path);
-      else if (privateName(path)) stop("private", path);
+      else if (!entry.isFile() || names.has(path)) await refused("unsafe", found);
+      else if (privateName(path)) await refused("private", found);
       else {
         names.add(path);
-        if (files.push({ path, at, folders }) > publishLimits.files) stop("many");
+        if (files.push(found) > publishLimits.files) stop("many");
       }
     }
   }
@@ -170,7 +188,7 @@ export async function readPlace(
     if (installers) {
       const others = found.filter((one) => !isInstaller(one.path));
       if (others.length === found.length) stop("noindex");
-      if (others[0]) stop("mixed", others[0].path);
+      if (others[0]) await refused("mixed", others[0]);
       if (found.length > publishLimits.installers) stop("installers");
     }
     if (found.some((one) => one.path === "package.json" || one.path.startsWith("node_modules/")))

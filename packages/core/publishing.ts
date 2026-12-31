@@ -184,17 +184,25 @@ function fileNamed(name: string) {
 }
 /** How many names of each sort the owner reads. */
 const namesMost = 12;
-/** What is in a folder that an agent suggested, since the owner didn't choose it in a window. */
-export function insideOf(files: readonly { path: string }[], bytes: number) {
+/** What is in the folder or file that an agent suggested, since the owner didn't see it in a window. */
+export function insideOf(
+  { kind, installers }: Pick<PublishedPlace, "kind" | "installers">,
+  files: readonly { path: string }[],
+  bytes: number,
+) {
   const size = bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${mb(bytes)} MB`;
   const said = (what: string, names: string[]) => {
     const more = names.length - namesMost;
     const shown = names.sort().slice(0, namesMost).map(fileNamed).join(", ");
     return shown && `${what} in it: ${shown}${more > 0 ? ` and ${more} more` : ""}.`;
   };
+  if (kind === "file") return `The file is ${size} now.`;
+  const much = `It has ${files.length.toLocaleString("en")} ${files.length === 1 ? "file" : "files"} now, ${size} in all.`;
+  // The question lists installers by itself.
+  if (installers) return much;
   const folders = files.flatMap(({ path }) => (path.includes("/") ? [path.split("/", 1)] : []));
   return [
-    `It has ${files.length.toLocaleString("en")} ${files.length === 1 ? "file" : "files"} now, ${size} in all.`,
+    much,
     said("Folders", [...new Set(folders.flat())]),
     said(
       "Files directly",
@@ -227,6 +235,9 @@ export function choosePrompt(
     detail: paragraphs(
       place.path,
       inside,
+      inside && before && before.path !== place.path
+        ? `This replaces your earlier choice: ${before.path}`
+        : undefined,
       `From now on, Publish uploads ${what} to that address, except hidden files. Nothing is uploaded yet.`,
       place.installers &&
         `Your friends run these on their own computers, and Hub doesn't check them. The folder has these now: ${names.map(fileNamed).join(", ")}.`,
@@ -271,7 +282,8 @@ export const publishStops: Record<PublishStop, string> = {
     "There are other files in the folder with the installers. Put the installers in a separate folder.",
   switched:
     "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
-  changed: "What is published was changed in the meantime. Try again.",
+  changed:
+    "Something about publishing this project changed in the meantime, so nothing was saved. Try again.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   rooted:
@@ -320,7 +332,7 @@ export const sendingLine = ({ sent, total }: NonNullable<PublishingState["sendin
 
 /** Why an agent can't publish. */
 export const notYours =
-  "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner.";
+  "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner. You can still suggest what to publish, with suggest.";
 /** Why nothing came of a suggestion, where an agent has to do something else than the owner. */
 export const suggestStops = {
   nokey:
@@ -329,8 +341,10 @@ export const suggestStops = {
     "Hub only takes a folder or file inside a folder that is linked to this project. Link the project's folder with manageLocation first, or ask the owner to choose this one in the project's Details, under Publishing.",
   html: "Only an .html or .htm file can be published by itself. For anything else suggest its folder.",
   waiting: "A suggestion for this project is still waiting for the owner. Wait for their answer.",
+  path: "This path has an invisible character or several spaces in a row, so the owner couldn't tell for sure which folder it is. Rename it, or ask the owner to choose it in the project's Details, under Publishing.",
+  busy: "This project is being published right now. Suggest it again once that's done.",
   changed:
-    "What is published was changed while your suggestion waited, so nothing came of it. Look at it with check, and suggest it again only if it's still needed.",
+    "Something about publishing this project changed while your suggestion waited, so nothing came of it. Ask the owner before you suggest it again.",
 };
 /** Nobody has said yet what to publish. An agent can suggest it. */
 export const unsetSays =

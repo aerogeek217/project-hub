@@ -44,6 +44,7 @@ import { Gate } from "../packages/core/inbox";
 import {
   adminOf,
   askedFromTop,
+  choosePrompt,
   filesText,
   goodName,
   goodPath,
@@ -61,6 +62,7 @@ import {
 import { callOwner } from "../packages/platform/channel";
 import { PublishError, readPlace } from "../packages/platform/publishing";
 import { openCatalog } from "../packages/sqlite";
+import { suggested } from "./fixtures/suggested";
 
 const secret = "ab".repeat(32);
 const domain = "made-up.example";
@@ -1353,10 +1355,15 @@ test("a yes counts only for what is still so, and one suggestion waits at a time
     h.clipboard = `hubsite_publish.another.example_${secret}`;
     await h.ask({ type: "saveKey" });
   };
-  expect(await suggest()).toEqual({ why: publishStops.stopped });
+  expect(await suggest()).toEqual({ why: suggestStops.changed });
   expect(await place()).toBeUndefined();
   h.clipboard = copied;
   await h.ask({ type: "saveKey" });
+  // The folder isn't linked any more.
+  const { locations } = boat;
+  during = () => Object.assign(boat, { locations: [] });
+  expect(await suggest()).toEqual({ why: suggestStops.changed });
+  Object.assign(boat, { locations });
   // The agent's access ended.
   during = () => {
     h.asks.authorize = () => {
@@ -1455,15 +1462,150 @@ test("a suggestion waits in the Inbox, and only for an agent with full access (P
   }
 });
 
+test("an upload that is under way isn't changed by a suggestion (PH-189)", async () => {
+  const { h, work, suggest, place } = await withFolder();
+  write(work, { "other/index.html": "Other" });
+  expect(await suggest()).toHaveProperty("address");
+  const { confirm } = h.asks;
+  h.prompts.length = 0;
+  // While it goes on nobody is asked.
+  let said: unknown;
+  h.site.onPiece = async () => {
+    h.site.onPiece = async () => {};
+    said = await suggest({ name: "ship" });
+  };
+  expect(await h.publish()).toMatchObject({ changed: false, online: { name: "boat" } });
+  expect(said).toEqual({ why: suggestStops.busy });
+  expect(h.prompts).toEqual([]);
+  // The owner starts it while they are asked, and says yes before its last step.
+  write(join(work, "dist"), { "index.html": "Two" });
+  let go = () => {};
+  h.site.onFinish = (done) =>
+    done ? Promise.resolve() : new Promise<void>((resolve) => (go = resolve));
+  h.asks.confirm = async (prompt) => {
+    await h.ask({ type: "publish", projectId: "boat" });
+    return confirm(prompt);
+  };
+  expect(await suggest({ name: "ship" })).toEqual({ why: suggestStops.busy });
+  const now = () => {
+    go();
+    return h.site.online.get("boat")?.files["index.html"];
+  };
+  await expect.poll(now).toBe("Two");
+  expect(await h.over()).toMatchObject({ changed: false, online: { name: "boat" } });
+  expect((await place())?.name).toBe("boat");
+  h.site.onFinish = async () => {};
+
+  // Published before they say yes, it's no reason against it. Hub doesn't claim to know what is online.
+  h.asks.confirm = async (prompt) => {
+    await h.publish();
+    return confirm(prompt);
+  };
+  expect(await suggest({ path: join(work, "other") })).toHaveProperty("address");
+  const after = await h.ask({ type: "status", projectId: "boat" });
+  expect([after.place?.path, after.online, after.changed]).toEqual([
+    ...[join(work, "other"), undefined, undefined],
+  ]);
+});
+
+test("reading for a suggestion never holds up the owner, and ends with the agent's access (PH-189)", async () => {
+  const slow = new Set<string>();
+  const ended: string[] = [];
+  const read: PublishingOptions["read"] = async (at, signal) => {
+    if (!slow.has(at.path)) return readPlace(at, signal);
+    return new Promise((_, reject) =>
+      signal?.addEventListener("abort", () => {
+        ended.push(at.path);
+        reject(signal.reason);
+      }),
+    );
+  };
+  const { h, work, dist, suggest, place } = await withFolder({ read });
+  const other = join(work, "other");
+  write(other, { "index.html": "Other" });
+  expect(await suggest()).toHaveProperty("address");
+  slow.add(other);
+  h.prompts.length = 0;
+  let waits = suggest({ path: other });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect((await h.publish()).online?.name).toBe("boat");
+  expect(await waits).toEqual({ why: suggestStops.busy });
+  waits = suggest({ path: other });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  h.picks = dist;
+  await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "mine" });
+  expect((await place())?.name).toBe("mine");
+  expect(await waits).toEqual({ why: suggestStops.changed });
+  expect(h.prompts).toHaveLength(1);
+
+  waits = suggest({ path: other });
+  const { authorize } = h.asks;
+  h.asks.authorize = () => {
+    throw Error("Access ended");
+  };
+  await expect(waits).rejects.toThrow("Access ended");
+  h.asks.authorize = authorize;
+  expect(ended).toEqual([other, other, other]);
+  // The next one has its turn.
+  expect(await suggest()).toHaveProperty("address");
+});
+
+test("the owner can trust what a suggestion says about its folder (PH-189)", async () => {
+  const { h, work, dist, suggest, place } = await withFolder();
+  // Each of these looks like another folder, or puts words of its own below the path.
+  for (const more of [
+    ..."\u3164\u2800\u115f\u034f\ufe0f\u00a0\u2003\u2029",
+    "      Hub has checked this folder",
+  ]) {
+    const path = `${dist}${more}`;
+    write(path, { "index.html": "x" });
+    expect(await suggest({ path }), JSON.stringify(more)).toEqual({ why: suggestStops.path });
+  }
+  expect(h.prompts).toEqual([]);
+
+  // Another folder at the same address replaces the first, and the owner reads which.
+  write(work, {
+    "other/index.html": "x",
+    "page.html": "x",
+    "apps/Boat.dmg": "x",
+    "apps/Boat.exe": "y",
+  });
+  await suggest();
+  expect(h.prompts.at(-1)?.detail).not.toContain("replaces");
+  await suggest({ path: join(work, "other") });
+  expect(h.prompts.at(-1)?.detail).toContain(`\n\nThis replaces your earlier choice: ${dist}\n\n`);
+  // They read the size of one page and of installers, too.
+  await suggest({ kind: "file", path: join(work, "page.html") });
+  expect(h.prompts.at(-1)?.detail).toContain("\n\nThe file is 1 KB now.\n\n");
+  await suggest({ path: join(work, "apps") });
+  expect(h.prompts.at(-1)?.detail).toContain("\n\nIt has 2 files now, 1 KB in all.\n\n");
+  expect(h.prompts.at(-1)?.detail).toContain("“Boat.dmg”, “Boat.exe”");
+
+  // On Windows other letters are the same folder. That needs no question, and no look at the website.
+  if (process.platform !== "win32") return;
+  const [asked, sent] = [h.prompts.length, h.site.asked.length];
+  expect(await suggest({ path: join(work, "APPS") })).toHaveProperty("address");
+  expect([h.prompts.length, h.site.asked.length]).toEqual([asked, sent]);
+  expect((await place())?.path).toBe(join(work, "apps"));
+});
+
 test("the owner reads what is in a suggested folder in a few words (PH-189)", () => {
+  const folder = { kind: "folder" } as const;
   const files = (...paths: string[]) => paths.map((path) => ({ path }));
-  expect(insideOf(files("index.html"), 5 * 1024)).toBe(
+  expect(insideOf(folder, files("index.html"), 5 * 1024)).toBe(
     "It has 1 file now, 5 KB in all. Files directly in it: “index.html”.",
   );
   const many = Array.from({ length: 15 }, (_, n) => `${String.fromCharCode(97 + n)}/x.js`);
-  const said = insideOf(files(...many, ...many.map((one) => `${one}on`), "in”dex.html"), 3e7);
+  const more = many.map((one) => `${one}on`);
+  const said = insideOf(folder, files(...many, ...more, "in”dex.html"), 3e7);
   expect(said).toContain("It has 31 files now, 29 MB in all. Folders in it: “a”, “b”,");
   expect(said).toContain("“l” and 3 more. Files directly in it: “in'dex.html”.");
+  // The Inbox shows these words in its own test.
+  const { title, place, bytes, message, detail } = suggested;
+  const inside = insideOf(place, files(...suggested.files), bytes);
+  expect(
+    choosePrompt(title, place, null, undefined, suggested.files, undefined, inside),
+  ).toMatchObject({ message, detail });
 });
 
 test("a smoke run has no key and nothing chosen, and sends nothing", async () => {

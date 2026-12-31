@@ -6,10 +6,10 @@ Before a project could be published for the first time, the owner had to find th
 
 **Decision.** An agent with full access can suggest a folder or an HTML file, and the address. The suggestion waits in the Inbox like its other requests (ADR 0032), with the project, the address, the full path, what is in the folder and what is online there now. **Allow…** opens Hub's own question with the same text. A yes sets it up exactly as if the owner had picked it, and nothing goes online. After that the owner presses **Publish**, or a coordinator that may publish does.
 
-- **Only from the project's own folders.** The path has to be in a folder that is linked to the project on this computer, and no part of it may be a link. Hub looks at that before it touches the disk. So an agent can't use Hub to look into other folders, or have Windows sign in at another computer.
+- **Only from the project's own folders.** The path has to be in a folder that is linked to the project on this computer, and no part of it may be a link. Hub looks at that before it touches the disk. So an agent can't use Hub to look into other folders, or have Windows sign in at another computer. It can link most Git repositories itself (ADR 0207), so those count as folders it may know about.
 - **All checks come first.** What Hub wouldn't publish anyway, such as source code or a key, is refused with the reason, and the owner isn't asked.
-- **The yes is for what the owner read.** If the project, the website, the address or what is set up changed while the suggestion waited, nothing comes of it. Another folder or address needs another yes. The same one again asks nobody.
-- **One at a time for each project.** A second suggestion is refused while the first waits.
+- **The yes is for what the owner read.** If the project, its folders, the website, the address or what is set up changed while the suggestion waited, nothing comes of it. The question names the earlier choice that it replaces. A path that the owner couldn't read for certain is refused, such as one with an invisible character. Another folder or address needs another yes. The same one again asks nobody.
+- **One at a time for each project.** A second suggestion is refused while the first waits, and so is one while the project is being uploaded. When the owner chooses or publishes, that ends the reading for a suggestion.
 
 **Who may.** Any agent with full access, also one that may not publish. It decides nothing, and the owner sees its name.
 

@@ -16,9 +16,10 @@ import {
   type SiteProject,
   siteKeyFile,
 } from "../../packages/contracts/publishing";
+import { unseen } from "../../packages/contracts/requests";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import type { Prompt } from "../../packages/core/githubKey";
-import { within } from "../../packages/core/paths";
+import { foldPath, within } from "../../packages/core/paths";
 import {
   addressOf,
   choosePrompt,
@@ -101,6 +102,11 @@ const samePlace = (a: PublishedPlace | undefined, b: PublishedPlace) =>
   a.kind === b.kind &&
   a.path === b.path &&
   a.installers === b.installers;
+/** On Windows a path in other letters is the same folder. */
+const sameFolder = (a: PublishedPlace, b: PublishedPlace) => {
+  const folded = (one: PublishedPlace) => ({ ...one, path: foldPath(one.path, process.platform) });
+  return samePlace(folded(a), folded(b));
+};
 
 export function publishingDesk(o: PublishingOptions) {
   const now = o.now ?? Date.now;
@@ -244,6 +250,11 @@ export function publishingDesk(o: PublishingOptions) {
     return read;
   }
 
+  /**
+   * The suggestion for each project that is being read or waits for the owner. What the owner does in
+   * the meantime comes first, so it ends the reading.
+   */
+  const waiting = new Map<string, AbortController>();
   /** What the owner picked last for each project, while it's read. */
   const choices = new Map<string, AbortController>();
   const looks = new Map<string, { done: Promise<void>; end: AbortController }>();
@@ -341,30 +352,41 @@ export function publishingDesk(o: PublishingOptions) {
     chosen: PlaceToRead,
     signal: AbortSignal,
     asks: Pick<PublishingAsks, "authorize" | "confirm">,
-    /** An agent suggested it, so the owner hasn't seen it in a window. */
-    suggested = false,
+    /** An agent suggested it, so the owner hasn't seen it in a window. Is it still the project's? */
+    linked?: () => boolean,
   ) {
+    const notNow = () => {
+      if (linked && running?.projectId === projectId) throw new PublishError("busy");
+    };
     const { project, domain } = fits(projectId, name);
     const { digest, files, installers, bytes } = await reads(projectId, chosen, signal);
     const place = { domain, name, ...chosen, ...(installers ? { installers } : {}) };
+    const has = placeOf(projectId);
+    if (linked && has && sameFolder(has, place)) return { place: has, asked: false };
     const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
     asks.authorize();
+    notNow();
     const before = placeOf(projectId);
-    if (suggested && samePlace(before, place)) return { place, asked: false };
     const names = files.map((file) => file.path);
     const [unsure] = files.flatMap(({ path: at, unsure: file }) =>
       file ? [{ path: at, file }] : [],
     );
-    const inside =
-      suggested && chosen.kind === "folder" && !installers ? insideOf(files, bytes) : undefined;
+    const inside = linked && insideOf(place, files, bytes);
     const prompt = choosePrompt(project.title, place, online, before, names, unsure, inside);
     if (!(await asks.confirm(prompt))) throw new PublishError("cancelled");
     asks.authorize();
     // The answer can take minutes, and it was about this website and this name.
-    if (fits(projectId, name).domain !== domain) throw new PublishError("stopped");
+    const other = fits(projectId, name).domain !== domain;
     const now = placeOf(projectId);
-    if (suggested && (before ? !samePlace(now, before) : now)) throw new PublishError("changed");
+    if (other || (linked && (!linked() || (before ? !samePlace(now, before) : now))))
+      throw new PublishError("changed");
+    notNow();
     await keepPlace(projectId, place);
+    if (linked) {
+      // The owner may have published while it waited, so what was online then says nothing now.
+      seen.delete(projectId);
+      return { place, asked: true };
+    }
     const changed = online?.digest ? online.digest !== digest : undefined;
     seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
     return { place, asked: true };
@@ -380,6 +402,7 @@ export function publishingDesk(o: PublishingOptions) {
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
     endLook(projectId);
+    waiting.get(projectId)?.abort(new PublishError("changed"));
     // This one replaces it. Nothing was being uploaded, so nothing was stopped either.
     choices.get(projectId)?.abort(new PublishError("cancelled"));
     const end = new AbortController();
@@ -387,8 +410,6 @@ export function publishingDesk(o: PublishingOptions) {
     await settle(projectId, name, { kind, path }, end.signal, asks);
   }
 
-  /** The projects for which a suggestion is being read or waits for the owner. */
-  const waiting = new Set<string>();
   /**
    * What an agent suggests is only taken from a folder that is linked to the project. So Hub reads
    * nothing else for it, and what it says about the files is about files the agent works with. The way
@@ -417,19 +438,35 @@ export function publishingDesk(o: PublishingOptions) {
       const { project } = fits(projectId, name);
       const path = linkedPath(project, given);
       if (!path) return { why: suggestStops.outside };
+      // The owner has to see which folder it is, and nothing below the path that isn't Hub's.
+      if (unseen.test(path) || /[^\S ]| {2}/u.test(path)) return { why: suggestStops.path };
       if (kind === "file" && !/\.html?$/i.test(path)) return { why: suggestStops.html };
       if (waiting.has(projectId)) return { why: suggestStops.waiting };
-      waiting.add(projectId);
+      const end = new AbortController();
+      waiting.set(projectId, end);
+      // Reading can take long, and it ends with the agent's access.
+      const watch = setInterval(() => {
+        try {
+          asks.authorize();
+        } catch {
+          end.abort();
+        }
+      }, 500);
       try {
-        const { signal } = new AbortController();
-        return await settle(projectId, name, { kind, path }, signal, asks, true);
+        const linked = () => {
+          const now = o.project(projectId);
+          return !!now && !!linkedPath(now, path);
+        };
+        return await settle(projectId, name, { kind, path }, end.signal, asks, linked);
       } finally {
+        clearInterval(watch);
         waiting.delete(projectId);
       }
     } catch (error) {
       asks.authorize();
       const { stopped = "unsaved", about } = why(error);
-      if (stopped === "changed" || stopped === "nokey") return { why: suggestStops[stopped] };
+      if (stopped === "changed" || stopped === "nokey" || stopped === "busy")
+        return { why: suggestStops[stopped] };
       return { why: stopLine({ stopped, ...(about ? { about } : {}) }) ?? "" };
     }
   }
@@ -447,6 +484,7 @@ export function publishingDesk(o: PublishingOptions) {
     const place = placeOf(projectId);
     if (!place) return "unset";
     endLook(projectId);
+    waiting.get(projectId)?.abort(new PublishError("busy"));
     const { online } = seen.get(projectId) ?? {};
     seen.set(projectId, online === undefined ? {} : { online });
     const end = new AbortController();
