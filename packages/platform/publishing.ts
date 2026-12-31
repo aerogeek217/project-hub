@@ -246,7 +246,7 @@ export function site(o: SiteOptions) {
   const pause = (n: number) => new Promise((resolve) => setTimeout(resolve, waitMs * n));
   async function ask<T extends z.ZodType>(
     shape: T | undefined,
-    method: "GET" | "POST" | "PUT",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     at: string,
     body?: string | Buffer<ArrayBuffer>,
     last = false,
@@ -323,7 +323,7 @@ export function site(o: SiteOptions) {
     async publish(
       name: string,
       { files }: ReadFiles,
-      { title, by }: { title: string; by: string },
+      { title, by, about: text }: { title: string; by: string; about?: string },
       told: (sent: number, total: number) => void = () => {},
     ): Promise<SiteProject> {
       const manifest = files.map(({ path, size, pieces }) => ({ path, size, pieces }));
@@ -359,9 +359,17 @@ export function site(o: SiteOptions) {
         ),
       );
       if (failed) throw failed;
-      // The site takes one line of each.
-      const about = { title: plainLine(title, 160) || name, by: plainLine(by, 80) || "Agent" };
+      // The site takes one line of each. Without a text it keeps the one it has.
+      const about = {
+        ...{ title: plainLine(title, 160) || name, by: plainLine(by, 80) || "Agent" },
+        ...(text === undefined ? {} : { about: text }),
+      };
       return finish(`/${name}/${begun.version}`, JSON.stringify(about));
+    },
+    /** Puts a JPEG beside a project that is online, or takes away the one it has. */
+    picture: async (name: string, jpeg: Uint8Array | null): Promise<SiteProject> => {
+      const [method, body] = jpeg ? (["PUT", Buffer.from(jpeg)] as const) : (["DELETE"] as const);
+      return (await again(() => ask(siteFinished, method, `/${name}/picture`, body))).project;
     },
   };
 }

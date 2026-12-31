@@ -239,16 +239,16 @@ test("a card says how a project syncs in a few words, and what needs the owner s
   const unsaved = { id: 1, projectId: "p", at: at.toISOString(), says: "You wrote a note." };
   const short = (state: SyncState, n = 0) => {
     const rows = Array.from({ length: n }, (_, id) => ({ ...unsaved, id, unsure: false }));
-    const { tone, text } = syncShort({ state, unsaved: rows as never });
-    return `${tone}: ${text}`;
+    const { tone, text, on } = syncShort({ state, unsaved: rows as never });
+    return `${tone === "wait" ? tone : on ? "on" : "off"}: ${text}`;
   };
-  expect(short({ is: "current" })).toBe("calm: Up to date");
-  expect(short({ is: "sending" })).toBe("calm: Syncing…");
-  expect(short({ is: "sending", percent: 64 })).toBe("calm: Syncing… 64%");
-  // The switch in the Details says that it is off by itself. A card has none, so it says so.
-  expect(short({ is: "off" })).toBe("calm: This computer only");
+  expect(short({ is: "current" })).toBe("on: Synced");
+  expect(short({ is: "sending" })).toBe("on: Syncing…");
+  expect(short({ is: "sending", percent: 64 })).toBe("on: Syncing… 64%");
+  // The switch in the Details says that it is off by itself. A card has none, so it says so (PH-192).
+  expect(short({ is: "off" })).toBe("off: Not synced");
   expect(short({ is: "off", failed: "The server is full." })).toBe("wait: Not synced");
-  expect(short({ is: "away", computer: "Laptop" })).toBe("calm: Only on Laptop");
+  expect(short({ is: "away", computer: "Laptop" })).toBe("off: Only on Laptop");
   expect(short({ is: "offline" })).toBe("wait: No connection");
   expect(short({ is: "stopped", text: "Two projects have this prefix." })).toBe(
     "wait: Sync stopped",

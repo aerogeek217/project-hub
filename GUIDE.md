@@ -588,12 +588,13 @@ Hub can put a project on a website of your own, where friends open it with a sec
 1. Open the project's **Details** and expand **Publishing**.
 2. Change the address if you like. It becomes the last part of the web address, like boat in example.com/projects/boat.
 3. Press **Choose folder…** for the folder with the finished pages, often called dist or build, or **Choose HTML file…** for a single page. For an app that people install, see [below](#publish-an-app-that-people-install). Hub doesn't build a project, so do that first.
-4. Press **Publish**.
+4. Look at **What friends will see**: the cover and the first line of the description. Then press **Publish**.
 5. On the admin page, make the link and send it to your friends. Until then nobody can open the project.
 
-**After that,** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. **Publishing** says when you last published, whether your files have changed since, and whether anyone can open it.
+**After that,** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. **Publishing** says when you last published, whether your files, the cover or the description have changed since, and whether anyone can open it. On **Projects** each tile says whether the project is published.
 
 - **An agent can do steps 2 and 3 for you.** Ask it to build the finished pages and suggest them in Hub. The suggestion waits in your Inbox for ten minutes, with the folder, what's in it and the web address. Press **Allow…**, read it once more and choose **Use this**. Nothing goes online until you press **Publish**. If the project is being uploaded when you say yes, nothing is saved, and the agent has to suggest it again. The folder has to be inside one that is linked to the project.
+- **Only the first line of the description goes online,** up to 240 characters, and only when you press **Publish** yourself. Keep notes for yourself or your agents below it. To change the text or the cover, edit the project. If you'd rather show friends something else, set it on the admin page, and that counts instead. If you don't see **What friends will see**, your website is an older version that doesn't show covers and descriptions yet.
 - **To stop sharing,** stop the link on the admin page. Hub shows the page's address to copy. You can also remove a project from the website there. Hub never shows a link.
 - **An agent can publish too,** if you chose it by name and it approves all finished work: **An agent** for the project, and no epic or work session where you approve the work yourself. Otherwise only you can. It can only publish what you picked or agreed to, at that address. If you change your mind while it uploads, the old version stays.
 - **If Hub says that files are looked for at the top of your website,** build the project with relative addresses, such as assets/app.js instead of /assets/app.js. In Vite, set `base` to `"./"`. Hub can't find every such address, so open the link yourself before you send it.

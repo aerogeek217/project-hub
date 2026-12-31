@@ -564,6 +564,7 @@ app
         clear: async () => clipboard.clear(),
       },
       project: store.get,
+      cover: store.cover,
       review: () => store.preferences().review,
       request: smoke ? askGithub : fetch,
       read: readPlaceApart,

@@ -18,6 +18,8 @@ export const publishLimits = {
   piece: 1024 * 1024,
   /** Of all files together: the last piece of each may be a small one. */
   pieces: 2500,
+  /** Of the line about a project that friends see, in characters. The site has the same. */
+  about: 240,
 } as const;
 
 const projectId = z.string().min(1).max(200);
@@ -43,6 +45,12 @@ export const siteProject = z.object({
   digest: sha.nullable(),
   /** Friends with the link can open it, the owner has stopped the link, or none was made yet. */
   shared: z.enum(["on", "off", "none"]),
+  /**
+   * The text and the picture that Hub sent for the list of projects (PH-191): one line, and the
+   * fingerprint of a JPEG. A website from before has neither.
+   */
+  about: z.string().max(1000).optional(),
+  picture: sha.nullable().optional(),
 });
 export type SiteProject = z.infer<typeof siteProject>;
 export const siteProjects = z.object({ projects: siteProject.array().max(1000) });
@@ -106,6 +114,9 @@ export const publishStop = z.enum([
   "switched",
   /** Something else was chosen while an agent's suggestion waited. */
   "changed",
+  /** The description or the cover isn't what the owner saw any more, or the cover couldn't be sent. */
+  "card",
+  "picture",
   "source",
   /** A file is asked for at the top of the site, and the project isn't there. */
   "rooted",
@@ -125,9 +136,17 @@ export const publishStop = z.enum([
 ]);
 export type PublishStop = z.infer<typeof publishStop>;
 
+/** What friends see of a project in the list on the website: a line of text, and the cover by its fingerprint. */
+export const publishCard = z.strictObject({
+  about: z.string().max(publishLimits.about),
+  cover: sha.nullable(),
+});
+export type PublishCard = z.infer<typeof publishCard>;
 export const publishingRequest = z.discriminatedUnion("type", [
   /** What this computer knows. Sends nothing. */
   z.strictObject({ type: z.literal("status"), projectId: projectId.optional() }),
+  /** Which projects are online, for their tiles (PH-192). It asks the site, once a minute at most. */
+  z.strictObject({ type: z.literal("projects"), projectId: projectId.optional() }),
   /** Asks the site how the project stands, and compares it with the files here. */
   z.strictObject({ type: z.literal("look"), projectId }),
   /** Asks the owner, then takes the key from the clipboard and seals it. */
@@ -142,7 +161,8 @@ export const publishingRequest = z.discriminatedUnion("type", [
   }),
   /** Forgets what was picked. What is online stays. */
   z.strictObject({ type: z.literal("forget"), projectId }),
-  z.strictObject({ type: z.literal("publish"), projectId }),
+  /** `card` is what the page showed of the project's description and cover. Without it neither is sent. */
+  z.strictObject({ type: z.literal("publish"), projectId, card: publishCard.optional() }),
   /** Ends the upload that is going on. What is online stays as it was. */
   z.strictObject({ type: z.literal("stop"), projectId }),
 ]);
@@ -185,6 +205,10 @@ export const publishingState = z.strictObject({
   online: siteProject.nullable().optional(),
   /** Whether the files here are other ones than those online. Left out where that isn't known. */
   changed: z.boolean().optional(),
+  /** Whether the text or the picture is another one than the website has. Left out as above. */
+  newCard: z.boolean().optional(),
+  /** The projects that are online. Only for who asked for them, and left out where nobody can say. */
+  published: projectId.array().max(1000).optional(),
   /** An upload of this project that is going on, in bytes. */
   sending: z.strictObject({ sent: time, total: time }).optional(),
   stopped: publishStop.optional(),

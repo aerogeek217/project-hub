@@ -4,6 +4,8 @@ import type { PublishingRequest, PublishingState } from "../../packages/contract
 import {
   addressOf,
   adminOf,
+  cardLine,
+  cardOf,
   foldNote,
   goodName,
   homeOf,
@@ -14,6 +16,7 @@ import {
   sharedLine,
   stopLine,
 } from "../../packages/core/publishing";
+import { Artwork } from "./Artwork";
 import { publishing, publishingReady } from "./catalog";
 import { Fold } from "./Fold";
 import { Help } from "./Help";
@@ -233,6 +236,33 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
   );
 }
 
+/** What goes out with the files: the cover and one line of the description, as friends see them (PH-191). */
+function FriendsSee({ project, about }: { project: Project; about: string }) {
+  const { id, title, cover } = project;
+  const name = useId();
+  return (
+    <section className="publish-card" aria-labelledby={name}>
+      <h3 id={name}>
+        What friends will see
+        <Help label="About the cover and description">
+          Hub sends the cover and the first line of the description, and nothing else from it. To
+          change them, edit the project. A picture or text that you set on the admin page is shown
+          instead.
+        </Help>
+      </h3>
+      <div>
+        {cover && <Artwork id={id} title={title} cover={cover} />}
+        <p>
+          <b>
+            <bdi>{title}</bdi>
+          </b>
+          {about ? <bdi>{about}</bdi> : <span>No description yet.</span>}
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function Published({ project, hub }: { project: Project; hub: Publish }) {
   const { state, busy, failed, send } = hub;
   const { id: projectId } = project;
@@ -241,6 +271,9 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
   const domain = state?.domain;
   const place = state?.place;
   const sending = state?.sending;
+  /** A website from before takes neither text nor picture. What isn't shown here isn't sent. */
+  const online = state?.online;
+  const card = online === null || online?.about !== undefined ? cardOf(project) : undefined;
   // The site is asked when the owner opens this, and again when there is something new to ask about.
   const at = domain && place && addressOf(place);
   useEffect(() => {
@@ -274,20 +307,21 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
           <p className="publish-at">
             <b>{at}</b>
             <span>
-              {[onlineLine(state), sharedLine(state)].filter(Boolean).join(" ") ||
+              {[onlineLine(state), sharedLine(state), cardLine(state)].filter(Boolean).join(" ") ||
                 (busy ? "Asking your website…" : "")}
             </span>
           </p>
           <p className="publish-from">
             From <bdi>{place.path}</bdi>
           </p>
+          {card && <FriendsSee project={project} about={card.about} />}
           <div className="actions">
             <button
               type="button"
               className="primary"
               aria-disabled={busy || !!sending || undefined}
               onClick={() => {
-                if (!sending) void send({ type: "publish", projectId });
+                if (!sending) void send({ type: "publish", projectId, ...(card ? { card } : {}) });
               }}
             >
               Publish

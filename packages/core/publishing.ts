@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import {
+  type PublishCard,
   type PublishedPlace,
   type PublishingState,
   type PublishStop,
@@ -11,7 +12,8 @@ import { dayOf } from "./dates";
 import type { Prompt } from "./githubKey";
 import { chosenIn, leadsAll } from "./levelPage";
 import type { Standard } from "./levels";
-import { quotable, titled } from "./plainLine";
+import { goalOf } from "./picture";
+import { plainLine, quotable, titled } from "./plainLine";
 import { openPackage } from "./workSession";
 
 /**
@@ -22,6 +24,21 @@ import { openPackage } from "./workSession";
 /** The site's own names, which no project can have. */
 const taken = new Set(["www", "admin", "publish", "landing", "mail", "projects"]);
 export const goodName = (name: string) => siteName.safeParse(name).success && !taken.has(name);
+/** The first line of the description as the website takes it. The rest never leaves Hub (PH-191). */
+export function aboutLine(project: Pick<Project, "brief">) {
+  const most = publishLimits.about;
+  const line = plainLine(goalOf(project) ?? "", 2 * most);
+  if (line.length <= most) return line;
+  const cut = plainLine(line, most);
+  // Between two words, unless that would leave out much.
+  const word = cut.lastIndexOf(" ");
+  return word > most / 2 ? `${cut.slice(0, word).replace(/[\s,;:.–—-]+$/u, "")}…` : cut;
+}
+/** What friends see of the project in the website's list. */
+export const cardOf = (project: Pick<Project, "brief" | "cover">): PublishCard => ({
+  about: aboutLine(project),
+  cover: project.cover ?? null,
+});
 /** A name to start from, by the project's title. */
 export function nameFor(title: string) {
   const plain = title
@@ -284,6 +301,9 @@ export const publishStops: Record<PublishStop, string> = {
     "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
   changed:
     "Something about publishing this project changed in the meantime, so nothing was saved. Try again.",
+  card: "The description or cover has just changed. Look at what friends will see, then press Publish again.",
+  picture:
+    "The files are online, but Hub couldn't send the cover. Press Publish to try again. If that doesn't help, choose the cover again.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   rooted:
@@ -308,14 +328,21 @@ export const stopLine = ({ stopped, about }: Pick<PublishingState, "stopped" | "
 const day = (at: string, now?: number) => dayOf(Date.parse(at), now === undefined ? {} : { now });
 const byWhom = (by: string | null) => (by === null ? "" : by === "Owner" ? " by you" : ` by ${by}`);
 /** How the project stands on the site, in one or two short sentences. */
-export function onlineLine({ online, changed }: PublishingState, now?: number) {
+export function onlineLine({ online, changed, newCard }: PublishingState, now?: number) {
   if (online === undefined) return undefined;
   if (!online) return "Not published yet.";
-  const since = `Published ${day(online.at, now)}${byWhom(online.by)}.`;
-  return changed === undefined
-    ? since
-    : `${since} ${changed ? "Your files have changed since." : "Nothing has changed since."}`;
+  return [
+    `Published ${day(online.at, now)}${byWhom(online.by)}.`,
+    changed && "Your files have changed since.",
+    changed === false &&
+      (newCard ? "Your files haven't changed since." : "Nothing has changed since."),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
+/** What the list of projects there doesn't show yet (PH-191). */
+export const cardLine = ({ newCard }: PublishingState) =>
+  newCard ? "Your website doesn't have the latest cover or description yet." : undefined;
 /** Who can open it. */
 export function sharedLine({ online }: PublishingState) {
   if (!online) return undefined;
@@ -370,7 +397,14 @@ export function publishedSays(state: PublishingState) {
       stopLine(state) ??
       (sending
         ? "Hub is still uploading. Ask again with check: true to hear when it is done. Don't say that it is published before that."
-        : [onlineLine(state), sharedLine(state)].filter(Boolean).join(" ")),
+        : [
+            onlineLine(state),
+            sharedLine(state),
+            cardLine(state),
+            state.newCard && "Only the owner's own Publish sends those.",
+          ]
+            .filter(Boolean)
+            .join(" ")),
     ...(stopped ? { stopped } : {}),
   };
 }

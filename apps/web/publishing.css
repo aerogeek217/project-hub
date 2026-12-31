@@ -19,3 +19,10 @@
 .publish-from{font-size:13px;color:#46544d}
 .publish-links{display:grid;gap:6px;width:100%;color:#22332f}
 .publish-links>span{display:flex;align-items:center;gap:4px}
+.publish-card{display:grid;gap:8px;width:100%;max-width:520px}
+.publish-card h3{margin:0;font-size:13.5px;font-weight:600;color:#17221f}
+.publish-card>div{display:flex;align-items:flex-start;gap:12px;padding:10px;border:1px solid #dde3de;border-radius:10px;background:white}
+.publish-card .art{flex:0 0 120px;width:120px;border-radius:6px}
+.publish-card p{display:grid;gap:2px;min-width:0;color:#33423b}
+.publish-card p b{color:#17221f}
+.publish-card p span{color:#55625c}

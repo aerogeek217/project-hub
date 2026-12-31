@@ -370,11 +370,11 @@ test("a card on Projects says how its project syncs, and what needs the owner st
   await expect(card).toBeVisible();
   await expect(mark).toHaveCount(0);
   await give(page, { is: "current" });
-  await expect(mark).toHaveText("Sync: Up to date");
+  await expect(mark).toHaveText("Sync: Synced");
   await expect(mark).toHaveAttribute("data-tone", "calm");
   const box = await card.boundingBox();
   for (const [state, says, tone] of [
-    [{ is: "off" }, "This computer only", "calm"],
+    [{ is: "off" }, "Not synced", "calm"],
     [{ is: "sending", percent: 64 }, "Syncing… 64%", "calm"],
     [{ is: "away", computer: "Laptop" }, "Only on Laptop", "calm"],
     [{ is: "offline" }, "No connection", "wait"],
