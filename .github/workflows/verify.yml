@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        # Together these are `pnpm check`: everything but the browser tests, and those in two halves.
+        # Together these are `pnpm check`: the code, the server, and the browser tests in two halves.
         # One after the other they would take a job too long.
-        part: [code, 1/2, 2/2]
+        part: [code, server, 1/2, 2/2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -30,11 +30,11 @@ jobs:
           node-version: 24.22.3
       - run: npm install -g pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
-      - if: matrix.part == 'code'
+      - if: ${{ !contains(matrix.part, '/') }}
         run: pnpm exec install-electron
-      - if: matrix.part != 'code' && runner.os == 'Linux'
+      - if: contains(matrix.part, '/') && runner.os == 'Linux'
         run: pnpm exec playwright install --with-deps chromium
-      - if: matrix.part != 'code' && runner.os == 'Windows'
+      - if: contains(matrix.part, '/') && runner.os == 'Windows'
         run: pnpm exec playwright install --only-shell chromium
       # The tests write a lot to the temp folder, and hosted Windows has it on its slow disk.
       - if: matrix.part == 'code'
@@ -42,7 +42,12 @@ jobs:
         env:
           TEMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
           TMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
-      - if: matrix.part != 'code'
+      - if: matrix.part == 'server'
+        run: pnpm test:server
+        env:
+          TEMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+          TMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+      - if: contains(matrix.part, '/')
         run: pnpm e2e --shard=${{ matrix.part }}
       - name: Verify standalone catalog
         if: matrix.part == 'code'

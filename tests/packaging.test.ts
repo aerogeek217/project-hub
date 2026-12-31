@@ -31,9 +31,10 @@ test("the installer is for Windows and brings what agents need (B48, B208)", () 
 test("CI verifies Linux and Windows and smoke tests the desktop app (B48, B208)", () => {
   expect(workflow).toContain("os: [ubuntu-latest, windows-latest]");
   // Its parts are the whole of `pnpm check`.
-  expect(manifest.scripts.check).toBe("pnpm check:code && pnpm e2e");
-  expect(workflow).toContain("part: [code, 1/2, 2/2]");
+  expect(manifest.scripts.check).toBe("pnpm check:code && pnpm test:server && pnpm e2e");
+  expect(workflow).toContain("part: [code, server, 1/2, 2/2]");
   expect(workflow).toContain("run: pnpm check:code");
+  expect(workflow).toContain("run: pnpm test:server");
   expect(workflow).toMatch(/run: pnpm e2e --shard=\$\{\{ matrix\.part \}\}/);
   // It starts the app as a smoke run, and reads that it asked the network for nothing (B90).
   expect(workflow).toContain("run: node tests/start.mjs");
