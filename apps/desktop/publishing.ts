@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import {
+  type PublishedFiles,
+  type PublishedLink,
   type PublishedPlace,
   type PublishingState,
   type PublishStand,
@@ -27,12 +29,15 @@ import {
   addressOf,
   cardOf,
   choosePrompt,
+  downloadAt,
   friendsTitle,
   goodName,
   insideOf,
+  linkPrompt,
   mayPublish,
   nameFor,
   notYours,
+  onSite,
   publishedSays,
   removeKeyPrompt,
   saveKeyPrompt,
@@ -41,6 +46,7 @@ import {
   suggestedSays,
   suggestStops,
   unsetSays,
+  whereOf,
 } from "../../packages/core/publishing";
 import { barePicture } from "../../packages/platform/barePicture";
 import { plainPath, validatePath } from "../../packages/platform/locations";
@@ -57,7 +63,8 @@ import type { PlaceToRead } from "./readApart";
 /**
  * Puts projects on the owner's own site (PH-113, ADR 0201). What is published is what the owner
  * picked in the system's own window, or said yes to where an agent suggested it (PH-189, ADR 0209), at
- * the address they said yes to, with a key that they saved.
+ * the address they said yes to, with a key that they saved. In place of files it can be a download on
+ * another website, whose whole address they said yes to (PH-200). Hub never opens that itself.
  * The key is sealed as the GitHub keys are and never leaves this process but to that site. What they
  * picked is sealed too, or any program could point Hub at another folder. Nothing is sent by itself:
  * only the owner's button, or the coordinator they let approve all finished work.
@@ -106,7 +113,7 @@ export type PublishingAsks = {
   authorize(): void;
   confirm(prompt: Prompt): Promise<boolean>;
   /** The system's own window to pick a folder or an HTML file. */
-  choose(kind: PublishedPlace["kind"]): Promise<string | undefined>;
+  choose(kind: PublishedFiles["kind"]): Promise<string | undefined>;
 };
 type Seen = Pick<PublishingState, "online" | "changed" | "stopped" | "about" | "published">;
 type Places = Record<string, PublishedPlace>;
@@ -116,17 +123,30 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const marked = (text: string) => sha(text) + text;
 const unmarked = (text: string) =>
   text.slice(0, 64) === sha(text.slice(64)) ? text.slice(64) : undefined;
+const installersIn = (place: PublishedPlace) =>
+  (place.kind !== "link" && place.installers) || undefined;
 const samePlace = (a: PublishedPlace | undefined, b: PublishedPlace) =>
   a?.domain === b.domain &&
   a.name === b.name &&
   a.kind === b.kind &&
-  a.path === b.path &&
-  a.installers === b.installers;
+  whereOf(a) === whereOf(b) &&
+  installersIn(a) === installersIn(b);
 /** On Windows a path in other letters is the same folder. */
 const sameFolder = (a: PublishedPlace, b: PublishedPlace) => {
-  const folded = (one: PublishedPlace) => ({ ...one, path: foldPath(one.path, process.platform) });
+  const folded = (one: PublishedPlace) =>
+    one.kind === "link" ? one : { ...one, path: foldPath(one.path, process.platform) };
   return samePlace(folded(a), folded(b));
 };
+/**
+ * What is online, by a fingerprint: of the files, as the site gives it, or of the address that a link
+ * leads to. Undefined where the site doesn't say.
+ */
+const versionOf = (one: Pick<SiteProject, "digest" | "elsewhere"> | null | undefined) =>
+  one?.digest ?? (one?.elsewhere ? linkVersion(one.elsewhere) : undefined);
+/** No set of files has the same one, since theirs is made of paths and fingerprints. */
+const linkVersion = (url: string) => sha(`link\0${url}`);
+/** What goes out: files as they were read, or an address. */
+type Goes = { digest: string } & ({ files: ReadFiles } | { url: string });
 
 export function publishingDesk(o: PublishingOptions) {
   const now = o.now ?? Date.now;
@@ -214,9 +234,10 @@ export function publishingDesk(o: PublishingOptions) {
     }
   }
   /** Whether this computer had those files. Else another one published them, and they may be newer. */
-  function hadHere(projectId: string, domain: string, { name, digest }: SiteProject) {
+  function hadHere(projectId: string, domain: string, one: SiteProject) {
     const had = versions[projectId];
-    return !!digest && had?.digest === digest && had.name === name && had.domain === domain;
+    const digest = versionOf(one);
+    return !!digest && had?.digest === digest && had.name === one.name && had.domain === domain;
   }
   /** Whether other files are here than online, or undefined where the site doesn't say which it has. */
   function compared(
@@ -225,8 +246,9 @@ export function publishingDesk(o: PublishingOptions) {
     online: SiteProject | null,
     digest: string,
   ) {
-    if (!online?.digest) return {};
-    const changed = online.digest !== digest;
+    const there = versionOf(online);
+    if (!there) return {};
+    const changed = there !== digest;
     if (!changed) alike(projectId, place, digest);
     return { changed };
   }
@@ -337,11 +359,21 @@ export function publishingDesk(o: PublishingOptions) {
     return mine;
   }
   /** Reads what the owner picked. Pages that became installers, or the other way around, are theirs to pick again. */
-  async function picked(projectId: string, place: PublishedPlace, signal: AbortSignal) {
-    const read = await reads(projectId, place, signal);
-    if (read.installers !== !!place.installers) throw new PublishError("switched");
-    here.set(projectId, { place, at: now(), digest: read.digest });
-    return read;
+  async function picked(
+    projectId: string,
+    place: PublishedPlace,
+    signal: AbortSignal,
+  ): Promise<Goes> {
+    if (place.kind === "link") {
+      const digest = linkVersion(place.url);
+      here.set(projectId, { place, at: now(), digest });
+      return { digest, url: place.url };
+    }
+    const files = await reads(projectId, place, signal);
+    if (files.installers !== !!place.installers) throw new PublishError("switched");
+    const { digest } = files;
+    here.set(projectId, { place, at: now(), digest });
+    return { digest, files };
   }
   /** The files of each project as they were read last. Without a fingerprint they couldn't be. */
   const here = new Map<string, { place: PublishedPlace; at: number; digest?: string }>();
@@ -430,7 +462,7 @@ export function publishingDesk(o: PublishingOptions) {
     for (const projectId of Object.keys(places)) {
       const place = placeOf(projectId);
       if (closed) return;
-      if (!place || !online.get(place.name)?.digest || !o.project(projectId)) continue;
+      if (!place || !versionOf(online.get(place.name)) || !o.project(projectId)) continue;
       // Whoever publishes it or looks at it reads them already.
       if (running?.projectId === projectId || looks.has(projectId)) continue;
       const had = here.get(projectId);
@@ -605,11 +637,18 @@ export function publishingDesk(o: PublishingOptions) {
       throw new PublishError("taken");
     return { project, domain };
   }
+  /** The address of a download as Hub keeps it. One on the owner's own site is a slip. */
+  function linkTo(text: string): Pick<PublishedLink, "kind" | "url"> {
+    const at = downloadAt(text);
+    if (!at) throw new PublishError("link");
+    if (onSite(at.hostname, held()?.domain ?? "")) throw new PublishError("ownsite");
+    return { kind: "link", url: at.url };
+  }
   /** Reads it, shows the owner what goes where, and keeps it once they said yes. */
   async function settle(
     projectId: string,
     name: string,
-    chosen: PlaceToRead,
+    chosen: PlaceToRead | Pick<PublishedLink, "kind" | "url">,
     signal: AbortSignal,
     asks: Pick<PublishingAsks, "authorize" | "confirm">,
     /** An agent suggested it, so the owner hasn't seen it in a window. Is it still the project's? */
@@ -619,21 +658,42 @@ export function publishingDesk(o: PublishingOptions) {
       if (linked && running?.projectId === projectId) throw new PublishError("busy");
     };
     const { project, domain } = fits(projectId, name);
-    const { digest, files, installers, bytes } = await reads(projectId, chosen, signal);
-    const place = { domain, name, ...chosen, ...(installers ? { installers } : {}) };
+    /** What it is, and the question about it. */
+    type Asked = {
+      place: PublishedPlace;
+      digest: string;
+      prompt(online: SiteProject | null, before: PublishedPlace | undefined): Prompt;
+    };
+    async function askedOf(): Promise<Asked> {
+      if (chosen.kind === "link") {
+        const place = { domain, name, ...chosen };
+        return {
+          ...{ place, digest: linkVersion(place.url) },
+          prompt: (online, before) => linkPrompt(project.title, place, online, before, !!linked),
+        };
+      }
+      const { digest, files, installers, bytes } = await reads(projectId, chosen, signal);
+      const place = { domain, name, ...chosen, ...(installers ? { installers } : {}) };
+      const names = files.map((file) => file.path);
+      const [unsure] = files.flatMap(({ path: at, unsure: file }) =>
+        file ? [{ path: at, file }] : [],
+      );
+      const inside = linked && insideOf(place, files, bytes);
+      return {
+        ...{ place, digest },
+        prompt: (online, before) =>
+          choosePrompt(project.title, place, online, before, names, unsure, inside),
+      };
+    }
+    const { place, digest, prompt } = await askedOf();
     const has = placeOf(projectId);
     if (linked && has && sameFolder(has, place)) return { place: has, asked: false };
     const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
+    signal.throwIfAborted();
     asks.authorize();
     notNow();
     const before = placeOf(projectId);
-    const names = files.map((file) => file.path);
-    const [unsure] = files.flatMap(({ path: at, unsure: file }) =>
-      file ? [{ path: at, file }] : [],
-    );
-    const inside = linked && insideOf(place, files, bytes);
-    const prompt = choosePrompt(project.title, place, online, before, names, unsure, inside);
-    if (!(await asks.confirm(prompt))) throw new PublishError("cancelled");
+    if (!(await asks.confirm(prompt(online, before)))) throw new PublishError("cancelled");
     asks.authorize();
     // The answer can take minutes, and it was about this website and this name.
     const other = fits(projectId, name).domain !== domain;
@@ -651,9 +711,19 @@ export function publishingDesk(o: PublishingOptions) {
     seen.set(projectId, { online, ...than });
     return { place, asked: true };
   }
+  /** What the owner chooses now takes the place of all that was on its way for this project. */
+  function choice(projectId: string) {
+    endLook(projectId);
+    waiting.get(projectId)?.abort(new PublishError("changed"));
+    // This one replaces it. Nothing was being uploaded, so nothing was stopped either.
+    choices.get(projectId)?.abort(new PublishError("cancelled"));
+    const end = new AbortController();
+    choices.set(projectId, end);
+    return end.signal;
+  }
   async function choose(
     projectId: string,
-    kind: PublishedPlace["kind"],
+    kind: PublishedFiles["kind"],
     name: string,
     asks: PublishingAsks,
   ) {
@@ -661,13 +731,11 @@ export function publishingDesk(o: PublishingOptions) {
     const path = await asks.choose(kind);
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
-    endLook(projectId);
-    waiting.get(projectId)?.abort(new PublishError("changed"));
-    // This one replaces it. Nothing was being uploaded, so nothing was stopped either.
-    choices.get(projectId)?.abort(new PublishError("cancelled"));
-    const end = new AbortController();
-    choices.set(projectId, end);
-    await settle(projectId, name, { kind, path }, end.signal, asks);
+    await settle(projectId, name, { kind, path }, choice(projectId), asks);
+  }
+  async function chooseLink(projectId: string, url: string, name: string, asks: PublishingAsks) {
+    fits(projectId, name);
+    await settle(projectId, name, linkTo(url), choice(projectId), asks);
   }
 
   /**
@@ -688,19 +756,35 @@ export function publishingDesk(o: PublishingOptions) {
       ? path
       : undefined;
   }
+  /** What an agent suggests, and whether the project still has it as its own, or why not. */
+  function suggestible(
+    project: Project,
+    what: PublishSuggestion,
+  ): { chosen: Parameters<typeof settle>[2]; linked(): boolean } | { why: string } {
+    // An address belongs to no project, and the owner reads all of it.
+    if (what.kind === "link") return { chosen: linkTo(what.url), linked: () => true };
+    const { kind } = what;
+    const path = linkedPath(project, what.path);
+    if (!path) return { why: suggestStops.outside };
+    // The owner has to see which folder it is, and nothing below the path that isn't Hub's.
+    if (unseen.test(path) || /[^\S ]| {2}/u.test(path)) return { why: suggestStops.path };
+    if (kind === "file" && !/\.html?$/i.test(path)) return { why: suggestStops.html };
+    const linked = () => {
+      const now = o.project(project.id);
+      return !!now && !!linkedPath(now, path);
+    };
+    return { chosen: { kind, path }, linked };
+  }
   async function suggest(
     projectId: string,
-    { kind, path: given, name: asked }: PublishSuggestion,
+    what: PublishSuggestion,
     asks: Pick<PublishingAsks, "authorize" | "confirm">,
   ): Promise<{ place: PublishedPlace; asked: boolean } | { why: string }> {
-    const name = asked.trim();
+    const name = what.name.trim();
     try {
       const { project } = fits(projectId, name);
-      const path = linkedPath(project, given);
-      if (!path) return { why: suggestStops.outside };
-      // The owner has to see which folder it is, and nothing below the path that isn't Hub's.
-      if (unseen.test(path) || /[^\S ]| {2}/u.test(path)) return { why: suggestStops.path };
-      if (kind === "file" && !/\.html?$/i.test(path)) return { why: suggestStops.html };
+      const can = suggestible(project, what);
+      if ("why" in can) return can;
       if (waiting.has(projectId)) return { why: suggestStops.waiting };
       const end = new AbortController();
       waiting.set(projectId, end);
@@ -713,11 +797,7 @@ export function publishingDesk(o: PublishingOptions) {
         }
       }, 500);
       try {
-        const linked = () => {
-          const now = o.project(projectId);
-          return !!now && !!linkedPath(now, path);
-        };
-        return await settle(projectId, name, { kind, path }, end.signal, asks, linked);
+        return await settle(projectId, name, can.chosen, end.signal, asks, can.linked);
       } finally {
         clearInterval(watch);
         waiting.delete(projectId);
@@ -764,16 +844,17 @@ export function publishingDesk(o: PublishingOptions) {
     const still = () => may() && !!o.project(projectId) && samePlace(placeOf(projectId), place);
     const run = async () => {
       try {
-        const files = await picked(projectId, place, end.signal);
+        const goes = await picked(projectId, place, end.signal);
         const to = await connect({ to: place.domain, signal: end.signal, still });
-        let said = await to.publish(
-          place.name,
-          files,
-          { title, by, ...(card ? { about } : {}) },
-          (sent, total) => Object.assign(mine, { sent, total }),
-        );
+        const words = { title, by, ...(card ? { about } : {}) };
+        let said =
+          "url" in goes
+            ? await to.link(place.name, goes.url, words)
+            : await to.publish(place.name, goes.files, words, (sent, total) =>
+                Object.assign(mine, { sent, total }),
+              );
         nowOnline(place.domain, said);
-        // The files are online by now, whatever comes of the picture.
+        // It is online by now, whatever comes of the picture.
         let missed = false;
         if (seenCover && said.picture !== undefined)
           try {
@@ -784,7 +865,7 @@ export function publishingDesk(o: PublishingOptions) {
           } catch {
             missed = true;
           }
-        const than = compared(projectId, place, said, files.digest);
+        const than = compared(projectId, place, said, goes.digest);
         seen.set(projectId, { online: said, ...than, ...(missed ? { stopped: "picture" } : {}) });
       } catch (error) {
         const ended = why(error);
@@ -821,6 +902,8 @@ export function publishingDesk(o: PublishingOptions) {
         else if (data.type === "removeKey") stopped = await removeKey(asks);
         else if (data.type === "choose")
           await choose(data.projectId, data.kind, data.name.trim(), asks);
+        else if (data.type === "link")
+          await chooseLink(data.projectId, data.url, data.name.trim(), asks);
         else if (data.type === "forget") {
           if (running?.projectId === data.projectId) stopped = "busy";
           else if (places[data.projectId]) await keepPlace(data.projectId, undefined);

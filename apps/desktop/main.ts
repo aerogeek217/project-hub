@@ -1152,13 +1152,14 @@ app
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );
       linkRepository();
-      // Publishing over the real channel (PH-113): no path, address or key comes from the window, and
-      // a smoke run has no key, so nothing is picked or sent.
+      // Publishing over the real channel (PH-113): no path or key comes from the window, and an address
+      // only as the download on another website, which the owner reads before it counts (PH-200). A smoke
+      // run has no key, so nothing is picked or sent.
       const publishes = await win.webContents.executeJavaScript(
         `(async()=>{const projectId=(await window.portfolio.list()).projects[0].id
-        const bad=[undefined,{type:"publish"},{type:"publish",projectId:"missing"},{type:"publish",projectId,path:"/"},{type:"choose",projectId,kind:"folder",name:"demo",path:"/"},{type:"choose",projectId,kind:"link",name:"demo"},{type:"saveKey",key:"x"},{type:"look",projectId,url:"https://example.com"}]
+        const bad=[undefined,{type:"publish"},{type:"publish",projectId:"missing"},{type:"publish",projectId,path:"/"},{type:"choose",projectId,kind:"folder",name:"demo",path:"/"},{type:"choose",projectId,kind:"link",name:"demo"},{type:"link",projectId,name:"demo"},{type:"link",projectId,name:"demo",url:"https://example.com/a",path:"/"},{type:"saveKey",key:"x"},{type:"look",projectId,url:"https://example.com"}]
         for(const input of bad)if(await window.portfolio.publishing(input).then(()=>true,()=>false))return false
-        for(const input of [{type:"status"},{type:"projects"},{type:"projects",step:"files"},{type:"projects",step:"more"},{type:"projects",step:"known"},{type:"look",projectId},{type:"saveKey"},{type:"choose",projectId,kind:"folder",name:"demo"},{type:"publish",projectId},{type:"stop",projectId},{type:"forget",projectId},{type:"removeKey"}]){
+        for(const input of [{type:"status"},{type:"projects"},{type:"projects",step:"files"},{type:"projects",step:"more"},{type:"projects",step:"known"},{type:"look",projectId},{type:"saveKey"},{type:"choose",projectId,kind:"folder",name:"demo"},{type:"link",projectId,name:"demo",url:"https://example.com/a"},{type:"publish",projectId},{type:"stop",projectId},{type:"forget",projectId},{type:"removeKey"}]){
           const r=await window.portfolio.publishing(input)
           if(r.secure||r.domain!==null||r.place||r.online||r.sending||r.published||r.reading)return false}
         return true})()`,

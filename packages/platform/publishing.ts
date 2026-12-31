@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import type { z } from "zod";
 import { LocationError } from "../contracts/locations";
 import {
-  type PublishedPlace,
+  type PublishedFiles,
   type PublishStop,
   publishLimits,
   type SiteProject,
@@ -172,7 +172,7 @@ async function listed(root: string) {
 
 /** Reads everything that is to be published. Nothing is sent. */
 export async function readPlace(
-  { kind, path }: Pick<PublishedPlace, "kind" | "path">,
+  { kind, path }: Pick<PublishedFiles, "kind" | "path">,
   signal?: AbortSignal,
 ): Promise<ReadFiles> {
   try {
@@ -250,6 +250,8 @@ export function site(o: SiteOptions) {
     at: string,
     body?: string | Buffer<ArrayBuffer>,
     last = false,
+    /** A website from before doesn't know what this asks for. */
+    links = false,
   ): Promise<z.output<T>> {
     if (halted()) return stop("stopped");
     const most = last ? 20_000 : method === "GET" ? 15_000 : withinMs;
@@ -287,6 +289,7 @@ export function site(o: SiteOptions) {
     }
     const reason = said && typeof said === "object" && Reflect.get(said, "reason");
     if (reason === "replaced" || reason === "name") return stop(reason);
+    if (reason === "unknown" && links) return stop("nolinks");
     return stop(reason === "files" ? "declined" : "site");
   }
   /** The same once more after a moment, where the connection or the site failed. */
@@ -303,10 +306,11 @@ export function site(o: SiteOptions) {
    * Puts an upload online. The site says the same when it is asked again, so a lost answer is asked
    * for once more. Without one, nobody here knows which version is online.
    */
-  async function finish(at: string, about: string) {
+  async function finish(at: string, about: string, link = false) {
     for (let n = 1; ; n++)
       try {
-        return (await ask(siteFinished, "POST", at, about, true)).project;
+        const method = link ? "PUT" : "POST";
+        return (await ask(siteFinished, method, at, about, true, link)).project;
       } catch (error) {
         const clear = error instanceof PublishError && (n === 1 || error.reason === "replaced");
         if (clear && !passing(error)) throw error;
@@ -314,8 +318,29 @@ export function site(o: SiteOptions) {
         await pause(n);
       }
   }
+  type Said = { title: string; by: string; about?: string };
+  /** The site takes one line of each. Without a text it keeps the one it has. */
+  const said = (name: string, { title, by, about }: Said) => ({
+    title: plainLine(title, publishLimits.title) || name,
+    by: plainLine(by, 80) || "Agent",
+    ...(about === undefined ? {} : { about }),
+  });
+  const list = async (): Promise<SiteProject[]> => (await ask(siteProjects, "GET", "")).projects;
   return {
-    list: async (): Promise<SiteProject[]> => (await ask(siteProjects, "GET", "")).projects,
+    list,
+    /**
+     * Shows the project with a button that leads to another website, in place of any files it has
+     * there (PH-200). This is one step, which can't be taken back. So the site is asked something
+     * else first, or Hub couldn't tell a site that is out of reach from an answer that got lost.
+     */
+    async link(name: string, elsewhere: string, about: Said): Promise<SiteProject> {
+      await again(list);
+      return finish(
+        `/${name}/elsewhere`,
+        JSON.stringify({ ...said(name, about), elsewhere }),
+        true,
+      );
+    },
     /**
      * Puts the files online under a name in one step, once all of them are there. Only what the site
      * doesn't have is sent, and each piece only as it was when the files were read.
@@ -323,7 +348,7 @@ export function site(o: SiteOptions) {
     async publish(
       name: string,
       { files }: ReadFiles,
-      { title, by, about: text }: { title: string; by: string; about?: string },
+      about: Said,
       told: (sent: number, total: number) => void = () => {},
     ): Promise<SiteProject> {
       const manifest = files.map(({ path, size, pieces }) => ({ path, size, pieces }));
@@ -359,13 +384,7 @@ export function site(o: SiteOptions) {
         ),
       );
       if (failed) throw failed;
-      // The site takes one line of each. Without a text it keeps the one it has.
-      const about = {
-        ...{ title: plainLine(title, publishLimits.title) || name },
-        by: plainLine(by, 80) || "Agent",
-        ...(text === undefined ? {} : { about: text }),
-      };
-      return finish(`/${name}/${begun.version}`, JSON.stringify(about));
+      return finish(`/${name}/${begun.version}`, JSON.stringify(said(name, about)));
     },
     /** Puts a JPEG beside a project that is online, or takes away the one it has. */
     picture: async (name: string, jpeg: Uint8Array | null): Promise<SiteProject> => {

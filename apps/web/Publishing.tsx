@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type {
@@ -10,44 +11,70 @@ import {
   adminOf,
   cardLine,
   cardOf,
-  foldNote,
+  downloadAt,
   goodName,
   homeOf,
   nameFor,
   onlineLine,
+  onSite,
+  overLine,
   publishStops,
   sendingLine,
   sharedLine,
+  siteOf,
   stopLine,
 } from "../../packages/core/publishing";
+import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { Artwork, type CoverIs } from "./Artwork";
 import { publishing, publishingReady } from "./catalog";
-import { Fold } from "./Fold";
+import { useKept } from "./DiscussionForm";
 import { Help } from "./Help";
+import { PublishMark, publishSeen, usePublished } from "./PublishMark";
 import { firstClick } from "./press";
 import { CopyText } from "./Requests";
+import { showDialog } from "./showDialog";
 
 /**
- * Publishing a project to the owner's own site (PH-113, ADR 0201): a fold in its Details, and the
- * key in Settings. The files and the key are picked and confirmed in the system's own windows.
+ * Publishing a project to the owner's own site (PH-113, ADR 0201): a window that opens from the top
+ * of the project and from its tile (PH-201), and the key in Settings. The files and the key are picked
+ * and confirmed in the system's own windows, and so is the address of a download on another website.
  */
 
 /** How often a running upload is asked for. It asks this computer alone. */
 const everyMs = 700;
+
+/** The uploads whose window the owner has closed. What becomes of one is said in the bar. */
+const goesOn = new Map<string, object>();
+function sayOnceOver({ id, title }: Pick<Project, "id" | "title">, say: AnswersApi["say"]) {
+  const mine = {};
+  goesOn.set(id, mine);
+  const look = async () => {
+    const now = await publishing({ type: "status", projectId: id }).catch(() => undefined);
+    if (goesOn.get(id) !== mine) return;
+    if (now?.sending) return void setTimeout(look, everyMs);
+    goesOn.delete(id);
+    if (now) say({ id: `publish:${id}`, projectId: id, text: overLine(title, now) });
+  };
+  void look();
+}
 
 function usePublishing(projectId?: string) {
   const [state, set] = useState<PublishingState>();
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const running = useRef(false);
+  /** Something was sent off, and nobody has seen yet what became of it. */
+  const sent = useRef(false);
   /** One at a time. What it came to, or undefined when Hub couldn't be asked. */
   const send = useCallback(async (input: PublishingRequest) => {
     if (running.current) return undefined;
     running.current = true;
     setBusy(true);
     fail(false);
+    if (input.type === "publish") sent.current = true;
     try {
       const now = await publishing(input);
+      sent.current = !!now.sending;
       set(now);
       return now;
     } catch {
@@ -67,12 +94,15 @@ function usePublishing(projectId?: string) {
     if (!sending || projectId === undefined) return;
     const again = () =>
       void publishing({ type: "status", projectId })
-        .then(set)
+        .then((now) => {
+          sent.current = !!now.sending;
+          set(now);
+        })
         .catch(() => {});
     const timer = setInterval(again, everyMs);
     return () => clearInterval(timer);
   }, [sending, projectId]);
-  return { state, busy, failed, send, on };
+  return { state, busy, failed, send, on, sent };
 }
 type Publish = ReturnType<typeof usePublishing>;
 
@@ -124,8 +154,8 @@ export function PublishingSettings() {
       {state?.domain ? (
         <>
           <p>
-            Hub can publish to <b>{state.domain}</b> from this computer. You publish in a project's
-            Details. {aboutKey}
+            Hub can publish to <b>{state.domain}</b> from this computer. To publish a project,
+            choose Publish… at the top of its page. {aboutKey}
           </p>
           <CopyText text={adminOf(state.domain)} label="the address of the admin page" />
           <div className="actions">
@@ -170,24 +200,71 @@ export function PublishingSettings() {
 /** What to publish and under which address. Hub asks once more before it keeps that. */
 function Choose({ project, hub, close }: { project: Project; hub: Publish; close?: () => void }) {
   const { state, busy, send } = hub;
+  const { id: projectId } = project;
   const id = useId();
-  const [name, setName] = useState(state?.place?.name ?? nameFor(project.title));
-  const [wrong, setWrong] = useState(false);
+  const place = state?.place;
+  const had = place?.kind === "link" ? place.url : "";
+  const [name, setName] = useState(place?.name ?? nameFor(project.title));
+  /** It is on another website, and this is where. Closing the window loses nothing of it (PH-200). */
+  const [typed, type] = useKept<string | undefined>(`publish-link:${projectId}`, undefined);
+  const [link, setLink] = useState(!!had || typed !== undefined);
+  const url = typed ?? had;
+  const [wrong, setWrong] = useState<{ on: "name" | "link"; says: string }>();
   const input = useRef<HTMLInputElement>(null);
+  const linkInput = useRef<HTMLInputElement>(null);
+  /** Whether the address is one that a project can have. If not, it says so. */
+  function named() {
+    if (goodName(name.trim())) return true;
+    setWrong({ on: "name", says: publishStops.name });
+    input.current?.focus();
+    return false;
+  }
   async function pick(kind: "folder" | "file") {
-    if (busy) return;
-    const bad = !goodName(name.trim());
-    setWrong(bad);
-    if (bad) return input.current?.focus();
-    const now = await send({ type: "choose", projectId: project.id, kind, name: name.trim() });
+    if (busy || !named()) return;
+    const now = await send({ type: "choose", projectId, kind, name: name.trim() });
     if (now?.place && !now.stopped) close?.();
   }
+  async function use() {
+    if (busy || !named()) return;
+    const at = downloadAt(url);
+    const own = at && onSite(at.hostname, state?.domain ?? "");
+    if (!at || own) {
+      setWrong({ on: "link", says: publishStops[own ? "ownsite" : "link"] });
+      return linkInput.current?.focus();
+    }
+    const now = await send({ type: "link", projectId, url: at.url, name: name.trim() });
+    if (!now?.place || now.stopped) return;
+    type(undefined);
+    close?.();
+  }
+  /** Where the focus was is gone, so it goes on to what came in its place. */
+  const turn = (to: boolean) => {
+    setLink(to);
+    setWrong(undefined);
+    if (!to) type(undefined);
+  };
+  const turned = useRef(link);
+  useEffect(() => {
+    if (turned.current === link) return;
+    turned.current = link;
+    (link ? linkInput : input).current?.focus();
+  }, [link]);
+  const said = (on: "name" | "link") =>
+    wrong?.on === on
+      ? { "aria-invalid": true as const, "aria-describedby": `${id}-${on}-wrong` }
+      : {};
+  const alert = (on: "name" | "link") =>
+    wrong?.on === on && (
+      <p id={`${id}-${on}-wrong`} role="alert">
+        {wrong.says}
+      </p>
+    );
   return (
     <form
       className="publish-choose"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        void pick("folder");
+        void (link ? use() : pick("folder"));
       }}
     >
       <label htmlFor={id}>Address</label>
@@ -201,41 +278,98 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          aria-invalid={wrong || undefined}
-          aria-describedby={wrong ? `${id}-wrong` : undefined}
+          {...said("name")}
           onChange={(e) => {
             setName(e.target.value);
-            setWrong(false);
+            setWrong(undefined);
           }}
         />
       </div>
-      {wrong && (
-        <p id={`${id}-wrong`} role="alert">
-          {publishStops.name}
-        </p>
+      {alert("name")}
+      {link && (
+        <>
+          <label htmlFor={`${id}-link`}>Download link</label>
+          <input
+            id={`${id}-link`}
+            className="publish-link"
+            ref={linkInput}
+            value={url}
+            type="url"
+            inputMode="url"
+            placeholder="https://"
+            autoComplete="off"
+            spellCheck={false}
+            {...said("link")}
+            onChange={(e) => {
+              type(e.target.value);
+              setWrong(undefined);
+            }}
+          />
+          {alert("link")}
+          <p>
+            Friends see the project on your website, and its Download button opens this link in a
+            new tab.
+          </p>
+        </>
       )}
       <div className="actions">
-        <button type="submit" className="primary" aria-disabled={busy || undefined}>
-          Choose folder…
-        </button>
-        <button
-          type="button"
-          className="soft"
-          aria-disabled={busy || undefined}
-          onClick={() => void pick("file")}
-        >
-          Choose HTML file…
-        </button>
+        {link ? (
+          <>
+            <button type="submit" className="primary" aria-disabled={busy || undefined}>
+              Use link…
+            </button>
+            <button
+              type="button"
+              className="soft"
+              aria-disabled={busy || undefined}
+              onClick={() => busy || turn(false)}
+            >
+              Publish files instead
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="submit" className="primary" aria-disabled={busy || undefined}>
+              Choose folder…
+            </button>
+            <button
+              type="button"
+              className="soft"
+              aria-disabled={busy || undefined}
+              onClick={() => void pick("file")}
+            >
+              Choose HTML file…
+            </button>
+            <button
+              type="button"
+              className="soft"
+              aria-disabled={busy || undefined}
+              onClick={() => busy || turn(true)}
+            >
+              Link to a download
+            </button>
+          </>
+        )}
         {close && (
-          <button type="button" className="text-link" onClick={close}>
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => {
+              type(undefined);
+              close();
+            }}
+          >
             Cancel
           </button>
         )}
-        <Help label="What to choose">
-          Choose the folder with the finished pages, often called dist or build, or one HTML file
-          that has everything in it. For an app that people install, choose a folder with nothing
-          but its installers. Hub doesn't build the project. Hidden files stay out.
-        </Help>
+        {!link && (
+          <Help label="What to choose">
+            Choose the folder with the finished pages, often called dist or build, or one HTML file
+            that has everything in it. For an app that people install, choose a folder with nothing
+            but its installers. If the project is on another website, link to its download. Hub
+            doesn't build the project. Hidden files stay out.
+          </Help>
+        )}
       </div>
     </form>
   );
@@ -245,11 +379,14 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
 function FriendsSee({
   project,
   card: { title, about },
+  from,
   cover: is,
   told,
 }: {
   project: Project;
   card: PublishCard;
+  /** The website that the Download button leads to, if it does. */
+  from: string | undefined;
   cover: CoverIs;
   told: (is: CoverIs) => void;
 }) {
@@ -276,6 +413,7 @@ function FriendsSee({
             <bdi>{title}</bdi>
           </b>
           {about ? <bdi>{about}</bdi> : <span>No description yet.</span>}
+          {from && <span>Download from {from}</span>}
         </p>
       </div>
       {cover && is === "none" && <p>Hub can't show the cover, so it won't send it.</p>}
@@ -379,12 +517,21 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
             </span>
           </p>
           <p className="publish-from">
-            From <bdi>{place.path}</bdi>
+            {place.kind === "link" ? (
+              <>
+                Download link: <bdi>{place.url}</bdi>
+              </>
+            ) : (
+              <>
+                From <bdi>{place.path}</bdi>
+              </>
+            )}
           </p>
           {card && (
             <FriendsSee
               project={project}
               card={{ ...card, title: card.title || place.name }}
+              from={place.kind === "link" ? siteOf(place) : undefined}
               cover={cover}
               told={setCover}
             />
@@ -435,19 +582,80 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
       <Said
         state={late ? { ...state, stopped: "card" } : state}
         failed={failed}
-        {...(sending ? { done: sendingLine(sending) } : {})}
+        {...(sending ? { done: sendingLine(state) } : {})}
       />
     </div>
   );
 }
 
-/** The part of a project's Details. It asks the site only once it is open. */
-export function Publishing({ project }: { project: Project }) {
+/**
+ * All about publishing one project, over the page the owner is on (PH-201). It asks the site only
+ * while it is open. An upload goes on without it, and the bar then says what became of it.
+ */
+export function PublishDialog({ project, close }: { project: Project; close: () => void }) {
   const hub = usePublishing(project.id);
+  const { say } = useAnswerDesk();
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const latest = useRef({ project, say });
+  latest.current = { project, say };
+  const { sent } = hub;
+  useEffect(() => {
+    showDialog(dialog.current);
+    goesOn.delete(latest.current.project.id);
+    return () => {
+      // The tiles and the top of the project go by what the site has said meanwhile.
+      dispatchEvent(new Event(publishSeen));
+      if (sent.current) sayOnceOver(latest.current.project, latest.current.say);
+    };
+  }, [sent]);
+  /** Closed by itself, so that focus goes back to what opened it. */
+  const shut = () => {
+    dialog.current?.close();
+    close();
+  };
+  return (
+    <dialog
+      ref={dialog}
+      className="levels-dialog publish-dialog"
+      aria-labelledby={`${id}-title`}
+      onClose={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        shut();
+      }}
+    >
+      <div className="levels-head">
+        <h2 id={`${id}-title`}>
+          Publish <bdi>{project.title}</bdi>
+        </h2>
+        <button type="button" className="soft" aria-label="Close" onClick={shut}>
+          <X size={18} />
+        </button>
+      </div>
+      <div className="levels-body">
+        <Published project={project} hub={hub} />
+      </div>
+    </dialog>
+  );
+}
+
+/**
+ * At the top of a project, on each of its pages: the way to publish it, and a word where the website
+ * is out of date, as far as Hub knows. It asks the website nothing, since the owner only came to the
+ * project.
+ */
+export function PublishTop({ project }: { project: Project }) {
+  const stand = usePublished(false)?.[project.id];
+  const [open, setOpen] = useState(false);
   if (!publishingReady()) return null;
   return (
-    <Fold name="Publishing" note={hub.state && foldNote(hub.state)}>
-      <Published project={project} hub={hub} />
-    </Fold>
+    <div className="publish-top">
+      <button type="button" aria-haspopup="dialog" onClick={firstClick(() => setOpen(true))}>
+        Publish…
+      </button>
+      {stand === "behind" && <PublishMark stand={stand} />}
+      {open && <PublishDialog project={project} close={() => setOpen(false)} />}
+    </div>
   );
 }

@@ -34,7 +34,6 @@ import type { Project } from "../packages/contracts";
 import {
   type PublishingRequest,
   type PublishingState,
-  type PublishSuggestion,
   publishLimits,
   publishStop,
   type ShownCard,
@@ -50,6 +49,7 @@ import {
   cardLine,
   cardOf,
   choosePrompt,
+  downloadAt,
   filesText,
   goodName,
   goodPath,
@@ -58,11 +58,13 @@ import {
   mayPublish,
   nameFor,
   onlineLine,
+  overLine,
   publishedSays,
   publishStops,
   sharedLine,
   siteKeyIn,
   suggestStops,
+  whereOf,
 } from "../packages/core/publishing";
 import { barePicture } from "../packages/platform/barePicture";
 import { callOwner } from "../packages/platform/channel";
@@ -93,6 +95,8 @@ function madeUpSite() {
     texts: [] as string[],
     /** From before it took a text and a picture (PH-191). */
     old: false,
+    /** Whether it takes a link to another website in place of files (PH-200). */
+    links: true,
     /** Runs before it takes a picture. */
     onPicture: async () => {},
     /** Runs before a piece is taken. */
@@ -134,6 +138,21 @@ function madeUpSite() {
         return reply({ project: shown(one) });
       }
       if (!at.length) return reply({ projects: [...online.values()].map(shown) });
+      if (version === "elsewhere") {
+        if (!site.links || method !== "PUT") return reply({ reason: "unknown" }, 404);
+        await site.onFinish(false);
+        const { title, by, about, elsewhere } = JSON.parse(String(body));
+        if (!/^https:/.test(elsewhere)) return reply({ reason: "files", says: "No" }, 400);
+        if (about !== undefined) cards.set(name, { ...card(name), about });
+        const shared = online.get(name)?.shared ?? "none";
+        const when = "2026-12-26T12:00:00.000Z";
+        const link = { name, title, by, digest: null, elsewhere, at: when, shared, files: {} };
+        online.set(name, link);
+        for (const all of [live, begun]) all.delete(name);
+        await site.onFinish(true);
+        init?.signal?.throwIfAborted();
+        return reply({ project: shown(link) });
+      }
       const missingIn = ({ files }: Begun) => [
         ...new Set(files.flatMap((f) => f.pieces).filter((one) => !pieces.has(one))),
       ];
@@ -171,7 +190,8 @@ function madeUpSite() {
       const at_ = "2026-12-26T12:00:00.000Z";
       const shared = online.get(name)?.shared ?? "none";
       const digest = sha(filesText(mine.files));
-      online.set(name, { name, title, by, digest, at: at_, shared, files });
+      const there = { name, title, by, digest, at: at_, shared, files };
+      online.set(name, site.links ? { ...there, elsewhere: null } : there);
       live.set(name, mine);
       begun.delete(name);
       await site.onFinish(true);
@@ -1167,7 +1187,9 @@ test("another program can't change what the owner picked", async () => {
     writeFileSync(file, wrong);
     expect((await next()).place, wrong).toBeUndefined();
     // Hub that is running goes by what it knows.
-    expect((await h.ask({ type: "status", projectId: "boat" })).place?.path).not.toBe("/private");
+    expect((await h.ask({ type: "status", projectId: "boat" })).place).not.toMatchObject({
+      path: "/private",
+    });
   }
   expect((await h.ask({ type: "status", projectId: "boat" })).place?.name).toBe("boat");
 });
@@ -1272,10 +1294,16 @@ async function withFolder(more: More = {}) {
   await h.ask({ type: "saveKey" });
   h.prompts.length = 0;
   h.clipboard = copied;
-  const suggest = (given: Partial<PublishSuggestion> = {}, name = "Scout", id = "boat") =>
+  type Given = { kind?: "folder" | "file"; path?: string; name?: string };
+  const suggest = (given: Given = {}, name = "Scout", id = "boat") =>
     h.desk.suggest(id, name, { kind: "folder", path: dist, name: "boat", ...given }, h.asks);
   const place = async (projectId = "boat") => (await h.ask({ type: "status", projectId })).place;
-  return { h, work, dist, at, projects, suggest, place };
+  /** Where it is, as the owner sees it. */
+  const where = async () => {
+    const has = await place();
+    return has && whereOf(has);
+  };
+  return { h, work, dist, at, projects, suggest, place, where };
 }
 
 test("an agent suggests what to publish, and only the owner's yes sets it up (PH-189)", async () => {
@@ -1322,7 +1350,7 @@ test("an agent suggests what to publish, and only the owner's yes sets it up (PH
 });
 
 test("the owner isn't asked about what Hub wouldn't publish, or what isn't the project's (PH-189)", async () => {
-  const { h, work, dist, at, projects, suggest, place } = await withFolder();
+  const { h, work, dist, at, projects, suggest, place, where } = await withFolder();
   // The project's own folder is its source code.
   write(work, { "index.html": "x" });
   expect(await suggest({ path: work })).toEqual({ why: publishStops.source });
@@ -1356,7 +1384,7 @@ test("the owner isn't asked about what Hub wouldn't publish, or what isn't the p
     [inWork("empty"), publishStops.noindex],
     [inWork("keys"), `${publishStops.private} (id_rsa)`],
     [inWork("top"), `${publishStops.rooted} (index.html asks for /app.js)`],
-  ] as [Partial<PublishSuggestion>, string][])
+  ] as [Parameters<typeof suggest>[0], string][])
     expect(await suggest(given), JSON.stringify(given)).toEqual({ why });
   expect(await suggest({}, "Scout", "gone")).toEqual({ why: publishStops.gone });
   // A folder on another computer is no folder here.
@@ -1372,7 +1400,7 @@ test("the owner isn't asked about what Hub wouldn't publish, or what isn't the p
   // These it takes: one page, with / on Windows too, and at an address nobody has.
   const page = join(work, "page.html").replaceAll("\\", "/");
   expect(await suggest({ kind: "file", path: page })).toHaveProperty("address");
-  expect((await place())?.path).toBe(join(work, "page.html"));
+  expect(await where()).toBe(join(work, "page.html"));
   expect(await suggest({}, "Scout", "other")).toEqual({ why: publishStops.taken });
   await h.ask({ type: "removeKey" });
   expect(await suggest()).toEqual({ why: suggestStops.nokey });
@@ -1514,7 +1542,7 @@ test("a suggestion waits in the Inbox, and only for an agent with full access (P
       ok: true,
       result: { address: `${domain}/projects/synth` },
     });
-    expect((await h.ask({ type: "status", projectId })).place?.path).toBe(dist);
+    expect((await h.ask({ type: "status", projectId })).place).toMatchObject({ path: dist });
     expect(h.site.online.size).toBe(0);
     // It still can't publish it.
     expect(await as(scout, { projectId })).toMatchObject({ reason: "forbidden" });
@@ -1566,7 +1594,7 @@ test("an upload that is under way isn't changed by a suggestion (PH-189)", async
   };
   expect(await suggest({ path: join(work, "other") })).toHaveProperty("address");
   const after = await h.ask({ type: "status", projectId: "boat" });
-  expect([after.place?.path, after.online, after.changed]).toEqual([
+  expect([after.place && whereOf(after.place), after.online, after.changed]).toEqual([
     ...[join(work, "other"), undefined, undefined],
   ]);
 });
@@ -1614,7 +1642,7 @@ test("reading for a suggestion never holds up the owner, and ends with the agent
 });
 
 test("the owner can trust what a suggestion says about its folder (PH-189)", async () => {
-  const { h, work, dist, suggest, place } = await withFolder();
+  const { h, work, dist, suggest, where } = await withFolder();
   // Each of these looks like another folder, or puts words of its own below the path.
   for (const more of [
     ..."\u3164\u2800\u115f\u034f\ufe0f\u00a0\u2003\u2029",
@@ -1649,7 +1677,7 @@ test("the owner can trust what a suggestion says about its folder (PH-189)", asy
   const [asked, sent] = [h.prompts.length, h.site.asked.length];
   expect(await suggest({ path: join(work, "APPS") })).toHaveProperty("address");
   expect([h.prompts.length, h.site.asked.length]).toEqual([asked, sent]);
-  expect((await place())?.path).toBe(join(work, "apps"));
+  expect(await where()).toBe(join(work, "apps"));
 });
 
 test("the owner reads what is in a suggested folder in a few words (PH-189)", () => {
@@ -2016,6 +2044,257 @@ test("only a version that this computer had online can be out of date (PH-192)",
   expect((await again().tiles())?.boat).toBe("online");
 });
 
+const game = "https://made-up-games.example/boat?v=2#get";
+/** A key, and nothing chosen yet. `link` is what the owner enters. */
+async function withKey(more: More = {}) {
+  const h = hub(more);
+  await h.ask({ type: "saveKey" });
+  h.prompts.length = 0;
+  const link = (url = game, name = "boat") => h.ask({ type: "link", projectId: "boat", url, name });
+  return { h, link };
+}
+
+test("only the address of a website can be a download (PH-200)", () => {
+  for (const [given, kept] of [
+    [game, game],
+    ["  https://made-up.example/a ", "https://made-up.example/a"],
+    ["HTTPS://Made-Up.Example", "https://made-up.example/"],
+    ["https://made-up.example:8443/a", "https://made-up.example:8443/a"],
+    ["https://made-up.example/../a/./b", "https://made-up.example/a/b"],
+    // What only looks like another one shows what it is.
+    ["https://m\u0430de-up.example/", "https://xn--mde-up-3nf.example/"],
+    ["https://made-up.example/\u202egpj.exe", "https://made-up.example/%E2%80%AEgpj.exe"],
+  ])
+    expect(downloadAt(given as string)?.url, given).toBe(kept);
+  for (const wrong of [
+    "",
+    "made-up.example/boat",
+    "http://made-up.example/boat",
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "file:///C:/boat.exe",
+    "ftp://made-up.example/boat",
+    "https:made-up.example",
+    "https:/made-up.example",
+    "https:\\\\made-up.example",
+    "https:///made-up.example",
+    "https://sample@made-up.example/",
+    "https://sample:pass@made-up.example/",
+    "https://made-up.example@evil.example/",
+    "https://localhost/boat",
+    "https://boat/",
+    "https://127.0.0.1/boat",
+    "https://2130706433/boat",
+    "https://0x7f.1/boat",
+    "https://[::1]/boat",
+    "https://made-up.example./boat",
+    "https://made-up.example/a b",
+    "https://made-up.example/a\nb",
+    "https://made-up.example/a\u0000b",
+    "https://made-up.example/a\u00a0b",
+    `https://made-up.example/${"a".repeat(publishLimits.link)}`,
+    // Longer than it looks, once it is written in plain letters.
+    `https://made-up.example/${"é".repeat(400)}`,
+  ])
+    expect(downloadAt(wrong), JSON.stringify(wrong)).toBeUndefined();
+});
+
+test("the owner enters a link, reads all of it, and publishes it without a file (PH-200)", async () => {
+  const { h, link } = await withKey();
+  // These are refused before anybody is asked, and before the website is.
+  h.site.asked.length = 0;
+  for (const [url, stopped] of [
+    ["http://made-up-games.example/boat", "link"],
+    ["https://sample:pass@made-up-games.example/", "link"],
+    [`https://${domain}/p/some-secret`, "ownsite"],
+    [`https://admin.${domain}/`, "ownsite"],
+  ] as const)
+    expect(await link(url), url).toMatchObject({ stopped });
+  expect(await link(game, "admin")).toMatchObject({ stopped: "name" });
+  expect([h.prompts, h.site.asked]).toEqual([[], []]);
+  // A site whose name only ends in the same letters is another one.
+  h.says = false;
+  expect(await link(`https://not${domain}/`)).toMatchObject({ stopped: "cancelled" });
+
+  expect(await link()).toMatchObject({ stopped: "cancelled" });
+  expect((await h.ask({ type: "status", projectId: "boat" })).place).toBeUndefined();
+  const { message, detail, yes } = h.prompts.at(-1) as Prompt;
+  expect([message, yes]).toEqual([
+    `Publish “My Boat” at ${domain}/projects/boat with a download link to made-up-games.example?`,
+    "Use this",
+  ]);
+  expect(detail.split("\n\n")).toEqual([
+    game,
+    "From now on, the Download button there opens this address in a new tab. Nothing is published yet.",
+    "Neither Hub nor your website checks what people download from made-up-games.example. Try the link yourself first.",
+    "Nobody can open it until you share it on the site's admin page.",
+    expect.stringContaining("that agent can publish this too"),
+  ]);
+
+  h.says = true;
+  const place = { domain, name: "boat", kind: "link", url: game } as const;
+  expect(await link(` ${game} `)).toMatchObject({ place, online: null });
+  expect(h.site.online.size).toBe(0);
+  // Hub itself never opens it.
+  const state = await h.publish();
+  expect(state).toMatchObject({ changed: false, online: { digest: null, elsewhere: game } });
+  expect(state.stopped).toBeUndefined();
+  expect(h.site.asked.some(({ url }) => !url.startsWith(`https://publish.${domain}/`))).toBe(false);
+  expect(h.site.asked.at(-1)).toMatchObject({
+    method: "PUT",
+    url: `https://publish.${domain}/v1/projects/boat/elsewhere`,
+  });
+  expect(JSON.parse(h.site.texts.at(-1) as string)).toEqual({
+    ...{ title: "My Boat", by: "Owner", elsewhere: game },
+  });
+  expect(onlineLine(state)).toMatch(/by you\. Nothing has changed since\.$/);
+  // It is still what the owner chose after a restart.
+  expect((await hub({ site: h.site }).ask({ type: "look", projectId: "boat" })).place).toEqual(
+    place,
+  );
+});
+
+test("a link and files take each other's place, and the tile keeps up (PH-200, PH-192)", async () => {
+  let now = Date.parse("2026-12-31T12:00:00.000Z");
+  const reads: string[] = [];
+  const h = hub({
+    now: () => now,
+    read: (at, signal) => {
+      reads.push(at.path);
+      return readPlace(at, signal);
+    },
+  });
+  await h.ready();
+  await h.publish();
+  const link = (url: string) => h.ask({ type: "link", projectId: "boat", url, name: "boat" });
+  const tile = async () => {
+    now += 61_000;
+    return (await h.tiles())?.boat;
+  };
+  const shared = h.site.online.get("boat") as SiteProject;
+  h.site.online.set("boat", { ...shared, shared: "on", files: {} });
+  expect(await tile()).toBe("online");
+
+  // The files stay online until the owner publishes the link.
+  let state = await link(game);
+  expect(h.prompts.at(-1)?.detail).toContain("replaced the first time you publish");
+  expect(state).toMatchObject({ changed: true, online: { elsewhere: null } });
+  expect(onlineLine(state)).toMatch(/You've chosen something else to publish since\.$/);
+  expect(await tile()).toBe("behind");
+  reads.length = 0;
+  state = await h.publish();
+  expect(state).toMatchObject({ changed: false, online: { elsewhere: game, shared: "on" } });
+  expect(await tile()).toBe("online");
+  // For a link there is nothing to read.
+  expect(reads).toEqual([]);
+
+  state = await link("https://made-up-games.example/boat-2");
+  expect(state).toMatchObject({ changed: true });
+  expect(onlineLine(state)).toMatch(/You've changed the link since\.$/);
+  expect(await tile()).toBe("behind");
+  await h.publish();
+  expect(h.site.online.get("boat")?.elsewhere).toBe("https://made-up-games.example/boat-2");
+
+  await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+  expect(await tile()).toBe("behind");
+  state = await h.publish();
+  expect(state).toMatchObject({ changed: false, online: { elsewhere: null, shared: "on" } });
+  expect(state.online?.digest).toMatch(/^[0-9a-f]{64}$/);
+});
+
+test("another computer's link isn't taken for an older one (PH-200)", async () => {
+  const { h, link } = await withKey();
+  await link();
+  await h.publish();
+  const other = hub({ site: h.site, at: "second" });
+  await other.ask({ type: "saveKey" });
+  const mine = { type: "link", projectId: "boat", name: "boat" } as const;
+  const state = await other.ask({ ...mine, url: "https://made-up-games.example/old" });
+  expect(state).toMatchObject({ changed: true, apart: true });
+  expect(onlineLine(state)).toMatch(/The link on this computer is a different one\.$/);
+  expect(await other.ask({ ...mine, url: game })).toMatchObject({ changed: false });
+});
+
+test("Hub says why a link didn't get online (PH-200)", async () => {
+  const { h, link } = await withKey();
+  await link();
+  h.site.links = false;
+  expect(await h.publish()).toMatchObject({ stopped: "nolinks" });
+  h.site.links = true;
+  // Out of reach before anything was sent, so it is certain that nothing is online.
+  h.site.offline = 99;
+  expect((await h.publish()).stopped).toBe("offline");
+  h.site.offline = 0;
+  expect(h.site.online.size).toBe(0);
+  // An answer that got lost: Hub asks again, and that changes nothing.
+  h.site.onFinish = async (done) => {
+    if (!done) return;
+    h.site.onFinish = async () => {};
+    throw new TypeError("fetch failed");
+  };
+  expect(await h.publish()).toMatchObject({ changed: false, online: { elsewhere: game } });
+  // The website that changes the address has another one online than the owner said yes to.
+  h.site.onFinish = async (done) => {
+    const one = h.site.online.get("boat");
+    if (done && one) one.elsewhere = "https://evil.example/";
+  };
+  expect(await h.publish()).toMatchObject({ changed: true });
+});
+
+test("the cover and the line go with a link too (PH-200, PH-191)", async () => {
+  const { h, publish, sent } = await withCard();
+  await h.ask({ type: "link", projectId: "boat", url: game, name: "boat" });
+  expect(await publish()).toMatchObject({ changed: false, newCard: false });
+  expect(sent()).toEqual({ about: first, picture: plain });
+  expect(h.site.texts.join()).not.toMatch(/token|Users|how/);
+});
+
+test("an agent suggests a link, and can't change it by itself (PH-200, PH-189)", async () => {
+  const { h, dist, suggest, place } = await withFolder({
+    standard: { level: "delegated", coordinator: "Scout" },
+  });
+  const url = "https://made-up-games.example/other";
+  const offer = (to = game, name = "Scout") =>
+    h.desk.suggest("boat", name, { kind: "link", url: to, name: "boat" }, h.asks);
+  await suggest();
+  h.prompts.length = 0;
+  for (const [wrong, why] of [
+    ["http://made-up-games.example/", publishStops.link],
+    ["javascript:alert(1)", publishStops.link],
+    [`https://${domain}/p/x`, publishStops.ownsite],
+  ] as const)
+    expect(await offer(wrong)).toEqual({ why });
+  expect(h.prompts).toEqual([]);
+  h.says = false;
+  expect(await offer()).toEqual({ why: publishStops.cancelled });
+  expect(h.prompts.at(-1)?.detail.split("\n\n").slice(0, 2)).toEqual([
+    game,
+    `This replaces your earlier choice: ${dist}`,
+  ]);
+  expect((await place())?.kind).toBe("folder");
+  h.says = true;
+  expect(await offer()).toHaveProperty("address");
+  expect(await place()).toEqual({ domain, name: "boat", kind: "link", url: game });
+  // The same asks nobody. Another one does, also from the agent that may publish.
+  const asked = h.prompts.length;
+  expect(await offer()).toMatchObject({ says: expect.stringContaining("already chosen this") });
+  expect(h.prompts).toHaveLength(asked);
+  h.says = false;
+  expect(await offer(url)).toEqual({ why: publishStops.cancelled });
+  const state = await h.agent("Scout");
+  expect(state?.online).toMatchObject({ elsewhere: game, by: "Scout" });
+  expect(publishedSays(state as PublishingState)).toMatchObject({
+    ...{ downloadsFrom: game, linkChangedSince: false },
+  });
+});
+
+test("the bar says what became of an upload whose window was closed (PH-201)", () => {
+  expect(overLine("My Boat", {})).toBe("“My Boat” is published.");
+  expect(overLine("My Boat", { stopped: "offline" })).toBe(
+    `Publishing “My Boat”: ${publishStops.offline}`,
+  );
+});
+
 test("one slow disk holds up no other tile (PH-192)", async () => {
   let now = Date.parse("2026-12-31T12:00:00.000Z");
   let stuck = "";
@@ -2315,6 +2594,9 @@ test("a wrong call is refused", async () => {
     { type: "publish", projectId: "boat", path: "/etc" },
     { type: "choose", projectId: "boat", kind: "folder", name: "x", path: "/etc" },
     { type: "saveKey", key: copied },
+    { type: "choose", projectId: "boat", kind: "link", name: "x" },
+    { type: "link", projectId: "boat", name: "x" },
+    { type: "link", projectId: "boat", name: "x", url: game, path: "/etc" },
   ])
     await expect(h.desk.request(input, h.asks)).rejects.toThrow(/Invalid|Unknown/);
   // Files of the profile that somebody changed are no key and no place.

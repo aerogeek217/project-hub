@@ -585,13 +585,13 @@ Hub can put a project on a website of your own, where friends open it with a sec
 
 **Once for each project:**
 
-1. Open the project's **Details** and expand **Publishing**.
+1. Choose **Publish…** at the top of the project, or select **Not published** on its tile in **Projects**.
 2. Change the address if you like. It becomes the last part of the web address, like boat in example.com/projects/boat.
-3. Press **Choose folder…** for the folder with the finished pages, often called dist or build, or **Choose HTML file…** for a single page. For an app that people install, see [below](#publish-an-app-that-people-install). Hub doesn't build a project, so do that first.
+3. Press **Choose folder…** for the folder with the finished pages, often called dist or build, or **Choose HTML file…** for a single page. For an app that people install, see [below](#publish-an-app-that-people-install), and for one that is on another website, see [Link to a download](#link-to-a-download-on-another-website). Hub doesn't build a project, so do that first.
 4. Look at **What friends will see**: the cover and the first line of the description. Then press **Publish**.
 5. On the admin page, press **Create link** and send the link to your friends, or put the project on your index with **On the index**. Until then nobody can open it.
 
-**After that,** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. **Publishing** says when you last published, whether your files, the title, the cover or the description have changed since, and whether the project has a link. On **Projects** each tile says whether the project is published. **Website out of date** means that **Publish** would send something new. Hub goes by the finished files, so build the project first to see whether your latest work is online. It looks again when you open **Projects** or come back to it. If a tile says nothing, your website didn't answer, or the project may have been published from another computer. If you publish the same project from two computers, only the one that published last can tell you that the website is out of date.
+**After that,** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. The window says when you last published, whether your files, the title, the cover or the description have changed since, and whether the project has a link. You can close it while Hub uploads, and a message tells you how it went. On **Projects** each tile says whether the project is published, and selecting that opens the same window. **Website out of date** means that **Publish** would send something new. It stands beside **Publish…** at the top of the project too. Hub goes by the finished files, so build the project first to see whether your latest work is online. It looks again when you open **Projects** or come back to it. If a tile says nothing, your website didn't answer, or the project may have been published from another computer. If you publish the same project from two computers, only the one that published last can tell you that the website is out of date.
 
 - **An agent can do steps 2 and 3 for you.** Ask it to build the finished pages and suggest them in Hub. The suggestion waits in your Inbox for ten minutes, with the folder, what's in it and the web address. Press **Allow…**, read it once more and choose **Use this**. Nothing goes online until you press **Publish**. If the project is being uploaded when you say yes, nothing is saved, and the agent has to suggest it again. The folder has to be inside one that is linked to the project.
 - **Only the first line of the description goes online,** up to 240 characters, and only when you press **Publish** yourself. Keep notes for yourself or your agents below it. To change the text or the cover, edit the project. If something there changed while the page was open, Hub asks you to look again before it sends anything. If you'd rather show friends something else, set it on the admin page, and that counts instead. If you don't see **What friends will see**, your website is an older version that doesn't show covers and descriptions yet.
@@ -611,6 +611,19 @@ Put all its installers directly in one folder, such as a .dmg for Mac beside an 
 - **Your friends run what they download,** and Hub doesn't check it. It doesn't look into a zip either, so make sure nothing private is in one. Whoever can write in that folder, an agent too, decides what your friends get.
 - **If the folder has pages later,** or a folder of pages has only installers, Hub doesn't publish it until you choose it again.
 - **If the app isn't signed,** their computer warns them, and a Mac doesn't open it until they allow it in System Settings. The page doesn't say so.
+
+### Link to a download on another website
+
+Some projects can't be on your website, because they're too big or already have a page elsewhere. Your friends can still find such a project on your index, with its cover and description, and its **Download** button leads to the other website. Your website needs to be new enough for this, and Hub tells you if it isn't.
+
+1. Choose **Publish…** at the top of the project, then **Link to a download**.
+2. Paste the full address under **Download link**. It has to start with https://. Then press **Use link…**.
+3. Read the address once more, choose **Use this** and press **Publish**.
+
+- **Try the link yourself first.** Neither Hub nor your website checks what's there, or whether it's still there later.
+- **Anyone who knows the address can open it.** Your secret link only protects what's on your own website.
+- **To change the link,** choose **Change what is published…**. **Publish files instead** goes back to a folder or an HTML file. The project's secret link and its place on your index stay the same.
+- **An agent can suggest a link too.** You see the whole address before you say yes, and no agent can change it without asking you.
 
 ## Sync projects
 

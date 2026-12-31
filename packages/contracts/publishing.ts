@@ -21,6 +21,8 @@ export const publishLimits = {
   /** Of the title and the line about a project that friends see, in characters. The site has the same. */
   title: 160,
   about: 240,
+  /** Of the address of a download on another website, in characters. The site has the same. */
+  link: 2000,
 } as const;
 
 const projectId = z.string().min(1).max(200);
@@ -52,6 +54,11 @@ export const siteProject = z.object({
    */
   about: z.string().max(1000).optional(),
   picture: sha.nullable().optional(),
+  /**
+   * Where friends download it, if it has no files there (PH-200): the address of another website. A
+   * website from before never says it.
+   */
+  elsewhere: z.string().max(publishLimits.link).nullable().optional(),
 });
 export type SiteProject = z.infer<typeof siteProject>;
 export const siteProjects = z.object({ projects: siteProject.array().max(1000) });
@@ -71,8 +78,8 @@ export const siteKeyFile = z.strictObject({
   savedAt: time,
 });
 export type SiteKeyFile = z.infer<typeof siteKeyFile>;
-/** What the owner chose to publish of each project, on this computer: where it is and its name. */
-export const publishedPlace = z.strictObject({
+/** Files on this computer, which go to the owner's site. */
+export const publishedFiles = z.strictObject({
   domain,
   name: siteName,
   kind: z.enum(["folder", "file"]),
@@ -80,6 +87,18 @@ export const publishedPlace = z.strictObject({
   /** The folder had nothing but installers when the owner picked it, and has to stay that way. */
   installers: z.literal(true).optional(),
 });
+export type PublishedFiles = z.infer<typeof publishedFiles>;
+/** A download on another website, for a project that the owner's own can't hold (PH-200). */
+export const publishedLink = z.strictObject({
+  domain,
+  name: siteName,
+  kind: z.literal("link"),
+  /** As `downloadAt` in core writes it, so that what the site gives back can be compared. */
+  url: z.string().min(1).max(publishLimits.link),
+});
+export type PublishedLink = z.infer<typeof publishedLink>;
+/** What the owner chose to publish of each project, on this computer, and its name. */
+export const publishedPlace = z.discriminatedUnion("kind", [publishedFiles, publishedLink]);
 export type PublishedPlace = z.infer<typeof publishedPlace>;
 export const publishedPlaces = z.strictObject({
   version: z.literal(1),
@@ -89,7 +108,8 @@ export const publishedPlaces = z.strictObject({
 export const placesFile = z.strictObject({ version: z.literal(1), sealed: z.base64().min(1) });
 /**
  * The version of each project that this computer had while it was online, and at which address. With
- * another one online, Hub can't say whose files are newer.
+ * another one online, Hub can't say whose files are newer. Of a link it is the fingerprint of the
+ * address it leads to.
  */
 export const publishedVersions = z.strictObject({
   version: z.literal(1),
@@ -112,13 +132,18 @@ export const publishStop = z.enum([
   /** About the site. */
   "offline",
   "site",
-  /** The site answered that it doesn't take these files. */
+  /** The site answered that it doesn't take this. */
   "declined",
+  /** It doesn't know links to other websites yet. */
+  "nolinks",
   "replaced",
   /** About what is chosen. */
   "unset",
   "name",
   "taken",
+  /** This can't be the address of a download, or it is one on the owner's own site. */
+  "link",
+  "ownsite",
   "missing",
   "noindex",
   "installers",
@@ -187,7 +212,14 @@ export const publishingRequest = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("choose"),
     projectId,
-    kind: publishedPlace.shape.kind,
+    kind: publishedFiles.shape.kind,
+    name: z.string().max(100),
+  }),
+  /** The owner typed where friends download it, and says yes to the whole address in the system's window. */
+  z.strictObject({
+    type: z.literal("link"),
+    projectId,
+    url: z.string().max(4 * publishLimits.link),
     name: z.string().max(100),
   }),
   /** Forgets what was picked. What is online stays. */
@@ -199,19 +231,32 @@ export const publishingRequest = z.discriminatedUnion("type", [
 ]);
 export type PublishingRequest = z.infer<typeof publishingRequest>;
 
+const suggestedName = z
+  .string()
+  .max(100)
+  .describe("The last part of the web address: lowercase letters, numbers and single hyphens.");
 /** What an agent thinks should be published. It counts only once the owner has said yes (PH-189). */
-export const publishSuggestion = z.strictObject({
-  kind: publishedPlace.shape.kind.describe(
-    "folder: finished pages with an index.html, or nothing but installers. file: one HTML file.",
-  ),
-  path: publishedPlace.shape.path.describe(
-    "The full path, in a folder that is linked to this project.",
-  ),
-  name: z
-    .string()
-    .max(100)
-    .describe("The last part of the web address: lowercase letters, numbers and single hyphens."),
-});
+export const publishSuggestion = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: publishedFiles.shape.kind.describe(
+      "folder: finished pages with an index.html, or nothing but installers. file: one HTML file.",
+    ),
+    path: publishedFiles.shape.path.describe(
+      "The full path, in a folder that is linked to this project.",
+    ),
+    name: suggestedName,
+  }),
+  z.strictObject({
+    kind: z
+      .literal("link")
+      .describe("A download on another website, for a project that the owner's own can't hold."),
+    url: z
+      .string()
+      .max(publishLimits.link)
+      .describe("Where friends download it: the whole address, starting with https://"),
+    name: suggestedName,
+  }),
+]);
 export type PublishSuggestion = z.infer<typeof publishSuggestion>;
 /**
  * What an agent asks: to put the project online as the owner set it up, or with `check` only how it

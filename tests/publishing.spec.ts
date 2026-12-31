@@ -7,10 +7,18 @@ import type {
 } from "../packages/contracts/publishing";
 import type { SyncState } from "../packages/contracts/syncing";
 import { openHub } from "./fixtures/hub-page";
-import { goTo, openProject, projectCard, ready, settingsButton } from "./fixtures/nav";
+import {
+  goTo,
+  openProject,
+  projectCard,
+  projectIssues,
+  ready,
+  settingsButton,
+  view,
+} from "./fixtures/nav";
 
-/* Publishing a project (PH-113): the fold in its Details and the key in Settings. The desktop is made
-   up, and so is the site. */
+/* Publishing a project (PH-113): the window that opens from its top and its tile (PH-201), and the key
+   in Settings. The desktop is made up, and so is the site. */
 
 const domain = "made-up.example";
 const path = "/work/boat/dist";
@@ -36,7 +44,9 @@ function desktop(state: PublishingState) {
   return d;
 }
 const place = { domain, name: "radio", kind: "folder", path } as const;
-const fold = (page: Page) => page.locator('details[data-fold="Publishing"]');
+const opened = (page: Page) => page.getByRole("dialog", { name: /^Publish / });
+const publishButton = (page: Page) =>
+  view(page).getByRole("button", { name: "Publish…", exact: true });
 const cover = "c".repeat(64);
 const brief =
   "**A pocket radio** that finds the next station by itself.\n\nNotes for agents: none of this.";
@@ -62,14 +72,13 @@ async function details(
   });
   await ready(page);
   await openProject(page, "Radio");
-  await fold(page).locator("summary").click();
-  return fold(page);
+  await publishButton(page).click();
+  return opened(page);
 }
 
 test("from no key to published, one step after the other", async ({ page }) => {
   const d = desktop({ secure: true, domain: null });
   const box = await details(page, d);
-  await expect(box.locator("summary")).toContainText("not set up");
   await expect(box).toContainText("Put this project on your own website");
   // Nothing is asked of a site before there is one.
   expect(d.asked.every(({ type }) => type === "status" || type === "projects")).toBe(true);
@@ -109,7 +118,6 @@ test("from no key to published, one step after the other", async ({ page }) => {
   await expect(box).toContainText(
     "by you. Your files haven't changed since. It has no link of its own.",
   );
-  await expect(box.locator("summary")).toContainText("published");
   await expect(box.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await expect(box).toContainText(`https://admin.${domain}/`);
 });
@@ -189,8 +197,8 @@ test("what changed while nobody looked isn't sent before the owner has seen it (
   });
   await ready(page);
   await openProject(page, "Radio");
-  const box = fold(page);
-  await box.locator("summary").click();
+  await publishButton(page).click();
+  const box = opened(page);
   await expect(box).toContainText("Nothing has changed since.");
   const sent = () => d.asked.filter(({ type }) => type === "publish");
   const publish = box.getByRole("button", { name: "Publish", exact: true });
@@ -264,8 +272,8 @@ test("what friends will see goes by what is in Hub, and Hub's own refusal counts
   });
   await ready(page);
   await openProject(page, "Radio");
-  const box = fold(page);
-  await box.locator("summary").click();
+  await publishButton(page).click();
+  const box = opened(page);
   await expect(box).toContainText("Nothing has changed since.");
   const card = box.getByRole("region", { name: "What friends will see" });
   const publish = box.getByRole("button", { name: "Publish", exact: true });
@@ -377,6 +385,168 @@ const tiles: [title: string, state: SyncState, says: string, published?: Publish
 ];
 const words = { online: "Published", behind: "Website out of date", none: "Not published" };
 const [green, blue, gray, amber] = ["27, 107, 85", "31, 79, 143", "95, 107, 102", "122, 70, 0"];
+
+for (const width of [1280, 1000, 390])
+  test(`a tile and the top of a project open the same window, and closing it leads back, at ${width} pixels (PH-201)`, async ({
+    page,
+  }) => {
+    let stand: PublishStand = "behind";
+    const asked: string[] = [];
+    const says: { id: string } = { id: "" };
+    const hub: Awaited<ReturnType<typeof openHub>> = await openHub(page, {
+      size: { width, height: 900 },
+      also: {
+        publishing: async (input) => {
+          const cmd = input as PublishingRequest;
+          asked.push(cmd.type === "projects" ? `projects ${cmd.step ?? "site"}` : cmd.type);
+          if (cmd.type === "publish") stand = "online";
+          return {
+            ...{ secure: true, domain, place, online, changed: stand === "behind" },
+            ...(cmd.type === "projects" ? { published: { [says.id]: stand } } : {}),
+          };
+        },
+        sync: () => ({
+          ok: true,
+          status: {
+            ...{ others: [], differs: false, out: false },
+            projects: hub.store.sync
+              .standing()
+              .map((one) => ({ ...one, state: { is: "current" as const } })),
+          },
+        }),
+      },
+    });
+    says.id = hub.id;
+    await ready(page);
+    await page.evaluate(() => dispatchEvent(new Event("portfolio:changed")));
+    const mark = (await projectCard(page, "Radio")).locator(".publish-mark");
+    await expect(mark).toHaveText(words.behind);
+    const box = opened(page);
+    await mark.click();
+    await expect(box).toHaveAccessibleName("Publish Radio");
+    await expect(box).toContainText("Your files have changed since.");
+    // The first click only opens it.
+    expect(asked).not.toContain("publish");
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+    await expect(mark).toBeFocused();
+    // By the keyboard too.
+    await page.keyboard.press("Enter");
+    await expect(box).toBeVisible();
+    await box.getByRole("button", { name: "Close" }).click();
+
+    // On each page of the project the top has it, and says when the website is out of date. The
+    // website isn't asked for that.
+    const top = view(page).locator(".publish-top");
+    await openProject(page, "Radio");
+    await expect(top).toContainText(words.behind);
+    await expect(view(page).locator('details[data-fold="Publishing"]')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/publish-top-details-${width}.png` });
+    asked.length = 0;
+    await projectIssues(page);
+    await expect(top).toContainText(words.behind);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `test-results/publish-top-issues-${width}.png` });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(0);
+    expect(asked).not.toContain("look");
+    expect(asked).not.toContain("projects site");
+    await publishButton(page).click();
+    await expect.poll(() => asked).toContain("look");
+    await page.screenshot({ path: `test-results/publish-window-${width}.png` });
+    await box.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(box).toContainText("Your files haven't changed since.");
+    await page.keyboard.press("Escape");
+    await expect(publishButton(page)).toBeFocused();
+    // What came of it is there at once.
+    await expect(top.locator(".publish-mark")).toHaveCount(0);
+    await projectCard(page, "Radio");
+    await expect(mark).toHaveText(words.online);
+  });
+
+for (const width of [1280, 390])
+  test(`a link to another website is entered, corrected and shown whole at ${width} pixels (PH-200)`, async ({
+    page,
+  }) => {
+    const url = `https://made-up-games.example/boat/${"a-long-name-".repeat(12)}?v=2`;
+    const d = desktop({ secure: true, domain });
+    const box = await details(page, d, width, true);
+    await box.getByRole("button", { name: "Link to a download" }).click();
+    const link = box.getByLabel("Download link", { exact: true });
+    await expect(link).toBeFocused();
+    const use = box.getByRole("button", { name: "Use link…" });
+    for (const [text, says] of [
+      ["", "Enter the full web address"],
+      ["http://made-up-games.example/boat", "It has to start with https://"],
+      [`https://${domain}/p/abc`, "That address is on your own website."],
+    ] as const) {
+      await link.fill(text);
+      await use.click();
+      await expect(box.getByRole("alert")).toContainText(says);
+      await expect(link).toBeFocused();
+    }
+    expect(d.asked.some(({ type }) => type === "link")).toBe(false);
+    await box.screenshot({ path: `test-results/publish-link-wrong-${width}.png` });
+
+    // What the owner typed is still there after the window was closed.
+    await link.fill(url);
+    await expect(box.getByRole("alert")).toHaveCount(0);
+    await box.getByRole("button", { name: "Close" }).click();
+    await publishButton(page).click();
+    await expect(link).toHaveValue(url);
+    await box.getByLabel("Address", { exact: true }).fill("radio-app");
+    d.next.link = { stopped: "cancelled" };
+    await link.press("Enter");
+    await expect.poll(() => d.asked.filter(({ type }) => type === "link")).toHaveLength(1);
+    await expect(link).toHaveValue(url);
+    const made = { domain, name: "radio-app", kind: "link", url } as const;
+    d.next.link = { place: made, online: null };
+    await use.click();
+    expect(d.asked.filter(({ type }) => type === "link").at(-1)).toMatchObject({
+      ...{ url, name: "radio-app" },
+    });
+    await expect(box).toContainText(`Download link: ${url}`);
+    const card = box.getByRole("region", { name: "What friends will see" });
+    await expect(card).toContainText("Download from made-up-games.example");
+    expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await box.screenshot({ path: `test-results/publish-link-${width}.png` });
+
+    // It can change later, or give way to files again.
+    await box.getByRole("button", { name: "Change what is published…" }).click();
+    await expect(link).toHaveValue(url);
+    await box.screenshot({ path: `test-results/publish-link-change-${width}.png` });
+    await box.getByRole("button", { name: "Publish files instead" }).click();
+    await expect(link).toHaveCount(0);
+    await expect(box.getByLabel("Address", { exact: true })).toBeFocused();
+    d.next.choose = { place: { ...place, name: "radio-app" }, changed: true };
+    await box.getByRole("button", { name: "Choose folder…" }).click();
+    await expect(box).toContainText(path);
+    await expect(card).not.toContainText("Download from");
+  });
+
+test("an upload goes on without its window, and the bar says what became of it (PH-201)", async ({
+  page,
+}) => {
+  const d = desktop({ secure: true, domain, place, online: null });
+  const box = await details(page, d);
+  for (const [stopped, says] of [
+    [undefined, "“Radio” is published."],
+    ["large", "Publishing “Radio”: That's too large."],
+  ] as const) {
+    d.next.publish = { sending: { sent: 1024 * 1024, total: 4 * 1024 * 1024 } };
+    await box.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(box.getByRole("status")).toContainText("Uploading 1.0 of 4.0 MB");
+    await box.getByRole("button", { name: "Close" }).click();
+    await page.waitForTimeout(900);
+    expect(d.asked.some(({ type }) => type === "stop")).toBe(false);
+    const { sending: _sending, ...rest } = d.state;
+    d.state = { ...rest, online };
+    if (stopped) d.next.status = { stopped };
+    await expect(page.getByText(says)).toBeVisible();
+    await publishButton(page).click();
+  }
+});
 
 for (const width of [1280, 390])
   test(`tiles say whether a project is synced and published, in color, and gray where not, at ${width} (PH-192)`, async ({

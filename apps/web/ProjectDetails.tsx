@@ -51,7 +51,6 @@ import { entryLine } from "./Knowledge";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
 import { ProjectTop } from "./ProjectTop";
-import { Publishing } from "./Publishing";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
 import { type ProjectPageState, RequirementsPart } from "./RequirementsPart";
@@ -479,7 +478,6 @@ function Details({
             >
               <Locations project={project} update={update} />
             </Fold>
-            <Publishing key={project.id} project={project} />
             <Repository
               key={JSON.stringify(project.locations)}
               project={project}

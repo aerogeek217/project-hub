@@ -75,6 +75,10 @@ button.project-card-note:hover{text-decoration:underline}
 .card-mark>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-mark svg{flex:none}
 .publish-mark{flex:none}
+/* A little larger than it looks, to be easy to hit. */
+button.publish-mark{position:relative;padding:0;border:0;background:none;font-size:inherit;font-weight:inherit;cursor:pointer}
+button.publish-mark::before{content:"";position:absolute;inset:-5px -6px}
+button.publish-mark:hover>span{text-decoration:underline}
 .sync-mark[data-on]{color:#1b6b55}
 .publish-mark[data-on]{color:#1f4f8f}
 .card-mark[data-tone=wait]{font-weight:600;color:#7a4600}

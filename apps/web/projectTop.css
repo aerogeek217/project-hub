@@ -1,5 +1,7 @@
 /* Who approves finished work and Sync, beside the name of a project (B203, PH-117, PH-23). */
 .project-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;min-width:0}
+/* The head of the issues is as narrow as its list, so each part goes where there is room. */
+.issues-top>.project-top{display:contents}
 .top-label{flex:none;font-size:14px;font-weight:600;color:#17221f}
 .approval{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;min-width:0}
 .approval-box{min-width:0}

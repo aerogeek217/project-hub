@@ -33,6 +33,7 @@ export function ProjectCard({
   status,
   lost,
   published,
+  publish,
   ticked,
   select,
   open,
@@ -50,6 +51,8 @@ export function ProjectCard({
   lost: string | undefined;
   /** How it stands on the owner's website, where Hub knows that. */
   published: PublishStand | undefined;
+  /** Opens the window about that. */
+  publish: () => void;
   /** Whether it is selected, while several are changed. */
   ticked: boolean | undefined;
   select: () => void;
@@ -150,7 +153,7 @@ export function ProjectCard({
         {!card.gone && (
           <span className="card-marks">
             <SyncMark project={project} />
-            {published && <PublishMark stand={published} />}
+            {published && <PublishMark stand={published} open={publish} />}
           </span>
         )}
         {status && (
