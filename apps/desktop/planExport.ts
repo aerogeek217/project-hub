@@ -103,7 +103,10 @@ export function planDesk(o: {
       await writeFile(temp, withFolder(now, beside?.name), { flag: "wx" });
       await rename(temp, file);
     } catch {
-      await rm(temp, { force: true }).catch(() => {});
+      // Another program can have it open for a moment on Windows. Only with `recursive` rm tries again.
+      await rm(temp, { force: true, recursive: true, maxRetries: 8, retryDelay: 100 }).catch(
+        () => {},
+      );
       return { problem: "failed" };
     }
     last = file;

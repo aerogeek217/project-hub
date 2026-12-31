@@ -349,6 +349,14 @@ function inspect(file: string, keys: string[]) {
   }
 }
 /**
+ * Whether another program may have a file open, which on Windows is in the way until it's closed. On
+ * some disks one that was deleted meanwhile stays in its folder until then.
+ */
+const isHeld = (e: unknown) =>
+  process.platform === "win32" &&
+  ["EPERM", "EACCES", "EBUSY", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "");
+const pause = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/**
  * Gives a folder that is done its name. On Windows another program, such as a virus scanner, can have
  * a new file in it open for a moment, and until it's closed the folder can't be renamed. So this tries
  * again for up to `most` milliseconds (PH-167). Anywhere else, and with any other error, waiting
@@ -360,28 +368,43 @@ function settle(dir: string, destination: string, most = 3000) {
     try {
       return renameSync(dir, destination);
     } catch (e) {
-      const isHeld = ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
-      if (process.platform !== "win32" || !isHeld || Date.now() >= until) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      if (!isHeld(e) || Date.now() >= until) throw e;
+      pause(20);
     }
   }
 }
-/** Takes such a folder away again, if it's still there. Windows can need a moment for that too. */
-function clear(dir: string) {
-  try {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  } catch {
-    // It only takes space, and why the rest failed is what the owner has to hear.
+/**
+ * Takes such a folder away again, if it's still there, and says whether it's gone. Windows can need a
+ * moment for that too, so this tries again for up to `most` milliseconds.
+ */
+function clear(dir: string, most = 0) {
+  const until = Date.now() + most;
+  for (;;) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      return true;
+    } catch (e) {
+      if (!isHeld(e) || Date.now() >= until) return false;
+      pause(200);
+    }
   }
 }
+/**
+ * Fills a hidden folder beside `destination` and gives it that name at the end. If that fails, nothing
+ * cleans up after it later, so what can't be deleted now is named in the error (PH-185).
+ */
 export function stage(destination: string, fill: (dir: string) => void) {
   if (existsSync(destination)) throw Error("Choose a new restore directory");
   const dir = mkdtempSync(join(dirname(destination), ".restore-"));
   try {
     fill(dir);
     settle(dir, destination);
-  } finally {
-    clear(dir);
+  } catch (error) {
+    if (clear(dir, 10_000)) throw error;
+    throw Error(
+      `${error instanceof Error ? error.message : error}\nHub couldn't delete the unfinished copy of your data. Another program may be using a file in it. Delete this folder yourself:\n${dir}`,
+      { cause: error },
+    );
   }
 }
 function copyBlob(source: string, target: string, key: string) {

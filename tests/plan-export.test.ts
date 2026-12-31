@@ -9,8 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { marked } from "marked";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { planDesk } from "../apps/desktop/planExport";
 import type { DiscussionInput, Voice } from "../packages/contracts/discussions";
 import { asText, fileName } from "../packages/core/planText";
@@ -20,9 +21,22 @@ import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
 /* A project's plan as a file for anybody to read (B228, PH-144), with made-up projects. */
+/** What happens just before the finished file gets its name. */
+const on: { rename?: (from: string) => void } = {};
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    rename: (...of: Parameters<typeof real.rename>) => {
+      on.rename?.(String(of[0]));
+      return real.rename(...of);
+    },
+  };
+});
 const dirs: string[] = [];
 const closes: (() => void)[] = [];
 afterEach(() => {
+  delete on.rename;
   for (const close of closes.splice(0)) close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -357,6 +371,21 @@ test("files go in a folder beside it, and nothing that is there is replaced", as
   expect(readdirSync(r.dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   expect(existsSync(join(r.dir, "taken"))).toBe(true);
 });
+
+test.skipIf(process.platform !== "win32")(
+  "a plan that can't be saved leaves nothing behind, also when Windows holds the new file (PH-185)",
+  async () => {
+    const r = await radio();
+    r.create("Wind the coil");
+    on.rename = (from) => {
+      // SQLite opens a file as other programs do, so Windows neither moves nor deletes it.
+      const holder = new DatabaseSync(from);
+      setTimeout(() => holder.close(), 500);
+    };
+    expect(await r.ask("save")).toEqual({ problem: "failed" });
+    expect(readdirSync(r.dir)).toEqual([]);
+  },
+);
 
 test("the names of files are safe everywhere, and the window can name no place", async () => {
   expect(fileName('RA-1 a/b\\c:d*?"<>|.png', [])).toBe("RA-1 a-b-c-d------.png");
