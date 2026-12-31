@@ -769,7 +769,10 @@ app
       authorize(event);
       return reply;
     });
-    register("publish", publishAsked(publishing));
+    register(
+      "publish",
+      publishAsked(publishing, (caller) => askedBy(caller, gate, windows).confirm),
+    );
     register("checkLocations", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");

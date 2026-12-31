@@ -182,6 +182,28 @@ function fileNamed(name: string) {
   const line = [...quotable(name, publishLimits.path)];
   return `“${line.length > 80 ? [...line.slice(0, 50), "…", ...line.slice(-29)].join("") : line.join("")}”`;
 }
+/** How many names of each sort the owner reads. */
+const namesMost = 12;
+/** What is in a folder that an agent suggested, since the owner didn't choose it in a window. */
+export function insideOf(files: readonly { path: string }[], bytes: number) {
+  const size = bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${mb(bytes)} MB`;
+  const said = (what: string, names: string[]) => {
+    const more = names.length - namesMost;
+    const shown = names.sort().slice(0, namesMost).map(fileNamed).join(", ");
+    return shown && `${what} in it: ${shown}${more > 0 ? ` and ${more} more` : ""}.`;
+  };
+  const folders = files.flatMap(({ path }) => (path.includes("/") ? [path.split("/", 1)] : []));
+  return [
+    `It has ${files.length.toLocaleString("en")} ${files.length === 1 ? "file" : "files"} now, ${size} in all.`,
+    said("Folders", [...new Set(folders.flat())]),
+    said(
+      "Files directly",
+      files.flatMap(({ path }) => (path.includes("/") ? [] : [path])),
+    ),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 /** `there` is what is online under that name now, if anything is. */
 export function choosePrompt(
   title: string,
@@ -192,6 +214,8 @@ export function choosePrompt(
   names: readonly string[] = [],
   /** A file that may ask for another one where it isn't. */
   unsure?: { path: string; file: string },
+  /** What is in it, where an agent suggested it. */
+  inside?: string,
 ): Prompt {
   const what = place.installers
     ? "the installers in this folder"
@@ -202,6 +226,7 @@ export function choosePrompt(
     message: `Publish ${titled(title)} at ${addressOf(place)}?`,
     detail: paragraphs(
       place.path,
+      inside,
       `From now on, Publish uploads ${what} to that address, except hidden files. Nothing is uploaded yet.`,
       place.installers &&
         `Your friends run these on their own computers, and Hub doesn't check them. The folder has these now: ${names.map(fileNamed).join(", ")}.`,
@@ -219,6 +244,7 @@ export function choosePrompt(
   };
 }
 
+const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0);
 const limitMb = (bytes: number) => `${bytes / 1024 / 1024} MB`;
 export const publishStops: Record<PublishStop, string> = {
   cancelled: "Nothing was changed.",
@@ -245,6 +271,7 @@ export const publishStops: Record<PublishStop, string> = {
     "There are other files in the folder with the installers. Put the installers in a separate folder.",
   switched:
     "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
+  changed: "What is published was changed in the meantime. Try again.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   rooted:
@@ -288,13 +315,29 @@ export function sharedLine({ online }: PublishingState) {
 /** Beside the closed fold, from what is known without asking the site. */
 export const foldNote = ({ place, online }: PublishingState, now?: number) =>
   online ? `published ${day(online.at, now)}` : place ? addressOf(place) : "not set up";
-const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0);
 export const sendingLine = ({ sent, total }: NonNullable<PublishingState["sending"]>) =>
   total ? `Uploading ${mb(sent)} of ${mb(total)} MB…` : "Reading the files…";
 
 /** Why an agent can't publish. */
 export const notYours =
   "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner.";
+/** Why nothing came of a suggestion, where an agent has to do something else than the owner. */
+export const suggestStops = {
+  nokey:
+    "This computer has no publishing key. Ask the owner to save one in Settings, under Publishing, and then suggest it again.",
+  outside:
+    "Hub only takes a folder or file inside a folder that is linked to this project. Link the project's folder with manageLocation first, or ask the owner to choose this one in the project's Details, under Publishing.",
+  html: "Only an .html or .htm file can be published by itself. For anything else suggest its folder.",
+  waiting: "A suggestion for this project is still waiting for the owner. Wait for their answer.",
+  changed:
+    "What is published was changed while your suggestion waited, so nothing came of it. Look at it with check, and suggest it again only if it's still needed.",
+};
+/** Nobody has said yet what to publish. An agent can suggest it. */
+export const unsetSays =
+  "The owner hasn't chosen what to publish yet. Suggest it with suggest: its kind, the full path of the finished folder or HTML file, and the name for its address. The owner answers in their Inbox.";
+/** What an agent reads once the owner has said yes. `may` says whether it can publish it itself. */
+export const suggestedSays = (place: PublishedPlace, asked: boolean, may: boolean) =>
+  `${asked ? "The owner said yes" : "The owner had already chosen this, so Hub didn't ask again"}. ${addressOf(place)} is where this goes. Nothing new is online yet. ${may ? "Publish it with publish once the work is Done." : "Only the owner can publish it, with Publish in the project's Details."}`;
 /** What an agent reads of how a project stands. */
 export function publishedSays(state: PublishingState) {
   const { place, online, changed, sending, stopped } = state;

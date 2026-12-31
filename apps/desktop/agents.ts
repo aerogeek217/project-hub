@@ -987,7 +987,9 @@ export class Sessions {
         });
       const action = field(data, "action");
       const verb =
-        typeof action === "string" ? action : (field(action, "type") ?? field(data, "type"));
+        typeof action === "string"
+          ? action
+          : (field(action, "type") ?? field(data, "type") ?? (field(data, "suggest") && "suggest"));
       event.action = typeof verb === "string" ? [method, verb].join(" · ") : method;
       project(
         method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId"),

@@ -104,6 +104,8 @@ export const publishStop = z.enum([
   "installers",
   "mixed",
   "switched",
+  /** Something else was chosen while an agent's suggestion waited. */
+  "changed",
   "source",
   /** A file is asked for at the top of the site, and the project isn't there. */
   "rooted",
@@ -146,11 +148,31 @@ export const publishingRequest = z.discriminatedUnion("type", [
 ]);
 export type PublishingRequest = z.infer<typeof publishingRequest>;
 
+/** What an agent thinks should be published. It counts only once the owner has said yes (PH-189). */
+export const publishSuggestion = z.strictObject({
+  kind: publishedPlace.shape.kind.describe(
+    "folder: finished pages with an index.html, or nothing but installers. file: one HTML file.",
+  ),
+  path: publishedPlace.shape.path.describe(
+    "The full path, in a folder that is linked to this project.",
+  ),
+  name: z
+    .string()
+    .max(100)
+    .describe("The last part of the web address: lowercase letters, numbers and single hyphens."),
+});
+export type PublishSuggestion = z.infer<typeof publishSuggestion>;
 /**
  * What an agent asks: to put the project online as the owner set it up, or with `check` only how it
- * stands. It names no file and no address.
+ * stands. With `suggest` it asks the owner to set it up in a certain way, and nothing goes online.
  */
-export const publishCall = z.strictObject({ projectId, check: z.boolean().optional() });
+export const publishCall = z
+  .strictObject({
+    projectId,
+    check: z.boolean().optional(),
+    suggest: publishSuggestion.optional(),
+  })
+  .refine(({ check, suggest }) => !(check && suggest), "Use check or suggest, not both.");
 
 export const publishingState = z.strictObject({
   /** This computer can seal a key. */

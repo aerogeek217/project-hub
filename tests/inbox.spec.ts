@@ -1393,6 +1393,53 @@ test("an agent that needs a folder waits here with its project's name (PH-183)",
   expect(sent).toEqual(["approve", "approve"]);
 });
 
+for (const width of [1280, 390])
+  test(`what an agent suggests to publish is read here in full, at ${width} pixels (PH-189)`, async ({
+    page,
+  }) => {
+    const folder = "C:\\Users\\Sample\\Projects\\Pocket synthesizer\\packages\\web\\dist";
+    const message = "Publish “Synth” at made-up.example/projects/synth?";
+    // As `choosePrompt` and `insideOf` put it.
+    const detail = [
+      folder,
+      "It has 5 files now, 2.5 MB in all. Folders in it: “assets”, “sounds”. Files directly in it: “icon.png”, “index.html”.",
+      "From now on, Publish uploads everything in this folder to that address, except hidden files. Nothing is uploaded yet.",
+      "Nobody can open it until you create a link for it on the site's admin page.",
+      "If you let one agent approve all finished work in this project, that agent can publish this too.",
+    ].join("\n\n");
+    let pending = [
+      {
+        ...{
+          id: crypto.randomUUID(),
+          agent: "Fixer",
+          action: "publish · suggest",
+          message,
+          detail,
+        },
+        ...{ projectId: null, project: "Synth", confirming: false },
+        ...{ created: Date.now(), expires: Date.now() + 540_000 },
+      },
+    ];
+    await open(page, {
+      size: { width, height: 800 },
+      every: false,
+      instead: async (name, cmd) => {
+        if (name !== "inbox") return undefined;
+        if (cmd.type === "list") return { state: { pending } };
+        pending = [];
+        return { state: { pending }, outcome: "approved" };
+      },
+    });
+    await openRow(page, message);
+    await expect(title(page)).toHaveText(message);
+    const said = pane(page).locator("pre");
+    await expect(said).toHaveText(detail);
+    expect(await said.evaluate((pre) => pre.scrollWidth <= pre.clientWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/publish-suggested-${width}.png` });
+    await press(page, "Allow…");
+    await expect(row(page, message)).toHaveCount(0);
+  });
+
 test("the focus never ends on the page as the last one goes (B211)", async ({ page }) => {
   const permission = {
     ...{ id: crypto.randomUUID(), agent: "Fixer", action: "Run a command" },

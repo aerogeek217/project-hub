@@ -827,7 +827,7 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 
 **What leaves this computer**
 
-- Only the folder or the HTML file that the owner picked in the system's own window, after a native prompt with cancel as the default that shows the path, the address and what is there now. The page sends a project's ID, a kind and a name, never a path. An agent sends only the ID.
+- Only the folder or the HTML file that the owner picked in the system's own window, or that an agent suggested, after a native prompt with cancel as the default that shows the path, the address and what is there now. The page sends a project's ID, a kind and a name, never a path. To publish, an agent sends only the ID.
 - With it go the project's title, the paths inside the folder, sizes, fingerprints, and who published: "Owner" or the name of the agent's access. No path of this computer, no key and nothing else of the catalog.
 - Hub reads everything anew at each Publish. A link, a junction, a special file or a file with a second name (a hard link) stops it, and so does a file that changes while it is read. After opening a file Hub looks at the way to it once more, so a folder that became a link meanwhile is noticed. It reads and searches them in a thread of its own (B212), one reading of a project at a time, so files that take long to search don't hold up its window, however often an agent asks. Stopping an upload ends that at once, and no reading goes on for more than ten minutes.
 - Names that start with a dot stay out. A folder with `package.json` or `node_modules` is refused as source code, and a file that starts like a private key or is named like a password file as private. That catches a slip and proves nothing: whatever else is in the folder goes online, a private file too.
@@ -835,7 +835,7 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 - Hub remembers whether the owner picked pages or installers. If the folder has the other sort later, nothing goes out until the owner picks it again. So a folder of pages can't quietly become the website's own download page, for an agent either. A page that leads to a download is still possible, as said below under Which agents.
 - Hub looks in pages, styles and scripts for addresses that start at the top of the website, to say what friends' browsers wouldn't find (B209). It reads the first 16 MB of each as text and runs nothing. What it names is always a file of the project.
 - A name with a mark that turns letters around is refused, since it can make an .exe look like a .dmg.
-- Nothing is sent by itself: no timer, and nothing at the start. The window asks the website how a project stands only when the owner opens Publishing.
+- Nothing is sent by itself: no timer, and nothing at the start. Hub asks the website how a project stands only when the owner opens Publishing or chooses what to publish, or when an agent suggests that or asks with `check`.
 
 **Where Hub connects**
 
@@ -860,8 +860,15 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 
 - Only one with full access that the owner chose by name as the project's coordinator, and only while it may approve all of the finished work there, since all of the project is published. So the project has to be Delegated. An epic with a stricter setting, or an open work session that leaves work to the owner or another agent, takes the right away.
 - Hub checks this at each call, and again before each request of an upload, the last one too. If the owner revokes its access, pauses agents, changes the setting or takes the project out of Hub, the upload ends and the old version stays.
-- It can publish what the owner picked and read how that stands. It can't pick, change the address, save or remove a key, or stop an upload. Whoever can write in the picked folder decides what goes online, so an agent that builds the project does too. With installers that means what friends run on their own computers, and pages can link to a download too.
+- It can publish what the owner picked and read how that stands. It can't pick, change the address, save or remove a key, or stop an upload, but it can suggest a folder and an address like any agent with full access. Whoever can write in the picked folder decides what goes online, so an agent that builds the project does too. With installers that means what friends run on their own computers, and pages can link to a download too.
 - Other agents get `forbidden`, and no agent ever gets a link.
+
+**What an agent suggests** (PH-189, [ADR 0209](docs/adr/0209-an-agent-suggests-what-to-publish.md))
+
+- Any agent with full access can suggest a folder or an HTML file and the last part of the address. It waits in the Inbox, and only the owner's yes in Hub's own question keeps it. Nothing goes online by it.
+- The path has to be in a folder that is linked to the project on this computer. Hub compares the text of the path before it touches the disk, so it never opens another computer's address for an agent. No part of the way may be a link. Then the same checks run as for what the owner picks, before they are asked. What they refuse names a file only inside that folder.
+- The owner reads the project, the address, the full path, how many files there are, their size, and the names at the top of the folder. Names are quoted and cut like any text an agent wrote. They don't see the pages.
+- If the project, the key's website, the address or what is set up changed while it waited, the yes counts for nothing. One suggestion waits for each project at a time.
 
 **What stays possible, and is accepted.** A link can be passed on until the owner stops it. A program that runs as the owner can unseal the key and replace what is online. The website keeps no earlier version, so a wrong upload is put right by publishing again. The pages run as they are in a friend's browser. All projects are in folders of one website (AG-9), so the browser doesn't keep them apart: a page of one project can read what another saved there, open the others that this friend may open, and pass itself off as one of them or as the first page. With far too many cookies it can keep that friend out until they delete them. The owner accepts that, since all of them are their own. Don't publish anything there whose pages someone else controls.
 

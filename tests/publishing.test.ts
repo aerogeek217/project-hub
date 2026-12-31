@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
+import { askedBy } from "../apps/desktop/asked";
 import type { KeyVault } from "../apps/desktop/githubKeys";
 import {
   keyFileName,
@@ -32,18 +33,21 @@ import type { Project } from "../packages/contracts";
 import {
   type PublishingRequest,
   type PublishingState,
+  type PublishSuggestion,
   publishLimits,
   publishStop,
   type SiteProject,
 } from "../packages/contracts/publishing";
 import type { ReviewLevel, ReviewSetting } from "../packages/contracts/work";
 import type { Prompt } from "../packages/core/githubKey";
+import { Gate } from "../packages/core/inbox";
 import {
   adminOf,
   askedFromTop,
   filesText,
   goodName,
   goodPath,
+  insideOf,
   isInstaller,
   mayPublish,
   nameFor,
@@ -52,6 +56,7 @@ import {
   publishStops,
   sharedLine,
   siteKeyIn,
+  suggestStops,
 } from "../packages/core/publishing";
 import { callOwner } from "../packages/platform/channel";
 import { PublishError, readPlace } from "../packages/platform/publishing";
@@ -886,7 +891,7 @@ test("an agent's call reaches it only with full access, and not in a pause", asy
   const h = hub({ standard, projects: [{ ...p, id: "boat" }, p] });
   await h.ready();
   await h.ask({ type: "choose", projectId, kind: "folder", name: "synth" });
-  const run = publishAsked(h.desk);
+  const run = publishAsked(h.desk, () => async () => false);
   const sessions = new Sessions(store, async (caller, _method, ...args) => run(caller, ...args));
   try {
     const as = async (request: Parameters<Sessions["open"]>[0], payload: object) =>
@@ -1187,6 +1192,278 @@ test("a long upload doesn't hold an agent, which can ask how it stands", async (
   expect(first.sending).toBeDefined();
   expect(publishedSays(first).says).toContain("still uploading");
   await expect.poll(async () => (await h.agent("Scout", true))?.online?.by).toBe("Scout");
+});
+
+/** The project Boat with its folder linked, and a finished build in it. The owner has saved a key. */
+async function withFolder(more: More = {}) {
+  const work = join(dir, "work");
+  const dist = join(work, "dist");
+  write(dist, { "index.html": "Hello", "assets/app.js": "1", "assets/more/b.js": "2" });
+  write(work, { "package.json": "{}" });
+  const at = { path: work, kind: "folder", platform: process.platform };
+  const linked = (id: string, title: string) => ({ ...madeUp(id, title), locations: [at] });
+  const projects = [linked("boat", "My Boat"), linked("other", "Other")] as unknown as Project[];
+  const h = hub({ projects, ...more });
+  await h.ask({ type: "saveKey" });
+  h.prompts.length = 0;
+  h.clipboard = copied;
+  const suggest = (given: Partial<PublishSuggestion> = {}, name = "Scout", id = "boat") =>
+    h.desk.suggest(id, name, { kind: "folder", path: dist, name: "boat", ...given }, h.asks);
+  const place = async (projectId = "boat") => (await h.ask({ type: "status", projectId })).place;
+  return { h, work, dist, at, projects, suggest, place };
+}
+
+test("an agent suggests what to publish, and only the owner's yes sets it up (PH-189)", async () => {
+  const { h, dist, suggest, place } = await withFolder();
+  h.says = false;
+  expect(await suggest()).toEqual({ why: publishStops.cancelled });
+  expect(await place()).toBeUndefined();
+  const [{ message, detail, yes }] = h.prompts as [Prompt];
+  expect([message, yes]).toEqual([`Publish “My Boat” at ${domain}/projects/boat?`, "Use this"]);
+  expect(detail.split("\n\n").slice(0, 3)).toEqual([
+    dist,
+    "It has 3 files now, 1 KB in all. Folders in it: “assets”. Files directly in it: “index.html”.",
+    "From now on, Publish uploads everything in this folder to that address, except hidden files. Nothing is uploaded yet.",
+  ]);
+
+  h.says = true;
+  const said = await suggest();
+  expect(said).toMatchObject({ address: `${domain}/projects/boat` });
+  expect(JSON.stringify(said)).toContain(
+    "Nothing new is online yet. Only the owner can publish it",
+  );
+  expect(JSON.stringify(said)).not.toContain(secret);
+  expect(await place()).toEqual({ domain, name: "boat", kind: "folder", path: dist });
+  // The site was only asked what is there.
+  expect(new Set(h.site.asked.map(({ method }) => method))).toEqual(new Set(["GET"]));
+  expect(h.site.online.size).toBe(0);
+  // Then the owner only presses Publish.
+  h.prompts.length = 0;
+  expect((await h.publish()).online?.by).toBe("Owner");
+  expect(h.prompts).toEqual([]);
+
+  // The same again asks nobody. Another folder or address does, and says what is there.
+  expect(await suggest()).toMatchObject({ says: expect.stringContaining("already chosen this") });
+  expect(h.prompts).toEqual([]);
+  h.says = false;
+  expect(await suggest({ name: "ship" })).toEqual({ why: publishStops.cancelled });
+  expect(h.prompts.at(-1)?.detail).toContain(`The version at ${domain}/projects/boat stays online`);
+  expect((await place())?.name).toBe("boat");
+  // Whoever may publish hears that it can.
+  h.standard = { level: "delegated", coordinator: "Scout" };
+  expect(await suggest()).toMatchObject({
+    says: expect.stringContaining("Publish it with publish"),
+  });
+});
+
+test("the owner isn't asked about what Hub wouldn't publish, or what isn't the project's (PH-189)", async () => {
+  const { h, work, dist, at, projects, suggest, place } = await withFolder();
+  // The project's own folder is its source code.
+  write(work, { "index.html": "x" });
+  expect(await suggest({ path: work })).toEqual({ why: publishStops.source });
+  write(dir, { "elsewhere/index.html": "x", "work-too/index.html": "x" });
+  write(work, {
+    ...{ "notes.txt": "x", "page.html": "x", "empty/a.txt": "x", "keys/index.html": "x" },
+    ...{
+      "keys/id_rsa": "x",
+      "top/index.html": '<script src="/app.js"></script>',
+      "top/app.js": "1",
+    },
+  });
+  // A junction needs no special right on Windows.
+  symlinkSync(join(dir, "elsewhere"), join(work, "way"), "junction");
+  const { outside, html } = suggestStops;
+  const inWork = (path: string) => ({ path: join(work, path) });
+  for (const [given, why] of [
+    [{ path: join(dir, "elsewhere") }, outside],
+    [{ path: join(dir, "work-too") }, outside],
+    [{ path: dir }, outside],
+    [{ path: `${work}/../elsewhere` }, outside],
+    [{ path: "dist" }, outside],
+    [{ path: "//server/share/dist" }, outside],
+    [{ path: "\\\\?\\C:\\dist" }, outside],
+    [{ path: `${dist}\u202e` }, outside],
+    [{ kind: "file", ...inWork("notes.txt") }, html],
+    [{ name: "My Boat" }, publishStops.name],
+    [{ name: "admin" }, publishStops.name],
+    [inWork("way"), publishStops.unsafe],
+    [inWork("gone"), publishStops.missing],
+    [inWork("empty"), publishStops.noindex],
+    [inWork("keys"), `${publishStops.private} (id_rsa)`],
+    [inWork("top"), `${publishStops.rooted} (index.html asks for /app.js)`],
+  ] as [Partial<PublishSuggestion>, string][])
+    expect(await suggest(given), JSON.stringify(given)).toEqual({ why });
+  expect(await suggest({}, "Scout", "gone")).toEqual({ why: publishStops.gone });
+  // A folder on another computer is no folder here.
+  Object.assign(projects[0] as object, { locations: [{ ...at, platform: "else" }] });
+  expect(await suggest()).toEqual({ why: outside });
+  Object.assign(projects[0] as object, { locations: [at] });
+  h.site.offline = 9;
+  expect(await suggest()).toEqual({ why: publishStops.offline });
+  h.site.offline = 0;
+  expect(h.prompts).toEqual([]);
+  expect(await place()).toBeUndefined();
+
+  // These it takes: one page, with / on Windows too, and at an address nobody has.
+  const page = join(work, "page.html").replaceAll("\\", "/");
+  expect(await suggest({ kind: "file", path: page })).toHaveProperty("address");
+  expect((await place())?.path).toBe(join(work, "page.html"));
+  expect(await suggest({}, "Scout", "other")).toEqual({ why: publishStops.taken });
+  await h.ask({ type: "removeKey" });
+  expect(await suggest()).toEqual({ why: suggestStops.nokey });
+});
+
+test("a yes counts only for what is still so, and one suggestion waits at a time (PH-189)", async () => {
+  const { h, dist, projects, suggest, place } = await withFolder();
+  h.picks = dist;
+  const pick = { type: "choose", projectId: "boat", kind: "folder", name: "mine" } as const;
+  let during: () => unknown = () => {};
+  const { confirm, authorize } = h.asks;
+  h.asks.confirm = async (prompt) => {
+    const now = during;
+    during = () => {};
+    await now();
+    return confirm(prompt);
+  };
+  const boat = projects[0] as Project;
+  // Another one while this waits, also from another agent.
+  let second: unknown;
+  during = async () => {
+    second = await suggest({ name: "ship" }, "Other");
+  };
+  expect(await suggest()).toHaveProperty("address");
+  expect(second).toEqual({ why: suggestStops.waiting });
+  expect((await place())?.name).toBe("boat");
+
+  // The owner chose something themselves, or took it back.
+  during = () => h.ask(pick);
+  expect(await suggest({ name: "ship" })).toEqual({ why: suggestStops.changed });
+  expect((await place())?.name).toBe("mine");
+  during = () => h.ask({ type: "forget", projectId: "boat" });
+  expect(await suggest({ name: "ship" })).toEqual({ why: suggestStops.changed });
+  expect(await place()).toBeUndefined();
+  // Another project has the address by now, or this one is out of Hub.
+  during = () => h.ask({ ...pick, projectId: "other", name: "ship" });
+  expect(await suggest({ name: "ship" })).toEqual({ why: publishStops.taken });
+  during = () => projects.shift();
+  expect(await suggest()).toEqual({ why: publishStops.gone });
+  projects.unshift(boat);
+  // The key is for another website now.
+  during = async () => {
+    h.clipboard = `hubsite_publish.another.example_${secret}`;
+    await h.ask({ type: "saveKey" });
+  };
+  expect(await suggest()).toEqual({ why: publishStops.stopped });
+  expect(await place()).toBeUndefined();
+  h.clipboard = copied;
+  await h.ask({ type: "saveKey" });
+  // The agent's access ended.
+  during = () => {
+    h.asks.authorize = () => {
+      throw Error("Access ended");
+    };
+  };
+  await expect(suggest()).rejects.toThrow("Access ended");
+  h.asks.authorize = authorize;
+  expect(await place()).toBeUndefined();
+  // None of these is in the way of the next one.
+  expect(await suggest()).toHaveProperty("address");
+});
+
+test("a suggestion waits in the Inbox, and only for an agent with full access (PH-189)", async () => {
+  const store = await openCatalog(":memory:");
+  const saved = store.save({
+    ...{ version: 2, requestId: crypto.randomUUID(), expectedRevision: 0 },
+    fields: { title: "Pocket Synth", key: "PS" },
+  });
+  const { h, dist, at } = await withFolder({
+    projects: [
+      { ...saved, locations: [{ path: join(dir, "work"), platform: process.platform }] },
+    ] as never,
+  });
+  expect(at.path).toBe(join(dir, "work"));
+  const gate = new Gate();
+  const opened: string[] = [];
+  let answers = 1;
+  const windows = {
+    pick: async () => undefined,
+    ask: async (question: () => { message: string }) => {
+      opened.push(question().message);
+      return answers;
+    },
+  };
+  const run = publishAsked(h.desk, (caller) => askedBy(caller, gate, windows).confirm);
+  const sessions = new Sessions(store, async (caller, _method, ...args) => run(caller, ...args));
+  try {
+    const projectId = saved.id;
+    const suggest = { kind: "folder", path: dist, name: "synth" };
+    const as = async (secret: string, input: object) =>
+      (await callOwner(secret, {
+        ...{ schemaVersion: 1, requestId: crypto.randomUUID(), operation: "desktop" },
+        payload: { method: "publish", input },
+      })) as Record<string, unknown>;
+    const some = await sessions.open({ type: "grant", projectId, write: true, name: "Some" });
+    expect(await as(some.secret, { projectId, suggest })).toMatchObject({ reason: "forbidden" });
+    const { secret: scout } = await sessions.open({ type: "session", name: "Scout" });
+    for (const wrong of [
+      { projectId, check: true, suggest },
+      { projectId, suggest: { ...suggest, domain: "evil.example" } },
+      { projectId, suggest: { kind: "folder", path: dist } },
+    ])
+      expect(await as(scout, wrong)).toMatchObject({ reason: "invalid" });
+    sessions.pause(true);
+    expect(await as(scout, { projectId, suggest })).toMatchObject({ reason: "paused" });
+    sessions.pause(false);
+    expect(gate.list()).toEqual([]);
+
+    const waits = async () => {
+      await expect.poll(() => gate.list().length).toBe(1);
+      return gate.list()[0] as ReturnType<Gate["list"]>[number];
+    };
+    let reply = as(scout, { projectId, suggest });
+    let request = await waits();
+    expect(request).toMatchObject({
+      ...{ agent: "Scout", project: "Pocket Synth", projectId },
+      message: `Publish “Pocket Synth” at ${domain}/projects/synth?`,
+    });
+    expect(request.detail.startsWith(`${dist}\n\nIt has 3 files now`)).toBe(true);
+    // Nothing opens by itself, and closing the window decides nothing.
+    expect(opened).toEqual([]);
+    answers = 0;
+    expect(await gate.approve(request.id)).toBe("cancelled");
+    expect(opened).toEqual([`“Scout” asks: ${request.message}`]);
+    gate.deny(request.id, "Not yet");
+    expect(await reply).toMatchObject({ ok: false, reason: "denied", comment: "Not yet" });
+    expect((await h.ask({ type: "status", projectId })).place).toBeUndefined();
+
+    answers = 1;
+    reply = as(scout, { projectId, suggest });
+    request = await waits();
+    expect(await gate.approve(request.id)).toBe("approved");
+    expect(await reply).toMatchObject({
+      ok: true,
+      result: { address: `${domain}/projects/synth` },
+    });
+    expect((await h.ask({ type: "status", projectId })).place?.path).toBe(dist);
+    expect(h.site.online.size).toBe(0);
+    // It still can't publish it.
+    expect(await as(scout, { projectId })).toMatchObject({ reason: "forbidden" });
+  } finally {
+    gate.close();
+    sessions.close();
+    store.close();
+  }
+});
+
+test("the owner reads what is in a suggested folder in a few words (PH-189)", () => {
+  const files = (...paths: string[]) => paths.map((path) => ({ path }));
+  expect(insideOf(files("index.html"), 5 * 1024)).toBe(
+    "It has 1 file now, 5 KB in all. Files directly in it: “index.html”.",
+  );
+  const many = Array.from({ length: 15 }, (_, n) => `${String.fromCharCode(97 + n)}/x.js`);
+  const said = insideOf(files(...many, ...many.map((one) => `${one}on`), "in”dex.html"), 3e7);
+  expect(said).toContain("It has 31 files now, 29 MB in all. Folders in it: “a”, “b”,");
+  expect(said).toContain("“l” and 3 more. Files directly in it: “in'dex.html”.");
 });
 
 test("a smoke run has no key and nothing chosen, and sends nothing", async () => {

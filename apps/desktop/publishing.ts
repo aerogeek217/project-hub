@@ -7,6 +7,7 @@ import {
   type PublishedPlace,
   type PublishingState,
   type PublishStop,
+  type PublishSuggestion,
   placesFile,
   publishCall,
   publishedPlaces,
@@ -17,29 +18,38 @@ import {
 } from "../../packages/contracts/publishing";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import type { Prompt } from "../../packages/core/githubKey";
+import { within } from "../../packages/core/paths";
 import {
+  addressOf,
   choosePrompt,
   goodName,
+  insideOf,
   mayPublish,
   notYours,
   publishedSays,
   removeKeyPrompt,
   saveKeyPrompt,
   siteKeyIn,
+  stopLine,
+  suggestedSays,
+  suggestStops,
+  unsetSays,
 } from "../../packages/core/publishing";
+import { plainPath, validatePath } from "../../packages/platform/locations";
 import {
   PublishError,
   type ReadFiles,
   type SiteOptions,
   site,
 } from "../../packages/platform/publishing";
-import type { Handler } from "./agents";
+import type { Caller, Handler } from "./agents";
 import { type KeyVault, writePrivate } from "./githubKeys";
 import type { PlaceToRead } from "./readApart";
 
 /**
  * Puts projects on the owner's own site (PH-113, ADR 0201). What is published is what the owner
- * picked in the system's own window, at the address they said yes to, with a key that they saved.
+ * picked in the system's own window, or said yes to where an agent suggested it (PH-189, ADR 0209), at
+ * the address they said yes to, with a key that they saved.
  * The key is sealed as the GitHub keys are and never leaves this process but to that site. What they
  * picked is sealed too, or any program could point Hub at another folder. Nothing is sent by itself:
  * only the owner's button, or the coordinator they let approve all finished work.
@@ -312,12 +322,8 @@ export function publishingDesk(o: PublishingOptions) {
     return undefined;
   }
 
-  async function choose(
-    projectId: string,
-    kind: PublishedPlace["kind"],
-    name: string,
-    asks: PublishingAsks,
-  ) {
+  /** The project and the site, if this name is still free there for it. */
+  function fits(projectId: string, name: string) {
     const project = o.project(projectId);
     if (!project) throw new PublishError("gone");
     const domain = held()?.domain;
@@ -326,6 +332,50 @@ export function publishingDesk(o: PublishingOptions) {
     const same = (place: PublishedPlace) => place.domain === domain && place.name === name;
     if (Object.entries(places).some(([id, one]) => id !== projectId && same(one) && o.project(id)))
       throw new PublishError("taken");
+    return { project, domain };
+  }
+  /** Reads it, shows the owner what goes where, and keeps it once they said yes. */
+  async function settle(
+    projectId: string,
+    name: string,
+    chosen: PlaceToRead,
+    signal: AbortSignal,
+    asks: Pick<PublishingAsks, "authorize" | "confirm">,
+    /** An agent suggested it, so the owner hasn't seen it in a window. */
+    suggested = false,
+  ) {
+    const { project, domain } = fits(projectId, name);
+    const { digest, files, installers, bytes } = await reads(projectId, chosen, signal);
+    const place = { domain, name, ...chosen, ...(installers ? { installers } : {}) };
+    const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
+    asks.authorize();
+    const before = placeOf(projectId);
+    if (suggested && samePlace(before, place)) return { place, asked: false };
+    const names = files.map((file) => file.path);
+    const [unsure] = files.flatMap(({ path: at, unsure: file }) =>
+      file ? [{ path: at, file }] : [],
+    );
+    const inside =
+      suggested && chosen.kind === "folder" && !installers ? insideOf(files, bytes) : undefined;
+    const prompt = choosePrompt(project.title, place, online, before, names, unsure, inside);
+    if (!(await asks.confirm(prompt))) throw new PublishError("cancelled");
+    asks.authorize();
+    // The answer can take minutes, and it was about this website and this name.
+    if (fits(projectId, name).domain !== domain) throw new PublishError("stopped");
+    const now = placeOf(projectId);
+    if (suggested && (before ? !samePlace(now, before) : now)) throw new PublishError("changed");
+    await keepPlace(projectId, place);
+    const changed = online?.digest ? online.digest !== digest : undefined;
+    seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
+    return { place, asked: true };
+  }
+  async function choose(
+    projectId: string,
+    kind: PublishedPlace["kind"],
+    name: string,
+    asks: PublishingAsks,
+  ) {
+    fits(projectId, name);
     const path = await asks.choose(kind);
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
@@ -334,21 +384,54 @@ export function publishingDesk(o: PublishingOptions) {
     choices.get(projectId)?.abort(new PublishError("cancelled"));
     const end = new AbortController();
     choices.set(projectId, end);
-    const { digest, files, installers } = await reads(projectId, { kind, path }, end.signal);
-    const place = { domain, name, kind, path, ...(installers ? { installers } : {}) };
-    const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
-    asks.authorize();
-    const before = placeOf(projectId);
-    const names = files.map((file) => file.path);
-    const [unsure] = files.flatMap(({ path: at, unsure: file }) =>
-      file ? [{ path: at, file }] : [],
-    );
-    if (!(await asks.confirm(choosePrompt(project.title, place, online, before, names, unsure))))
-      throw new PublishError("cancelled");
-    asks.authorize();
-    await keepPlace(projectId, place);
-    const changed = online?.digest ? online.digest !== digest : undefined;
-    seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
+    await settle(projectId, name, { kind, path }, end.signal, asks);
+  }
+
+  /** The projects for which a suggestion is being read or waits for the owner. */
+  const waiting = new Set<string>();
+  /**
+   * What an agent suggests is only taken from a folder that is linked to the project. So Hub reads
+   * nothing else for it, and what it says about the files is about files the agent works with. The way
+   * there is looked at once more as it is read, and no part of it may be a link.
+   */
+  function linkedPath(project: Project, given: string) {
+    const path = plainPath(given);
+    try {
+      validatePath(path, process.platform);
+    } catch {
+      return undefined;
+    }
+    return project.locations.some(
+      (at) => at.platform === process.platform && within(path, at.path, process.platform),
+    )
+      ? path
+      : undefined;
+  }
+  async function suggest(
+    projectId: string,
+    { kind, path: given, name: asked }: PublishSuggestion,
+    asks: Pick<PublishingAsks, "authorize" | "confirm">,
+  ): Promise<{ place: PublishedPlace; asked: boolean } | { why: string }> {
+    const name = asked.trim();
+    try {
+      const { project } = fits(projectId, name);
+      const path = linkedPath(project, given);
+      if (!path) return { why: suggestStops.outside };
+      if (kind === "file" && !/\.html?$/i.test(path)) return { why: suggestStops.html };
+      if (waiting.has(projectId)) return { why: suggestStops.waiting };
+      waiting.add(projectId);
+      try {
+        const { signal } = new AbortController();
+        return await settle(projectId, name, { kind, path }, signal, asks, true);
+      } finally {
+        waiting.delete(projectId);
+      }
+    } catch (error) {
+      asks.authorize();
+      const { stopped = "unsaved", about } = why(error);
+      if (stopped === "changed" || stopped === "nokey") return { why: suggestStops[stopped] };
+      return { why: stopLine({ stopped, ...(about ? { about } : {}) }) ?? "" };
+    }
   }
 
   /**
@@ -456,22 +539,50 @@ export function publishingDesk(o: PublishingOptions) {
       clearTimeout(timer);
       return state(projectId);
     },
+    /**
+     * An agent with full access suggests what to publish (PH-189, ADR 0209). The owner reads the
+     * project, the folder and the address, and their yes only sets it up. Nothing goes online.
+     */
+    async suggest(
+      projectId: string,
+      name: string,
+      suggestion: PublishSuggestion,
+      asks: Pick<PublishingAsks, "authorize" | "confirm">,
+    ) {
+      await load();
+      const said = await suggest(projectId, suggestion, asks);
+      if ("why" in said) return said;
+      const project = o.project(projectId);
+      const may = !!project && mayPublish(project, { review: o.review(), now: now() }, name);
+      return { address: addressOf(said.place), says: suggestedSays(said.place, said.asked, may) };
+    },
     /** The app closes. What is online stays as it was. */
     close: () => running?.end.abort(),
   };
 }
 /** What agents call. The owner's window has a channel of its own. */
-export function publishAsked(desk: Pick<ReturnType<typeof publishingDesk>, "agent">): Handler {
+export function publishAsked(
+  desk: Pick<ReturnType<typeof publishingDesk>, "agent" | "suggest">,
+  /** Asks the owner in their Inbox. */
+  asked: (caller: Caller) => (message: string, detail: string, yes?: string) => Promise<boolean>,
+): Handler {
   return async (caller, ...args) => {
     caller.authorize();
-    const { projectId, check = false } = publishCall.parse(args[0]);
-    const { client, live, name = "" } = caller;
+    const { projectId, check = false, suggest } = publishCall.parse(args[0]);
+    const { client, live, name = "", authorize } = caller;
     if (!client || !live || args.length !== 1) throw Error("Invalid request");
+    if (suggest) {
+      const confirm = ({ message, detail, yes }: Prompt) => asked(caller)(message, detail, yes);
+      const said = await desk.suggest(projectId, name, suggest, { authorize, confirm });
+      caller.authorize();
+      return "why" in said ? { ok: false, reason: "unavailable", why: said.why } : said;
+    }
     const state = await desk.agent(projectId, name, check, live);
     caller.authorize();
     if (!state) return { ok: false, reason: "forbidden", why: notYours };
     const { stopped, ...said } = publishedSays(state);
-    return stopped ? { ok: false, reason: "unavailable", why: said.says } : said;
+    const why = stopped === "unset" ? unsetSays : said.says;
+    return stopped ? { ok: false, reason: "unavailable", why } : said;
   };
 }
 export type PublishingDesk = ReturnType<typeof publishingDesk>;
