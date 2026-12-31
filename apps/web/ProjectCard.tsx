@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { type KeyboardEvent, useContext, useId } from "react";
+import type { PublishStand } from "../../packages/contracts/publishing";
 import type { CardThere } from "../../packages/core/projectsPage";
 import { Artwork } from "./Artwork";
 import { PublishMark } from "./PublishMark";
@@ -47,8 +48,8 @@ export function ProjectCard({
   status: boolean;
   /** That Hub can't find its folders. */
   lost: string | undefined;
-  /** Whether it's on the owner's website, where Hub knows that. */
-  published: boolean | undefined;
+  /** How it stands on the owner's website, where Hub knows that. */
+  published: PublishStand | undefined;
   /** Whether it is selected, while several are changed. */
   ticked: boolean | undefined;
   select: () => void;
@@ -149,7 +150,7 @@ export function ProjectCard({
         {!card.gone && (
           <span className="card-marks">
             <SyncMark project={project} />
-            {published !== undefined && <PublishMark on={published} />}
+            {published && <PublishMark stand={published} />}
           </span>
         )}
         {status && (

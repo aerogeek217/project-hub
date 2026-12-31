@@ -1,6 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { PublishingRequest, PublishingState } from "../../packages/contracts/publishing";
+import type {
+  PublishCard,
+  PublishingRequest,
+  PublishingState,
+} from "../../packages/contracts/publishing";
 import {
   addressOf,
   adminOf,
@@ -16,7 +20,7 @@ import {
   sharedLine,
   stopLine,
 } from "../../packages/core/publishing";
-import { Artwork } from "./Artwork";
+import { Artwork, type CoverIs } from "./Artwork";
 import { publishing, publishingReady } from "./catalog";
 import { Fold } from "./Fold";
 import { Help } from "./Help";
@@ -237,21 +241,35 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
 }
 
 /** What goes out with the files: the cover and one line of the description, as friends see them (PH-191). */
-function FriendsSee({ project, about }: { project: Project; about: string }) {
+function FriendsSee({
+  project,
+  about,
+  cover: is,
+  told,
+}: {
+  project: Project;
+  about: string;
+  cover: CoverIs;
+  told: (is: CoverIs) => void;
+}) {
   const { id, title, cover } = project;
   const name = useId();
   return (
     <section className="publish-card" aria-labelledby={name}>
-      <h3 id={name}>
-        What friends will see
+      <div className="publish-card-name">
+        <h3 id={name}>What friends will see</h3>
         <Help label="About the cover and description">
           Hub sends the cover and the first line of the description, and nothing else from it. To
           change them, edit the project. A picture or text that you set on the admin page is shown
           instead.
         </Help>
-      </h3>
-      <div>
-        {cover && <Artwork id={id} title={title} cover={cover} />}
+      </div>
+      <div className="publish-card-seen">
+        {cover && (
+          <div {...(is === "shown" ? { role: "img", "aria-label": "Cover" } : {})}>
+            <Artwork id={id} title={title} cover={cover} told={told} />
+          </div>
+        )}
         <p>
           <b>
             <bdi>{title}</bdi>
@@ -259,8 +277,35 @@ function FriendsSee({ project, about }: { project: Project; about: string }) {
           {about ? <bdi>{about}</bdi> : <span>No description yet.</span>}
         </p>
       </div>
+      {cover && is === "none" && <p>Hub can't show the cover, so it won't send it.</p>}
     </section>
   );
+}
+
+/**
+ * Publish sends only what the owner had before them. An agent can change the title, the description
+ * or the cover while the page is open and nobody looks. The next press then sends nothing and says so.
+ */
+function useAsRead(card: PublishCard | undefined, { send }: Publish, projectId: string) {
+  const now = card && JSON.stringify(card);
+  /** What stood there as they opened the page or last pressed. Null once Hub told them to look again. */
+  const read = useRef<string | null | undefined>(undefined);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (read.current === undefined || read.current === null) read.current = now;
+    // The line above says whether the website has it, and this asks Hub for that alone.
+    else if (now !== read.current) void send({ type: "status", projectId });
+  }, [now, projectId, send]);
+  async function press(hidden: boolean) {
+    const asRead = !card || read.current === null || read.current === now;
+    read.current = now;
+    setLate(!asRead);
+    if (!asRead) return;
+    const shown = card && { card: { ...card, ...(hidden ? { hidden } : {}) } };
+    const said = await send({ type: "publish", projectId, ...shown });
+    if (said?.stopped === "card") read.current = null;
+  }
+  return { late, press: (hidden: boolean) => void press(hidden) };
 }
 
 function Published({ project, hub }: { project: Project; hub: Publish }) {
@@ -271,9 +316,14 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
   const domain = state?.domain;
   const place = state?.place;
   const sending = state?.sending;
-  /** A website from before takes neither text nor picture. What isn't shown here isn't sent. */
+  /**
+   * A website from before takes neither text nor picture, and what isn't shown here isn't sent. While
+   * nobody knows which one it is, this shows what would go out.
+   */
   const online = state?.online;
-  const card = online === null || online?.about !== undefined ? cardOf(project) : undefined;
+  const card = online && online.about === undefined ? undefined : cardOf(project);
+  const [cover, setCover] = useState<CoverIs>("waits");
+  const { late, press } = useAsRead(card, hub, projectId);
   // The site is asked when the owner opens this, and again when there is something new to ask about.
   const at = domain && place && addressOf(place);
   useEffect(() => {
@@ -314,14 +364,16 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
           <p className="publish-from">
             From <bdi>{place.path}</bdi>
           </p>
-          {card && <FriendsSee project={project} about={card.about} />}
+          {card && (
+            <FriendsSee project={project} about={card.about} cover={cover} told={setCover} />
+          )}
           <div className="actions">
             <button
               type="button"
               className="primary"
               aria-disabled={busy || !!sending || undefined}
               onClick={() => {
-                if (!sending) void send({ type: "publish", projectId, ...(card ? { card } : {}) });
+                if (!sending && !busy) press(!!card?.cover && cover !== "shown");
               }}
             >
               Publish
@@ -354,7 +406,11 @@ function Published({ project, hub }: { project: Project; hub: Publish }) {
           )}
         </>
       )}
-      <Said state={state} failed={failed} {...(sending ? { done: sendingLine(sending) } : {})} />
+      <Said
+        state={late ? { ...state, stopped: "card" } : state}
+        failed={failed}
+        {...(sending ? { done: sendingLine(sending) } : {})}
+      />
     </div>
   );
 }

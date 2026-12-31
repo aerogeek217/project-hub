@@ -12,7 +12,7 @@ export const suggested = {
     "C:\\Users\\Sample\\Projects\\Pocket synthesizer\\packages\\web\\dist",
     "It has 5 files now, 2.5 MB in all. Folders in it: “assets”, “sounds”. Files directly in it: “icon.png”, “index.html”.",
     "From now on, Publish uploads everything in this folder to that address, except hidden files. Nothing is uploaded yet.",
-    "Nobody can open it until you create a link for it on the site's admin page.",
+    "Nobody can open it until you share it on the site's admin page.",
     "If you let one agent approve all finished work in this project, that agent can publish this too.",
   ].join("\n\n"),
 };

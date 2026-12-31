@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import type { PublishingRequest, PublishingState } from "../packages/contracts/publishing";
+import type {
+  PublishingRequest,
+  PublishingState,
+  PublishStand,
+} from "../packages/contracts/publishing";
 import type { SyncState } from "../packages/contracts/syncing";
 import { openHub } from "./fixtures/hub-page";
 import { goTo, openProject, projectCard, ready, settingsButton } from "./fixtures/nav";
@@ -37,12 +41,15 @@ const cover = "c".repeat(64);
 const brief =
   "**A pocket radio** that finds the next station by itself.\n\nNotes for agents: none of this.";
 /** Radio with a description and a cover, where a test needs them. */
-async function details(page: Page, d: ReturnType<typeof desktop>, width = 1280, more = false) {
+async function details(
+  page: Page,
+  d: ReturnType<typeof desktop>,
+  width = 1280,
+  more = false,
+  picture = async (): Promise<string | null> => readFileSync("tests/fixtures/solid.jpg", "base64"),
+) {
   await openHub(page, {
-    also: {
-      publishing: d.publishing,
-      ...(more ? { cover: async () => readFileSync("tests/fixtures/solid.jpg", "base64") } : {}),
-    },
+    also: { publishing: d.publishing, ...(more ? { cover: picture } : {}) },
     size: { width, height: 900 },
     before: (hub) => {
       const { list } = hub;
@@ -99,7 +106,9 @@ test("from no key to published, one step after the other", async ({ page }) => {
   await expect(box.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   const { sending: _sending, ...done } = d.state;
   d.state = { ...done, online, changed: false };
-  await expect(box).toContainText("by you. Nothing has changed since. It has no link yet");
+  await expect(box).toContainText(
+    "by you. Your files haven't changed since. It has no link of its own.",
+  );
   await expect(box.locator("summary")).toContainText("published");
   await expect(box.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await expect(box).toContainText(`https://admin.${domain}/`);
@@ -140,17 +149,115 @@ for (const width of [1280, 390])
     // The rest of the description stays here.
     await expect(card).not.toContainText("Notes for agents");
     await expect(card.locator("img")).toBeVisible();
+    // Whoever can't see the picture hears that it goes along.
+    await expect(card.getByRole("img", { name: "Cover" })).toHaveCount(1);
     await expect(box).toContainText(
-      "Your website doesn't have the latest cover or description yet.",
+      "Your website doesn't have the latest title, cover or description yet.",
     );
     expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await box.screenshot({ path: `test-results/publish-card-${width}.png` });
     await box.getByRole("button", { name: "Publish", exact: true }).click();
-    await expect(box.getByText("has just changed")).toHaveRole("status");
-    expect(d.asked.find(({ type }) => type === "publish")).toMatchObject({
-      card: { about: "A pocket radio that finds the next station by itself.", cover },
+    await expect(box.getByText("The title, description or cover has changed.")).toHaveRole(
+      "status",
+    );
+    expect(d.asked.find(({ type }) => type === "publish")).toEqual({
+      ...{ type: "publish", projectId: expect.any(String) },
+      card: {
+        title: "Radio",
+        about: "A pocket radio that finds the next station by itself.",
+        cover,
+      },
     });
   });
+
+test("what changed while nobody looked isn't sent before the owner has seen it (PH-191)", async ({
+  page,
+}) => {
+  const d = desktop({ secure: true, domain, place });
+  const about = "A pocket radio.";
+  d.next.look = { online: { ...online, about, picture: null }, changed: false, newCard: false };
+  let project = { title: "Radio", brief: about };
+  const hub = await openHub(page, {
+    also: { publishing: d.publishing },
+    before: (hub) => {
+      const { list } = hub;
+      hub.list = (had) => {
+        const all = list(had);
+        return { ...all, projects: all.projects.map((p) => ({ ...p, ...project })) };
+      };
+    },
+  });
+  await ready(page);
+  await openProject(page, "Radio");
+  const box = fold(page);
+  await box.locator("summary").click();
+  await expect(box).toContainText("Nothing has changed since.");
+  const sent = () => d.asked.filter(({ type }) => type === "publish");
+  const publish = box.getByRole("button", { name: "Publish", exact: true });
+  const refused = box.getByText("Look at what friends will see, then press Publish again.");
+  const steps = [
+    { brief: "An agent wrote this while you looked away." },
+    { title: "An agent's title" },
+  ];
+  for (const [n, change] of steps.entries()) {
+    d.next.status = { newCard: true };
+    project = { ...project, ...change };
+    hub.issue(`Anything that saves ${n}`);
+    const card = box.getByRole("region", { name: "What friends will see" });
+    await expect(card).toContainText(Object.values(change).join());
+    // The line above goes by what is there now.
+    await expect(box).toContainText("Your website doesn't have the latest title, cover or");
+    await publish.click();
+    await expect(refused).toHaveRole("status");
+    expect(sent()).toHaveLength(n);
+    // They have read it now.
+    d.next.publish = { newCard: false };
+    await publish.click();
+    await expect.poll(() => sent().length).toBe(n + 1);
+    await expect(refused).toHaveCount(0);
+    expect(sent().at(-1)).toMatchObject({ card: { title: project.title, about: project.brief } });
+  }
+});
+
+for (const how of ["is gone", "never comes", "is broken"])
+  test(`a cover that ${how} isn't sent, since the owner can't see it (PH-191)`, async ({
+    page,
+  }) => {
+    const d = desktop({ secure: true, domain, place });
+    d.next.look = { online: null };
+    const jpeg = readFileSync("tests/fixtures/solid.jpg");
+    const box = await details(page, d, 1280, true, async () =>
+      how === "is gone"
+        ? null
+        : how === "is broken"
+          ? jpeg.subarray(0, 100).toString("base64")
+          : new Promise<string>(() => {}),
+    );
+    const card = box.getByRole("region", { name: "What friends will see" });
+    await expect(card).toContainText("Radio");
+    if (how !== "never comes")
+      await expect(card).toContainText("Hub can't show the cover, so it won't send it.");
+    await expect(card.getByRole("img")).toHaveCount(0);
+    await box.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect.poll(() => d.asked.some(({ type }) => type === "publish")).toBe(true);
+    expect(d.asked.find(({ type }) => type === "publish")).toMatchObject({
+      card: { cover, hidden: true },
+    });
+  });
+
+test("without an answer from the website the owner still sees what would go out (PH-191)", async ({
+  page,
+}) => {
+  const d = desktop({ secure: true, domain, place });
+  d.next.look = { stopped: "offline" };
+  const box = await details(page, d, 1280, true);
+  await expect(box).toContainText("Hub can't reach your website.");
+  const card = box.getByRole("region", { name: "What friends will see" });
+  await expect(card.getByRole("img", { name: "Cover" })).toHaveCount(1);
+  await box.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect.poll(() => d.asked.some(({ type }) => type === "publish")).toBe(true);
+  expect(d.asked.find(({ type }) => type === "publish")).toMatchObject({ card: { cover } });
+});
 
 test("a website from before gets the files alone, and nothing is shown that isn't sent (PH-191)", async ({
   page,
@@ -165,14 +272,17 @@ test("a website from before gets the files alone, and nothing is shown that isn'
   expect(d.asked.find(({ type }) => type === "publish")).not.toHaveProperty("card");
 });
 
-const tiles: [title: string, state: SyncState, says: string, published: boolean][] = [
-  ["Radio", { is: "current" }, "Synced", true],
-  ["Boat", { is: "current" }, "Synced", false],
-  ["Kite", { is: "off" }, "Not synced", true],
-  ["Lamp", { is: "off" }, "Not synced", false],
-  ["Drone", { is: "sending", percent: 64 }, "Syncing… 64%", false],
-  ["Pump", { is: "offline" }, "No connection", true],
+const tiles: [title: string, state: SyncState, says: string, published?: PublishStand][] = [
+  ["Radio", { is: "current" }, "Synced", "online"],
+  ["Boat", { is: "current" }, "Synced", "none"],
+  ["Kite", { is: "off" }, "Not synced", "behind"],
+  ["Lamp", { is: "off" }, "Not synced", "none"],
+  ["Drone", { is: "sending", percent: 64 }, "Syncing… 64%", "behind"],
+  ["Pump", { is: "offline" }, "No connection", "online"],
+  // It can be online from another computer, so nothing is said.
+  ["Sail", { is: "current" }, "Synced"],
 ];
+const words = { online: "Published", behind: "Website out of date", none: "Not published" };
 const [green, blue, gray, amber] = ["27, 107, 85", "31, 79, 143", "95, 107, 102", "122, 70, 0"];
 
 for (const width of [1280, 390])
@@ -180,23 +290,34 @@ for (const width of [1280, 390])
     page,
   }) => {
     const asked: string[] = [];
-    let says: Partial<PublishingState> | undefined;
+    let published: PublishingState["published"];
     const hub = await openHub(page, {
       size: { width, height: 1000 },
       before: (hub) => {
         for (const [i, [title]] of tiles.entries()) if (i) hub.add(title, `T${i}`);
-        const ids = hub.list().projects;
-        says = {
-          published: ids
-            .filter((p) => tiles.some(([t, , , on]) => on && t === p.title))
-            .map((p) => p.id),
-        };
+        published = Object.fromEntries(
+          hub.list().projects.flatMap(({ id, title }) => {
+            const stand = tiles.find(([t]) => t === title)?.[3];
+            return stand ? [[id, stand]] : [];
+          }),
+        );
       },
       also: {
         publishing: async (input) => {
-          const { type } = input as PublishingRequest;
-          asked.push(type);
-          return { secure: true, domain, ...(type === "projects" ? says : {}) };
+          const cmd = input as PublishingRequest;
+          const files = cmd.type === "projects" && cmd.files;
+          asked.push(files ? "files" : cmd.type);
+          // It reads the files after the website has answered, and says then which ones are older.
+          const first = Object.entries(published ?? {}).map(([id, one]) => [
+            id,
+            one === "behind" && !files ? "online" : one,
+          ]);
+          return {
+            ...{ secure: true, domain },
+            ...(cmd.type === "projects" && published
+              ? { published: Object.fromEntries(first) }
+              : {}),
+          };
         },
         sync: () => ({
           ok: true,
@@ -216,12 +337,14 @@ for (const width of [1280, 390])
       const card = await projectCard(page, title);
       const [first, second] = [card.locator(".sync-mark"), card.locator(".publish-mark")];
       await expect(first).toHaveText(`Sync: ${sync}`);
-      await expect(second).toHaveText(on ? "Published" : "Not published");
+      if (on) await expect(second).toHaveText(words[on]);
+      else await expect(second).toHaveCount(0);
       const color = state.is === "offline" ? amber : state.is === "off" ? gray : green;
       await expect(first).toHaveCSS("color", `rgb(${color})`);
-      await expect(second).toHaveCSS("color", `rgb(${on ? blue : gray})`);
+      const tone = { online: blue, behind: amber, none: gray };
+      if (on) await expect(second).toHaveCSS("color", `rgb(${tone[on]})`);
       // Neither is cut.
-      for (const mark of [first, second])
+      for (const mark of on ? [first, second] : [first])
         expect(
           await mark
             .locator("span")
@@ -230,11 +353,12 @@ for (const width of [1280, 390])
           title,
         ).toBe(true);
     }
-    // One question for all of them.
+    // One question for all of them, and one that reads the files.
     expect(asked.filter((type) => type === "projects")).toHaveLength(1);
+    expect(asked.filter((type) => type === "files")).toHaveLength(1);
     await page.screenshot({ path: `test-results/tiles-${width}.png`, fullPage: true });
     // The website can't be reached the next time, so nothing is claimed.
-    says = {};
+    published = undefined;
     await goTo(page, "Inbox");
     await goTo(page, "Projects");
     await expect((await projectCard(page, "Boat")).locator(".sync-mark")).toHaveText(
@@ -242,6 +366,35 @@ for (const width of [1280, 390])
     );
     await expect(page.locator(".publish-mark")).toHaveCount(0);
   });
+
+test("the tiles know at once when the key is removed or a new one is saved (PH-192)", async ({
+  page,
+}) => {
+  const d = desktop({ secure: true, domain });
+  await openHub(page, {
+    before: (hub) => {
+      d.next.projects = { published: { [hub.id]: "online" } };
+    },
+    also: { publishing: d.publishing },
+  });
+  await ready(page);
+  await goTo(page, "Projects");
+  const mark = (await projectCard(page, "Radio")).locator(".publish-mark");
+  await expect(mark).toHaveText("Published");
+  await settingsButton(page).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Publishing", exact: true }).click();
+  const had = d.next.projects;
+  d.next.removeKey = { domain: null, published: undefined };
+  d.next.projects = { published: undefined };
+  await dialog.getByRole("button", { name: "Remove key" }).click();
+  await expect(dialog.getByRole("button", { name: "Paste key" })).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  d.next.projects = had ?? {};
+  d.next.saveKey = { domain };
+  await dialog.getByRole("button", { name: "Paste key" }).click();
+  await expect(mark).toHaveText("Published");
+});
 
 test("the key in Settings is replaced and removed, on a narrow window too", async ({ page }) => {
   const d = desktop({ secure: true, domain });

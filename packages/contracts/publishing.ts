@@ -18,7 +18,8 @@ export const publishLimits = {
   piece: 1024 * 1024,
   /** Of all files together: the last piece of each may be a small one. */
   pieces: 2500,
-  /** Of the line about a project that friends see, in characters. The site has the same. */
+  /** Of the title and the line about a project that friends see, in characters. The site has the same. */
+  title: 160,
   about: 240,
 } as const;
 
@@ -114,7 +115,7 @@ export const publishStop = z.enum([
   "switched",
   /** Something else was chosen while an agent's suggestion waited. */
   "changed",
-  /** The description or the cover isn't what the owner saw any more, or the cover couldn't be sent. */
+  /** The title, description or cover isn't what the owner saw any more, or the cover couldn't be sent. */
   "card",
   "picture",
   "source",
@@ -136,17 +137,31 @@ export const publishStop = z.enum([
 ]);
 export type PublishStop = z.infer<typeof publishStop>;
 
-/** What friends see of a project in the list on the website: a line of text, and the cover by its fingerprint. */
+/** What friends see of a project in the list on the website: its title, a line of text, and the cover by its fingerprint. */
 export const publishCard = z.strictObject({
+  title: z.string().max(publishLimits.title),
   about: z.string().max(publishLimits.about),
   cover: sha.nullable(),
 });
 export type PublishCard = z.infer<typeof publishCard>;
+/** The same as the page showed it. With `hidden` it couldn't show the cover, so that one isn't sent. */
+export const shownCard = publishCard.extend({ hidden: z.literal(true).optional() });
+export type ShownCard = z.infer<typeof shownCard>;
+/** How a project stands on the website: as it is here, in an older version, or not at all. */
+export const publishStand = z.enum(["online", "behind", "none"]);
+export type PublishStand = z.infer<typeof publishStand>;
 export const publishingRequest = z.discriminatedUnion("type", [
   /** What this computer knows. Sends nothing. */
   z.strictObject({ type: z.literal("status"), projectId: projectId.optional() }),
-  /** Which projects are online, for their tiles (PH-192). It asks the site, once a minute at most. */
-  z.strictObject({ type: z.literal("projects"), projectId: projectId.optional() }),
+  /**
+   * How the projects stand on the site, for their tiles (PH-192). It asks the site, once a minute at
+   * most. With `files` it reads the files here first, to see whether the site has older ones.
+   */
+  z.strictObject({
+    type: z.literal("projects"),
+    projectId: projectId.optional(),
+    files: z.literal(true).optional(),
+  }),
   /** Asks the site how the project stands, and compares it with the files here. */
   z.strictObject({ type: z.literal("look"), projectId }),
   /** Asks the owner, then takes the key from the clipboard and seals it. */
@@ -161,8 +176,8 @@ export const publishingRequest = z.discriminatedUnion("type", [
   }),
   /** Forgets what was picked. What is online stays. */
   z.strictObject({ type: z.literal("forget"), projectId }),
-  /** `card` is what the page showed of the project's description and cover. Without it neither is sent. */
-  z.strictObject({ type: z.literal("publish"), projectId, card: publishCard.optional() }),
+  /** `card` is what the page showed of the project. Without it neither cover nor description is sent. */
+  z.strictObject({ type: z.literal("publish"), projectId, card: shownCard.optional() }),
   /** Ends the upload that is going on. What is online stays as it was. */
   z.strictObject({ type: z.literal("stop"), projectId }),
 ]);
@@ -205,10 +220,13 @@ export const publishingState = z.strictObject({
   online: siteProject.nullable().optional(),
   /** Whether the files here are other ones than those online. Left out where that isn't known. */
   changed: z.boolean().optional(),
-  /** Whether the text or the picture is another one than the website has. Left out as above. */
+  /** Whether the title, the text or the picture is another one than the website has. Left out as above. */
   newCard: z.boolean().optional(),
-  /** The projects that are online. Only for who asked for them, and left out where nobody can say. */
-  published: projectId.array().max(1000).optional(),
+  /**
+   * How each project stands on the site. Only for who asked for them. It is left out where nobody can
+   * say, and so is each project that this computer can't tell about.
+   */
+  published: z.record(projectId, publishStand).optional(),
   /** An upload of this project that is going on, in bytes. */
   sending: z.strictObject({ sent: time, total: time }).optional(),
   stopped: publishStop.optional(),

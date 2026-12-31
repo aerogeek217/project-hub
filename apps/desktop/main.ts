@@ -564,6 +564,8 @@ app
         clear: async () => clipboard.clear(),
       },
       project: store.get,
+      all: () =>
+        store.all().map(({ id, title }) => ({ id, title, elsewhere: !!store.sync.syncedAt(id) })),
       cover: store.cover,
       review: () => store.preferences().review,
       request: smoke ? askGithub : fetch,
@@ -1154,9 +1156,9 @@ app
         `(async()=>{const projectId=(await window.portfolio.list()).projects[0].id
         const bad=[undefined,{type:"publish"},{type:"publish",projectId:"missing"},{type:"publish",projectId,path:"/"},{type:"choose",projectId,kind:"folder",name:"demo",path:"/"},{type:"choose",projectId,kind:"link",name:"demo"},{type:"saveKey",key:"x"},{type:"look",projectId,url:"https://example.com"}]
         for(const input of bad)if(await window.portfolio.publishing(input).then(()=>true,()=>false))return false
-        for(const input of [{type:"status"},{type:"look",projectId},{type:"saveKey"},{type:"choose",projectId,kind:"folder",name:"demo"},{type:"publish",projectId},{type:"stop",projectId},{type:"forget",projectId},{type:"removeKey"}]){
+        for(const input of [{type:"status"},{type:"projects"},{type:"projects",files:true},{type:"look",projectId},{type:"saveKey"},{type:"choose",projectId,kind:"folder",name:"demo"},{type:"publish",projectId},{type:"stop",projectId},{type:"forget",projectId},{type:"removeKey"}]){
           const r=await window.portfolio.publishing(input)
-          if(r.secure||r.domain!==null||r.place||r.online||r.sending)return false}
+          if(r.secure||r.domain!==null||r.place||r.online||r.sending||r.published)return false}
         return true})()`,
       );
       if (!publishes) throw Error("Publishing smoke failed: a wrong call got through");

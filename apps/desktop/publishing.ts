@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import {
-  type PublishCard,
   type PublishedPlace,
   type PublishingState,
+  type PublishStand,
   type PublishStop,
   type PublishSuggestion,
   placesFile,
@@ -14,6 +14,7 @@ import {
   publishedPlaces,
   publishingRequest,
   publishingState,
+  type ShownCard,
   type SiteProject,
   siteKeyFile,
 } from "../../packages/contracts/publishing";
@@ -25,9 +26,11 @@ import {
   addressOf,
   cardOf,
   choosePrompt,
+  friendsTitle,
   goodName,
   insideOf,
   mayPublish,
+  nameFor,
   notYours,
   publishedSays,
   removeKeyPrompt,
@@ -64,7 +67,7 @@ export const placesFileName = "publishing.sealed.json";
 const fileMost = 1024 * 1024;
 /** The longest a reading takes. A disk on the network that is away would never answer. */
 const readMs = 10 * 60_000;
-/** For so long Projects goes by what the site said before. */
+/** For so long Projects goes by what the site said before, and by the files as they were read. */
 const listMs = 60_000;
 
 export type PublishingOptions = {
@@ -73,6 +76,8 @@ export type PublishingOptions = {
   vault(): KeyVault | undefined;
   clipboard: { read(): Promise<string>; clear(): Promise<void> };
   project(id: string): Project | undefined;
+  /** All projects in Hub, and whether another computer can have each of them, too. */
+  all(): readonly { id: string; title: string; elsewhere: boolean }[];
   /** A project's cover as base64, or null where Hub can't read it. */
   cover(id: string, key: string): string | null;
   review(): ReviewSetting | undefined;
@@ -152,6 +157,8 @@ export function publishingDesk(o: PublishingOptions) {
   }
   /** What the owner picked, as this run knows it. It is read once, so changing the file later does nothing. */
   let places: Places = {};
+  /** There is a file of it that Hub couldn't read, so nobody can say what isn't published from here. */
+  let unread = false;
   let loading: Promise<void> | undefined;
   function load() {
     loading ??= (async () => {
@@ -163,6 +170,7 @@ export function publishingDesk(o: PublishingOptions) {
         places = publishedPlaces.parse(kept).projects;
       } catch {
         // Nobody can say what the owner picked, so they pick it again.
+        unread = true;
       }
     })();
     return loading;
@@ -185,33 +193,32 @@ export function publishingDesk(o: PublishingOptions) {
     const place = projectId === undefined ? undefined : places[projectId];
     return place && place.domain === domain ? place : undefined;
   }
-  let lastCover: { key: string; made: ReturnType<typeof barePicture> } | undefined;
+  /** The fingerprint of each cover as it goes out, by that of the cover here. */
+  const covers = new Map<string, string>();
   /**
-   * The cover as it goes out: without what a photo says about itself, such as where it was taken.
-   * Null where the project has none, and undefined where Hub can't read it.
+   * The cover as it goes out: without what a photo says about itself, such as where it was taken, and
+   * without a word about the file it was made from. Null where the project has none, and undefined
+   * where Hub can't read it.
    */
   function pictureOf({ id, cover: key }: Project) {
     if (!key) return null;
-    if (lastCover?.key === key) return lastCover.made;
     try {
-      const made = barePicture(Buffer.from(o.cover(id, key) ?? "", "base64"));
-      lastCover = { key, made };
+      const made = barePicture(Buffer.from(o.cover(id, key) ?? "", "base64"), false);
+      covers.set(key, made.digest);
       return made;
     } catch {
       return undefined;
     }
   }
-  /** Whether the website has another text or picture than the project. A website from before has neither. */
+  /** Whether the website has another title, text or picture than the project. One from before has no text. */
   function newCard(projectId: string, online: SiteProject | null | undefined) {
     const project = o.project(projectId);
     if (!project || online?.about === undefined || online.picture === undefined) return undefined;
-    const picture = pictureOf(project);
-    return (
-      online.about !== cardOf(project).about ||
-      (picture === undefined
-        ? online.picture === null
-        : online.picture !== (picture?.digest ?? null))
-    );
+    const { title, about } = cardOf(project);
+    if (online.about !== about || online.title !== (title || online.name)) return true;
+    const key = project.cover;
+    const digest = key ? (covers.get(key) ?? pictureOf(project)?.digest) : null;
+    return digest === undefined ? online.picture === null : online.picture !== digest;
   }
   function state(projectId: string | undefined, extra: Seen = {}): PublishingState {
     const domain = held()?.domain ?? null;
@@ -285,8 +292,11 @@ export function publishingDesk(o: PublishingOptions) {
   async function picked(projectId: string, place: PublishedPlace, signal: AbortSignal) {
     const read = await reads(projectId, place, signal);
     if (read.installers !== !!place.installers) throw new PublishError("switched");
+    here.set(projectId, { place, at: now(), digest: read.digest });
     return read;
   }
+  /** The files of each project as they were read last. Without a fingerprint they couldn't be. */
+  const here = new Map<string, { place: PublishedPlace; at: number; digest?: string }>();
 
   /**
    * The suggestion for each project that is being read or waits for the owner. What the owner does in
@@ -296,39 +306,122 @@ export function publishingDesk(o: PublishingOptions) {
   /** What the owner picked last for each project, while it's read. */
   const choices = new Map<string, AbortController>();
   const looks = new Map<string, { done: Promise<void>; end: AbortController }>();
-  /** All who ask how a project stands get one look. An upload that is under way says it already. */
-  /** The names that are online, as the site said last. For this run alone. */
-  let listed: { domain: string; at: number; names: ReadonlySet<string> } | undefined;
+  /** What is online by its name, as the site said last, or none where it didn't answer. For this run alone. */
+  let listed: { domain: string; at: number; online?: ReadonlyMap<string, SiteProject> } | undefined;
   let listing: Promise<unknown> | undefined;
+  /** Grows with each key and each upload, so that an older answer isn't taken for how it is now. */
+  let turn = 0;
+  function forgetList() {
+    listed = undefined;
+    turn++;
+  }
+  /** An upload is online. What the site said of the others still holds. */
+  function nowOnline(domain: string, one: SiteProject) {
+    turn++;
+    listed =
+      listed?.domain === domain && listed.online
+        ? { ...listed, online: new Map(listed.online).set(one.name, one) }
+        : undefined;
+  }
   /** All projects of the site. */
   async function list() {
     const domain = held()?.domain;
-    const all = await (await connect()).list();
-    if (domain) listed = { domain, at: now(), names: new Set(all.map(({ name }) => name)) };
-    return all;
+    const mine = turn;
+    const keep = (all?: readonly SiteProject[]) => {
+      if (!domain || mine !== turn) return;
+      const online = all && new Map(all.map((one) => [one.name, one]));
+      listed = { domain, at: now(), ...(online ? { online } : {}) };
+    };
+    try {
+      const all = await (await connect()).list();
+      keep(all);
+      return all;
+    } catch (error) {
+      keep();
+      throw error;
+    }
   }
-  /** The projects that are online, or undefined without a key or an answer (PH-192). */
-  async function published() {
-    const domain = held()?.domain;
-    if (!domain) return undefined;
-    if (listed?.domain !== domain || now() - listed.at >= listMs) {
+  const recent = (at: number) => now() - at < listMs;
+  /** What is online, asked again after a minute. Undefined without a key or an answer. */
+  async function onlineNow() {
+    const isFresh = () => listed && listed.domain === held()?.domain && recent(listed.at);
+    // An upload that ended meanwhile makes the answer an old one, so it asks once more.
+    for (let n = 0; n < 2 && held() && !isFresh(); n++) {
       listing ??= list()
-        .catch(() => {
-          listed = undefined;
-        })
+        .catch(() => {})
         .finally(() => {
           listing = undefined;
         });
       await listing;
     }
-    // The key can have changed meanwhile.
-    if (!listed || listed.domain !== held()?.domain) return undefined;
-    const { names } = listed;
-    return Object.keys(places).filter((id) => {
-      const place = placeOf(id);
-      return !!place && names.has(place.name) && !!o.project(id);
-    });
+    return isFresh() ? listed?.online : undefined;
   }
+  /** The project whose files are being read for its tile. */
+  let comparing: { projectId: string; end: AbortController } | undefined;
+  let comparison: Promise<void> | undefined;
+  let closed = false;
+  /** Reads the files of each project that is online, one after the other and each once a minute at most. */
+  async function compare(online: ReadonlyMap<string, SiteProject>) {
+    for (const projectId of Object.keys(places)) {
+      const place = placeOf(projectId);
+      if (closed) return;
+      if (!place || !online.get(place.name)?.digest || !o.project(projectId)) continue;
+      // Whoever publishes it or looks at it reads them already.
+      if (running?.projectId === projectId || looks.has(projectId)) continue;
+      const had = here.get(projectId);
+      if (had && samePlace(had.place, place) && recent(had.at)) continue;
+      const end = new AbortController();
+      comparing = { projectId, end };
+      await picked(projectId, place, end.signal).catch(() => {
+        if (!end.signal.aborted) here.set(projectId, { place, at: now() });
+      });
+      comparing = undefined;
+    }
+  }
+  /**
+   * How the projects stand on the site (PH-192), or undefined without a key or an answer. A project
+   * is left out where it can be online from another computer or under another name.
+   */
+  async function published(files = false) {
+    const first = await onlineNow();
+    if (first && files) {
+      comparison ??= compare(first).finally(() => {
+        comparison = undefined;
+      });
+      await comparison;
+    }
+    // An upload or another key can have come meanwhile.
+    const domain = held()?.domain;
+    const online = listed?.domain === domain ? listed?.online : undefined;
+    if (!domain || !online) return undefined;
+    const names = new Set(
+      Object.values(places).flatMap((place) => (place.domain === domain ? [place.name] : [])),
+    );
+    const strangers = [...online.values()].filter(({ name }) => !names.has(name));
+    const stand = ({ id, title, elsewhere }: ReturnType<typeof o.all>[number]) => {
+      const place = placeOf(id);
+      const one = place && online.get(place.name);
+      if (!one) {
+        const maybe =
+          (unread && !place) ||
+          strangers.some(
+            (it) => elsewhere || it.title === friendsTitle(title) || it.name === nameFor(title),
+          );
+        return maybe ? undefined : "none";
+      }
+      const had = here.get(id);
+      const digest = had && samePlace(had.place, place) ? had.digest : undefined;
+      const older = !!digest && !!one.digest && digest !== one.digest;
+      return older || newCard(id, one) ? "behind" : "online";
+    };
+    return Object.fromEntries(
+      o.all().flatMap((project): [string, PublishStand][] => {
+        const how = stand(project);
+        return how ? [[project.id, how]] : [];
+      }),
+    );
+  }
+  /** All who ask how a project stands get one look. An upload that is under way says it already. */
   async function look(projectId: string) {
     if (running?.projectId === projectId) return;
     const had = looks.get(projectId);
@@ -344,6 +437,7 @@ export function publishingDesk(o: PublishingOptions) {
   function endLook(projectId: string) {
     looks.get(projectId)?.end.abort();
     looks.delete(projectId);
+    if (comparing?.projectId === projectId) comparing.end.abort();
   }
   /** Asks the site how a project stands, and compares it with the files here. */
   async function looksAt(projectId: string, signal: AbortSignal) {
@@ -383,6 +477,7 @@ export function publishingDesk(o: PublishingOptions) {
     }
     removed = false;
     seen.clear();
+    forgetList();
     try {
       // Something else copied meanwhile isn't Hub's to clear.
       if ((await o.clipboard.read()).trim() === text) await o.clipboard.clear();
@@ -400,6 +495,7 @@ export function publishingDesk(o: PublishingOptions) {
     running?.end.abort();
     erase();
     seen.clear();
+    forgetList();
     return undefined;
   }
 
@@ -545,19 +641,20 @@ export function publishingDesk(o: PublishingOptions) {
    * Starts an upload, and says why not when it can't. One at a time on this computer. Whoever may
    * start one may lose that while it goes on, so `may` is asked again before every request, and so
    * right before the new version goes online. The project and what the owner picked count as well.
-   * `card` is the text and the cover that the owner saw as they pressed the button. Only those are
-   * sent, and none without it (PH-191).
+   * `card` is what the owner saw of the project as they pressed the button. Only that is sent, and
+   * without it neither text nor cover (PH-191).
    */
   function start(
     projectId: string,
     by: string,
     may: () => boolean,
-    card?: PublishCard,
+    card?: ShownCard,
   ): PublishStop | undefined {
     const project = o.project(projectId);
     if (!project) return "gone";
-    const current = cardOf(project);
-    if (card && (card.about !== current.about || card.cover !== current.cover)) return "card";
+    const { title, about, cover } = cardOf(project);
+    if (card && (card.title !== title || card.about !== about || card.cover !== cover))
+      return "card";
     if (running) return "busy";
     if (!held()) return "nokey";
     const place = placeOf(projectId);
@@ -566,26 +663,30 @@ export function publishingDesk(o: PublishingOptions) {
     waiting.get(projectId)?.abort(new PublishError("busy"));
     const { online } = seen.get(projectId) ?? {};
     seen.set(projectId, online === undefined ? {} : { online });
-    const picture = card && pictureOf(project);
+    // A cover that the page couldn't show is one that the owner hasn't seen.
+    const seenCover = card && !(card.hidden && cover);
+    const picture = seenCover && pictureOf(project);
     const end = new AbortController();
     const still = () => may() && !!o.project(projectId) && samePlace(placeOf(projectId), place);
     const run = async () => {
       try {
         const files = await picked(projectId, place, end.signal);
         const to = await connect({ to: place.domain, signal: end.signal, still });
-        const about = { title: project.title, by, ...(card ? { about: card.about } : {}) };
-        let said = await to.publish(place.name, files, about, (sent, total) =>
-          Object.assign(mine, { sent, total }),
+        let said = await to.publish(
+          place.name,
+          files,
+          { title, by, ...(card ? { about } : {}) },
+          (sent, total) => Object.assign(mine, { sent, total }),
         );
-        if (listed?.domain === place.domain)
-          listed = { ...listed, names: new Set([...listed.names, place.name]) };
+        nowOnline(place.domain, said);
         // The files are online by now, whatever comes of the picture.
         let missed = false;
-        if (card && said.picture !== undefined)
+        if (seenCover && said.picture !== undefined)
           try {
             if (!picture && picture !== null) throw new PublishError("picture");
             if (said.picture !== (picture?.digest ?? null))
               said = await to.picture(place.name, picture?.bytes ?? null);
+            nowOnline(place.domain, said);
           } catch {
             missed = true;
           }
@@ -595,6 +696,7 @@ export function publishingDesk(o: PublishingOptions) {
         const ended = why(error);
         // What was online is only known where the last step wasn't sent, or was answered.
         const known = online !== undefined && ended.stopped !== "unsure";
+        if (ended.stopped === "unsure") forgetList();
         seen.set(projectId, { ...(known ? { online } : {}), ...ended });
       } finally {
         running = undefined;
@@ -615,10 +717,10 @@ export function publishingDesk(o: PublishingOptions) {
       if (projectId !== undefined && !o.project(projectId)) throw Error("Unknown project");
       let stopped: PublishStop | undefined;
       let about: string | undefined;
-      let online: string[] | undefined;
+      let online: PublishingState["published"];
       await load();
       try {
-        if (data.type === "projects") online = await published();
+        if (data.type === "projects") online = await published(data.files);
         else if (data.type === "look") await look(data.projectId);
         else if (data.type === "saveKey") stopped = await saveKey(asks);
         else if (data.type === "removeKey") stopped = await removeKey(asks);
@@ -692,7 +794,11 @@ export function publishingDesk(o: PublishingOptions) {
       return { address: addressOf(said.place), says: suggestedSays(said.place, said.asked, may) };
     },
     /** The app closes. What is online stays as it was. */
-    close: () => running?.end.abort(),
+    close() {
+      closed = true;
+      running?.end.abort();
+      comparing?.end.abort();
+    },
   };
 }
 /** What agents call. The owner's window has a channel of its own. */

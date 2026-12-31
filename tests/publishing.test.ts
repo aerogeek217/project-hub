@@ -36,6 +36,7 @@ import {
   type PublishSuggestion,
   publishLimits,
   publishStop,
+  type ShownCard,
   type SiteProject,
 } from "../packages/contracts/publishing";
 import type { ReviewLevel, ReviewSetting } from "../packages/contracts/work";
@@ -46,6 +47,7 @@ import {
   adminOf,
   askedFromTop,
   cardLine,
+  cardOf,
   choosePrompt,
   filesText,
   goodName,
@@ -224,6 +226,9 @@ type Hub = {
   standard: ReviewSetting | undefined;
   /** The covers in the catalog, by their fingerprints. */
   covers: Map<string, Buffer>;
+  projects: Project[];
+  /** The projects that other computers can have as well. */
+  synced: Set<string>;
   desk: PublishingDesk;
   asks: PublishingAsks;
   ask(input: PublishingRequest): Promise<PublishingState>;
@@ -246,6 +251,8 @@ function hub(more: More = {}): Hub {
   const h: Hub = {
     ...{ site, profile, clipboard: copied, picks: undefined, says: true, prompts: [], standard },
     covers: new Map(),
+    synced: new Set(),
+    projects,
     desk: publishingDesk({
       profile,
       vault: () => vault,
@@ -256,6 +263,7 @@ function hub(more: More = {}): Hub {
         },
       },
       project: (id) => projects.find((p) => p.id === id),
+      all: () => projects.map(({ id, title }) => ({ id, title, elsewhere: h.synced.has(id) })),
       cover: (_id, key) => h.covers.get(key)?.toString("base64") ?? null,
       review: () => h.standard,
       request: site.request,
@@ -384,6 +392,7 @@ test("a project goes online with what the owner picked, and an update sends only
     vault: () => vault,
     clipboard: { read: async () => "", clear: async () => {} },
     project: () => madeUp("boat", "My Boat"),
+    all: () => [],
     cover: () => null,
     review: () => undefined,
     request: h.site.request,
@@ -1125,6 +1134,7 @@ test("another program can't change what the owner picked", async () => {
       vault: () => vault,
       clipboard: { read: async () => "", clear: async () => {} },
       project: () => madeUp("boat", "My Boat"),
+      all: () => [],
       cover: () => null,
       review: () => undefined,
       request: h.site.request,
@@ -1648,7 +1658,7 @@ test("the owner reads what is in a suggested folder in a few words (PH-189)", ()
 
 const jpeg = readFileSync("tests/fixtures/solid.jpg");
 /** The same without what doesn't show in it. */
-const plain = Buffer.from(barePicture(jpeg).bytes);
+const plain = Buffer.from(barePicture(jpeg, false).bytes);
 const brief = [
   "# A small **boat** you can [steer](https://made-up.example/how) in the browser",
   "",
@@ -1662,10 +1672,7 @@ async function withCard(more: More = {}) {
   const h = hub({ projects, ...more });
   h.covers.set(sha(jpeg), jpeg);
   await h.ready();
-  const shown = () => ({
-    about: aboutLine(projects[0] as Project),
-    cover: projects[0]?.cover ?? null,
-  });
+  const shown = (): ShownCard => cardOf(projects[0] as Project);
   const publish = async (card = shown()) => {
     const state = await h.ask({ type: "publish", projectId: "boat", card });
     return state.sending ? h.over() : state;
@@ -1697,7 +1704,7 @@ test("the owner's Publish sends the cover and the first line of the description 
   const now = await look();
   expect(now).toMatchObject({ changed: false, newCard: true });
   expect(onlineLine(now)).toMatch(/Your files haven't changed since\.$/);
-  expect(cardLine(now)).toContain("the latest cover or description");
+  expect(cardLine(now)).toContain("the latest title, cover or description");
   h.site.asked.length = 0;
   expect(await publish()).toMatchObject({ newCard: false, online: { about: "A boat with sails" } });
   expect(h.site.asked.map(({ method }) => method)).toEqual(["POST", "POST"]);
@@ -1713,7 +1720,7 @@ test("the owner's Publish sends the cover and the first line of the description 
 
 test("only what the owner has seen goes out (PH-191)", async () => {
   const standard = { level: "delegated", coordinator: "Scout" } as const;
-  const { h, shown, publish, change, sent } = await withCard({ standard });
+  const { h, shown, publish, change, look, sent } = await withCard({ standard });
   // It changed between what the page showed and the press.
   const before = shown();
   change({ brief: "An agent wrote this just now" });
@@ -1722,10 +1729,26 @@ test("only what the owner has seen goes out (PH-191)", async () => {
   expect((await publish(before)).stopped).toBe("card");
   expect(h.site.asked.filter(({ method }) => method !== "GET")).toEqual([]);
   change({ cover: sha(jpeg) });
-  // It changes while the files are on their way: what they saw goes out.
-  h.site.onPiece = async () => change({ brief: "An agent wrote this just now" });
-  expect(await publish()).toMatchObject({ newCard: true, online: { about: first } });
+  change({ title: "An agent's title" });
+  expect((await publish(before)).stopped).toBe("card");
+  expect(h.site.online.size).toBe(0);
+  change({ title: "My Boat" });
+  // It changes while the files are on their way: what they saw goes out, also the cover, which goes last.
+  h.covers.set("0".repeat(64), Buffer.from("not what they saw"));
+  h.site.onPiece = async () =>
+    change({ title: "Late", brief: "An agent wrote this just now", cover: "0".repeat(64) });
+  expect(await publish()).toMatchObject({
+    newCard: true,
+    online: { title: "My Boat", about: first, picture: sha(plain) },
+  });
+  expect(sent()).toEqual({ about: first, picture: plain });
   h.site.onPiece = async () => {};
+  // Another title alone is said as well.
+  change({ title: "My Boat", brief, cover: sha(jpeg) });
+  expect(await look()).toMatchObject({ newCard: false });
+  change({ title: "Our Boat" });
+  expect(await look()).toMatchObject({ changed: false, newCard: true });
+  change({ title: "My Boat", brief: "An agent wrote this just now" });
 
   // An agent that may publish sends neither, and hears who does.
   write(join(dir, "dist"), { "index.html": "Two" });
@@ -1735,7 +1758,9 @@ test("only what the owner has seen goes out (PH-191)", async () => {
     newCard: true,
     online: { by: "Scout", about: first },
   });
-  expect(publishedSays(said).says).toContain("Only the owner's own Publish sends those.");
+  expect(publishedSays(said).says).toContain(
+    "Only the owner's own Publish sends the cover and description.",
+  );
   expect(sent()).toEqual({ about: first, picture: plain });
   // The page of an older window shows nothing of it, so nothing goes out either.
   await h.publish();
@@ -1743,7 +1768,7 @@ test("only what the owner has seen goes out (PH-191)", async () => {
 });
 
 test("without the picture the files are online all the same, and Hub says so (PH-191)", async () => {
-  const { h, publish, look, sent, change } = await withCard();
+  const { h, shown, publish, look, sent, change } = await withCard();
   h.site.onPicture = async () => {
     throw new TypeError("fetch failed");
   };
@@ -1759,8 +1784,19 @@ test("without the picture the files are online all the same, and Hub says so (PH
   change({ cover: "0".repeat(64) });
   expect((await publish()).stopped).toBe("picture");
   expect(sent()?.picture).toEqual(plain);
-  // The project goes while the picture is due, so that isn't sent.
+  // The key or the project goes while the picture is due, so that isn't sent.
   change({ cover: undefined } as never);
+  h.site.onFinish = async (done) => {
+    if (done) h.projects.splice(0, 1);
+  };
+  const boat = h.projects[0] as Project;
+  h.site.asked.length = 0;
+  await h.ask({ type: "publish", projectId: "boat", card: shown() });
+  await expect.poll(() => h.projects.length).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(h.site.asked.filter(({ url }) => url.endsWith("/picture"))).toEqual([]);
+  expect(sent()?.picture).toEqual(plain);
+  h.projects.unshift(boat);
   h.site.onFinish = async (done) => {
     if (done) await h.ask({ type: "removeKey" });
   };
@@ -1779,14 +1815,39 @@ test("without the picture the files are online all the same, and Hub says so (PH
   ]);
   expect(older.h.site.asked.filter(({ url }) => url.endsWith("/picture"))).toEqual([]);
   expect((await older.look()).newCard).toBeUndefined();
-  expect(onlineLine(there)).toMatch(/Nothing has changed since\.$/);
+  expect(onlineLine(there)).toMatch(/Your files haven't changed since\.$/);
   await look();
+});
+
+test("a cover that the owner couldn't see stays here, and so does the one that is online (PH-191)", async () => {
+  const { h, shown, publish, change, look, sent } = await withCard();
+  const hidden = { ...shown(), hidden: true } as const;
+  expect(await publish(hidden)).toMatchObject({ newCard: true, online: { about: first } });
+  expect(sent()).toEqual({ about: first, picture: null });
+  await publish();
+  expect(sent()?.picture).toEqual(plain);
+  // Another cover that doesn't show leaves the old one there, and it still has to be the one of the page.
+  const other = photo(2).files.jpeg;
+  h.covers.set(sha(other), other);
+  change({ cover: sha(other) });
+  expect((await publish(hidden)).stopped).toBe("card");
+  expect((await publish({ ...shown(), hidden: true })).stopped).toBeUndefined();
+  expect(sent()?.picture).toEqual(plain);
+  expect(await look()).toMatchObject({ newCard: true });
+  // Without a cover there is nothing to see, and the one online goes.
+  change({ cover: undefined } as never);
+  await publish({ ...shown(), hidden: true });
+  expect(sent()?.picture).toBeNull();
 });
 
 test("Projects hears which projects are online, from one question to the website (PH-192)", async () => {
   let now = Date.parse("2026-12-31T12:00:00.000Z");
   const h = hub({ now: () => now });
   const online = async () => (await h.ask({ type: "projects" })).published;
+  const [boatOnline, none] = [
+    { boat: "online", other: "none" },
+    { boat: "none", other: "none" },
+  ];
   const lists = () => h.site.asked.filter(({ method }) => method === "GET").length;
   // Without a key nothing is asked, and nothing is said.
   expect(await online()).toBeUndefined();
@@ -1794,31 +1855,227 @@ test("Projects hears which projects are online, from one question to the website
   await h.ready();
   h.site.asked.length = 0;
   now += 120_000;
-  expect(await online()).toEqual([]);
+  expect(await online()).toEqual(none);
   expect(lists()).toBe(1);
   // What Hub publishes itself it knows without asking again.
   await h.publish();
   h.site.asked.length = 0;
-  expect(await online()).toEqual(["boat"]);
-  expect(await online()).toEqual(["boat"]);
+  expect(await online()).toEqual(boatOnline);
+  expect(await online()).toEqual(boatOnline);
   expect(lists()).toBe(0);
   // It was deleted on the admin page. The next question comes after a minute at the earliest.
   h.site.online.delete("boat");
   now += 61_000;
-  expect(await Promise.all([online(), online()])).toEqual([[], []]);
+  expect(await Promise.all([online(), online()])).toEqual([none, none]);
   expect(lists()).toBe(1);
-  // Without an answer Hub claims nothing, and it isn't an error of the page.
-  now += 61_000;
-  h.site.offline = 100;
-  const state = await h.ask({ type: "projects" });
-  expect([state.published, state.stopped]).toEqual([undefined, undefined]);
-  h.site.offline = 0;
-  expect(await online()).toEqual([]);
+  // Without an answer Hub claims nothing, and it isn't an error of the page. That isn't asked again
+  // within the minute either.
+  for (const fails of [{ offline: 100 }, { offline: 0, revoked: true }]) {
+    now += 61_000;
+    Object.assign(h.site, fails);
+    h.site.asked.length = 0;
+    const state = await h.ask({ type: "projects" });
+    expect([state.published, state.stopped]).toEqual([undefined, undefined]);
+    for (let n = 0; n < 4; n++) expect(await online()).toBeUndefined();
+    expect(lists()).toBe(1);
+  }
+  Object.assign(h.site, { offline: 0, revoked: false });
+  // A new key is asked with at once.
+  h.clipboard = copied;
+  await h.ask({ type: "saveKey" });
+  expect(await online()).toEqual(none);
   // A project that is no longer in Hub isn't named, and neither is any after the key is gone.
   await h.publish();
-  h.says = true;
+  const boat = h.projects.shift() as Project;
+  expect(await online()).toEqual({ other: "none" });
+  h.projects.unshift(boat);
   await h.ask({ type: "removeKey" });
   expect(await online()).toBeUndefined();
+});
+
+test("a tile says nothing where the project can be online without this computer knowing (PH-192)", async () => {
+  const h = hub();
+  await h.ready();
+  const online = async () => (await h.ask({ type: "projects" })).published;
+  const there = (name: string, title: string) => {
+    const at = "2026-12-26T12:00:00.000Z";
+    const one = { name, title, at, by: "Owner", digest: null, shared: "none", files: {} } as const;
+    h.site.online.clear();
+    h.site.online.set(name, one);
+    // A new key makes Hub ask again.
+    h.clipboard = copied;
+    return h.ask({ type: "saveKey" });
+  };
+  // By its title or by the name it would get, it may be this one, published from another computer.
+  await there("a-name-of-its-own", "Other");
+  expect(await online()).toEqual({ boat: "none" });
+  await there("other", "Another title");
+  expect(await online()).toEqual({ boat: "none" });
+  // What isn't on any other computer isn't published from there.
+  await there("something", "Something else");
+  expect(await online()).toEqual({ boat: "none", other: "none" });
+  h.synced.add("other").add("boat");
+  expect(await online()).toEqual({});
+  // One that this computer published itself is no stranger.
+  await h.publish();
+  h.site.online.delete("something");
+  h.clipboard = copied;
+  await h.ask({ type: "saveKey" });
+  expect(await online()).toEqual({ boat: "online", other: "none" });
+
+  // Hub can't read what was picked, so it knows of no project whether it was published from here.
+  h.synced.clear();
+  writeFileSync(join(h.profile, placesFileName), JSON.stringify({ version: 1, sealed: "AAAA" }));
+  const next = hub();
+  next.site.online.set("boat", h.site.online.get("boat") as never);
+  expect((await next.ask({ type: "projects" })).published).toEqual({});
+});
+
+test("a tile goes by the last upload, whatever the website said before it (PH-192)", async () => {
+  const h = hub();
+  await h.ready();
+  const online = async () => (await h.ask({ type: "projects" })).published?.boat;
+  expect(await online()).toBe("none");
+  // The last step had no answer, and the website has it.
+  h.site.onFinish = async (done) => {
+    if (done) throw new TypeError("fetch failed");
+  };
+  expect((await h.publish()).stopped).toBe("unsure");
+  expect(await online()).toBe("online");
+  h.site.onFinish = async () => {};
+
+  // The answer to a question from before the upload comes after it.
+  const late = hub();
+  await late.ready();
+  const { request } = late.site;
+  let let_ = () => {};
+  let waits: Promise<void> | undefined;
+  const slow = hub({
+    request: (async (input, init) => {
+      const reply = await request(input, init);
+      if (init?.method === "GET" && waits) {
+        const until = waits;
+        waits = undefined;
+        await until;
+      }
+      return reply;
+    }) as typeof fetch,
+  });
+  await slow.ready();
+  waits = new Promise((resolve) => {
+    let_ = resolve;
+  });
+  const asked = slow.ask({ type: "projects" });
+  await expect.poll(() => !waits).toBe(true);
+  await slow.publish();
+  let_();
+  expect((await asked).published?.boat).toBe("online");
+
+  // Another key came while the website was asked, so its answer is no answer any more.
+  waits = new Promise((resolve) => {
+    let_ = resolve;
+  });
+  slow.clipboard = copied;
+  await slow.ask({ type: "saveKey" });
+  const before = slow.ask({ type: "projects" });
+  await expect.poll(() => !waits).toBe(true);
+  slow.clipboard = `hubsite_publish.another.example_${secret}`;
+  await slow.ask({ type: "saveKey" });
+  let_();
+  expect((await before).published?.boat).not.toBe("online");
+});
+
+test("a tile says when the website has an older version (PH-192)", async () => {
+  let now = Date.parse("2026-12-31T12:00:00.000Z");
+  const reads: string[] = [];
+  const { h, publish, change } = await withCard({
+    now: () => now,
+    read: (place, signal) => {
+      reads.push(place.path);
+      return readPlace(place, signal);
+    },
+  });
+  const tile = async (files?: true) =>
+    (await h.ask({ type: "projects", ...(files ? { files } : {}) })).published?.boat;
+  await publish();
+  reads.length = 0;
+  expect(await tile(true)).toBe("online");
+  // The upload has just read them.
+  expect(reads).toEqual([]);
+  const at = join(dir, "dist");
+  write(at, { "index.html": "Two" });
+  now += 61_000;
+  // Without the files it says what it knew, and then it reads them once a minute at most.
+  expect(await tile()).toBe("online");
+  expect(reads).toEqual([]);
+  expect(await Promise.all([tile(true), tile(true)])).toEqual(["behind", "behind"]);
+  expect(await tile(true)).toBe("behind");
+  expect(await tile()).toBe("behind");
+  expect(reads).toHaveLength(1);
+  await publish();
+  expect(await tile()).toBe("online");
+
+  // Another title, description or cover counts as well.
+  change({ brief: "A boat with sails" });
+  expect(await tile()).toBe("behind");
+  change({ brief, title: "Our Boat" });
+  expect(await tile()).toBe("behind");
+  change({ title: "My Boat", cover: undefined } as never);
+  expect(await tile()).toBe("behind");
+  change({ cover: sha(jpeg) });
+  expect(await tile()).toBe("online");
+
+  // Files that can't be read say nothing about the website.
+  rmSync(at, { recursive: true });
+  now += 61_000;
+  expect(await tile(true)).toBe("online");
+  // Nothing is read for a project that isn't online, and nothing without an answer.
+  write(at, { "index.html": "Three" });
+  h.site.online.clear();
+  now += 61_000;
+  reads.length = 0;
+  expect(await tile(true)).toBe("none");
+  h.site.offline = 1;
+  now += 61_000;
+  expect(await tile(true)).toBeUndefined();
+  expect(reads).toEqual([]);
+});
+
+test("reading for the tiles never holds up a publishing, and ends with Hub (PH-192)", async () => {
+  let now = Date.parse("2026-12-31T12:00:00.000Z");
+  let stuck = false;
+  const ends: string[] = [];
+  const h = hub({
+    now: () => now,
+    read: async (place, signal) => {
+      if (stuck)
+        await new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => {
+            ends.push("ended");
+            reject(signal.reason);
+          });
+        });
+      return readPlace(place, signal);
+    },
+  });
+  await h.ready();
+  await h.publish();
+  now += 61_000;
+  stuck = true;
+  const tiles = h.ask({ type: "projects", files: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  stuck = false;
+  write(join(dir, "dist"), { "index.html": "Two" });
+  expect(await h.publish()).toMatchObject({ changed: false });
+  expect((await tiles).published?.boat).toBe("online");
+  expect(ends).toEqual(["ended"]);
+  now += 61_000;
+  stuck = true;
+  const last = h.ask({ type: "projects", files: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  h.desk.close();
+  await last;
+  expect(ends).toEqual(["ended", "ended"]);
 });
 
 test("what a photo says about itself stays here (PH-191)", async () => {
@@ -1831,6 +2088,9 @@ test("what a photo says about itself stays here (PH-191)", async () => {
   const picture = sent()?.picture as Buffer;
   expect(secrets.filter((one) => picture.includes(one))).toEqual([]);
   expect(picture.length).toBeGreaterThan(100);
+  // Nor does it say which file it was made from.
+  expect(picture.includes("Project Hub")).toBe(false);
+  expect(picture.includes(sha(taken))).toBe(false);
   // It's another file than the one here, and Hub knows it for the same cover.
   expect(sha(picture)).not.toBe(sha(taken));
   expect(await look()).toMatchObject({ newCard: false });
@@ -1838,6 +2098,7 @@ test("what a photo says about itself stays here (PH-191)", async () => {
 
 test("the text for the website is one line of plain words that fits (PH-191)", () => {
   const line = (text: string) => aboutLine({ brief: text });
+  expect(cardOf({ title: "My\nBoat ", brief: "" }).title).toBe("My Boat");
   expect(line(brief)).toBe(first);
   expect(line("")).toBe("");
   expect(line("<!-- for agents only -->\n\n> Sails\u200b by\titself\nand more")).toBe(
@@ -1907,5 +2168,8 @@ test("names, keys and words", () => {
   expect(onlineLine(state, now)).toMatch(
     /^Published .*26.* by Scout\. Your files have changed since\.$/,
   );
-  expect(sharedLine(state)).toBe("Its link is stopped, so nobody can open it.");
+  // The website's list of projects can open it all the same, so Hub doesn't say that nobody can.
+  expect(sharedLine(state)).toBe("Its own link is stopped.");
+  const none = { ...state, online: { ...online, shared: "none" } } as const;
+  expect(sharedLine(none)).toBe("It has no link of its own.");
 });

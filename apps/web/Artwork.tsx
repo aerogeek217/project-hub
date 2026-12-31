@@ -62,21 +62,28 @@ const isSample = (id?: string) => demo && samples.some((p) => p.id === id);
 export const hasCover = ({ id, cover }: { id: string; cover?: string | undefined }) =>
   !!cover || isSample(id);
 
+/** Whether a cover shows: it is still loading, one can see it, or there is none that Hub can show. */
+export type CoverIs = "waits" | "shown" | "none";
+
 /** The cover of a project, or its initials in its own color where it has none (B235). */
 export function Artwork({
   id,
   title,
   cover,
   draft,
+  told,
 }: {
   id?: string;
   title: string;
   cover?: string;
   draft?: DraftCover;
+  /** Hears whether the cover shows. */
+  told?: (is: CoverIs) => void;
 }) {
   /** What Hub has of the cover, which can be nothing. */
   const [image, setImage] = useState<{ digest: string; jpeg?: string | null | undefined }>();
   const [failed, setFailed] = useState("");
+  const [loaded, setLoaded] = useState("");
   useEffect(() => {
     let active = true;
     if (id && cover && !draft)
@@ -94,6 +101,9 @@ export function Artwork({
   const waits = !!id && !!cover && !draft && image?.digest !== cover;
   const sample = isSample(id);
   const src = jpeg ? `data:image/jpeg;base64,${jpeg}` : sample && !cover ? `./${id}.svg` : "";
+  const shows = !!src && src !== failed;
+  const is: CoverIs = shows ? (src === loaded ? "shown" : "waits") : waits ? "waits" : "none";
+  useEffect(() => told?.(is), [is, told]);
   const initials = title
     .trim()
     .split(/\s+/)
@@ -107,8 +117,14 @@ export function Artwork({
       aria-hidden="true"
       style={id ? ({ "--own": projectColor(id) } as CSSProperties) : undefined}
     >
-      {src && src !== failed ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
+      {shows ? (
+        <img
+          src={src}
+          alt=""
+          draggable={false}
+          onLoad={() => setLoaded(src)}
+          onError={() => setFailed(src)}
+        />
       ) : (
         !waits && <bdi className="monogram">{initials || "+"}</bdi>
       )}

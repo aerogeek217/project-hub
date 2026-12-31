@@ -69,15 +69,16 @@ button.project-card-note:hover{text-decoration:underline}
 /* Where both don't fit, the second goes below, so that no word is cut. */
 .card-marks{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0}
 .card-marks:empty{display:none}
-/* Gray says no, and a color yes: green for sync, blue for the website. The icon and the words say it too. */
+/* Gray says no, and a color yes: green for sync, blue for the website, and amber for what the owner
+   may want to do something about. The icon and the words say it too. */
 .card-mark{display:inline-flex;align-items:center;gap:6px;min-width:0;color:#5f6b66}
 .card-mark>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-mark svg{flex:none}
 .publish-mark{flex:none}
 .sync-mark[data-on]{color:#1b6b55}
 .publish-mark[data-on]{color:#1f4f8f}
-.sync-mark[data-tone=wait]{font-weight:600;color:#7a4600}
-.sync-mark[data-tone=wait] svg{color:#8a5a00}
+.card-mark[data-tone=wait]{font-weight:600;color:#7a4600}
+.card-mark[data-tone=wait] svg{color:#8a5a00}
 
 /* By hand: a card is dragged, or goes on by the buttons on its cover (B235). */
 .project-card[draggable=true] [data-pick]{cursor:grab}

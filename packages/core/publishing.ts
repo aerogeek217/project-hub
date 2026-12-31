@@ -34,8 +34,11 @@ export function aboutLine(project: Pick<Project, "brief">) {
   const word = cut.lastIndexOf(" ");
   return word > most / 2 ? `${cut.slice(0, word).replace(/[\s,;:.–—-]+$/u, "")}…` : cut;
 }
+/** The title as the website takes it. */
+export const friendsTitle = (title: string) => plainLine(title, publishLimits.title);
 /** What friends see of the project in the website's list. */
-export const cardOf = (project: Pick<Project, "brief" | "cover">): PublishCard => ({
+export const cardOf = (project: Pick<Project, "title" | "brief" | "cover">): PublishCard => ({
+  title: friendsTitle(project.title),
   about: aboutLine(project),
   cover: project.cover ?? null,
 });
@@ -261,8 +264,8 @@ export function choosePrompt(
       unsure &&
         `Something may be missing there. ${fileNamed(unsure.path)} mentions ${fileNamed(unsure.file)}, and a browser may look for that at the top of your website instead of in this project. Try it yourself before you send the link.`,
       there
-        ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
-        : "Nobody can open it until you create a link for it on the site's admin page.",
+        ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. Who can open it stays the same.`
+        : "Nobody can open it until you share it on the site's admin page.",
       before && addressOf(before) !== addressOf(place)
         ? `The version at ${addressOf(before)} stays online until you remove it on the admin page.`
         : undefined,
@@ -301,7 +304,7 @@ export const publishStops: Record<PublishStop, string> = {
     "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
   changed:
     "Something about publishing this project changed in the meantime, so nothing was saved. Try again.",
-  card: "The description or cover has just changed. Look at what friends will see, then press Publish again.",
+  card: "The title, description or cover has changed. Look at what friends will see, then press Publish again.",
   picture:
     "The files are online, but Hub couldn't send the cover. Press Publish to try again. If that doesn't help, choose the cover again.",
   source:
@@ -334,22 +337,21 @@ export function onlineLine({ online, changed, newCard }: PublishingState, now?: 
   return [
     `Published ${day(online.at, now)}${byWhom(online.by)}.`,
     changed && "Your files have changed since.",
+    // Of a website from before nobody knows whether it has the rest.
     changed === false &&
-      (newCard ? "Your files haven't changed since." : "Nothing has changed since."),
+      (newCard === false ? "Nothing has changed since." : "Your files haven't changed since."),
   ]
     .filter(Boolean)
     .join(" ");
 }
 /** What the list of projects there doesn't show yet (PH-191). */
 export const cardLine = ({ newCard }: PublishingState) =>
-  newCard ? "Your website doesn't have the latest cover or description yet." : undefined;
-/** Who can open it. */
+  newCard ? "Your website doesn't have the latest title, cover or description yet." : undefined;
+/** What Hub knows of its link. Without one it can still be open from the website's list of projects. */
 export function sharedLine({ online }: PublishingState) {
   if (!online) return undefined;
   if (online.shared === "on") return "Anyone with the link can open it.";
-  return online.shared === "off"
-    ? "Its link is stopped, so nobody can open it."
-    : "It has no link yet, so nobody can open it.";
+  return online.shared === "off" ? "Its own link is stopped." : "It has no link of its own.";
 }
 /** Beside the closed fold, from what is known without asking the site. */
 export const foldNote = ({ place, online }: PublishingState, now?: number) =>
@@ -401,7 +403,7 @@ export function publishedSays(state: PublishingState) {
             onlineLine(state),
             sharedLine(state),
             cardLine(state),
-            state.newCard && "Only the owner's own Publish sends those.",
+            state.newCard && "Only the owner's own Publish sends the cover and description.",
           ]
             .filter(Boolean)
             .join(" ")),

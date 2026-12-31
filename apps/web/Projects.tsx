@@ -336,7 +336,7 @@ export function Projects(props: Props) {
             // What it stands under says it already, unless it has another one by now.
             status={project.status !== (group ?? shelf.status)}
             lost={placesWords(project, health)}
-            published={published?.has(project.id)}
+            published={published?.[project.id]}
             ticked={ticked?.has(project.id)}
             select={() => select(project.id)}
             open={() => !card.gone && open(project)}

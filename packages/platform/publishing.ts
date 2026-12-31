@@ -361,7 +361,8 @@ export function site(o: SiteOptions) {
       if (failed) throw failed;
       // The site takes one line of each. Without a text it keeps the one it has.
       const about = {
-        ...{ title: plainLine(title, 160) || name, by: plainLine(by, 80) || "Agent" },
+        ...{ title: plainLine(title, publishLimits.title) || name },
+        by: plainLine(by, 80) || "Agent",
         ...(text === undefined ? {} : { about: text }),
       };
       return finish(`/${name}/${begun.version}`, JSON.stringify(about));
