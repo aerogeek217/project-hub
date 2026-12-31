@@ -599,7 +599,7 @@ for (const width of [1280, 390])
     const use = box.getByRole("button", { name: "Use link…" });
     for (const [text, says] of [
       ["", "Enter the full web address"],
-      ["http://made-up-games.example/boat", "It has to start with https://"],
+      ["http://made-up-games.example/boat", "start with https://"],
       [`https://${domain}/p/abc`, "That address is on your own website."],
     ] as const) {
       await link.fill(text);
