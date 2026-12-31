@@ -19,7 +19,13 @@ const closers: (() => void)[] = [];
 afterEach(() => {
   for (const close of closers.splice(0).reverse()) close();
 });
-const soon = () => new Promise((done) => setTimeout(done, 40));
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Long enough that a window which shouldn't open would have. */
+const settled = () => pause(60);
+/** Waits for it however busy the computer is, and the test's own time ends it. */
+const until = async (so: () => unknown) => {
+  while (!so()) await pause(5);
+};
 
 /** Hub with stand-ins for its windows, which stay open until the test answers them. */
 async function desk() {
@@ -102,14 +108,23 @@ async function desk() {
   const waits = () => gate.list().map(({ project, message }) => [project, message]);
   const request = (project: string | null) =>
     gate.list().find((one) => one.project === project)?.id ?? "";
-  /** What the owner answers in the window that is open. */
+  /** Waits until so many requests are in the Inbox. */
+  const inbox = (count: number) => until(() => gate.list().length === count);
+  /** Presses the button in the Inbox, and waits for the window. */
+  const allow = async (project: string | null) => {
+    await until(() => request(project));
+    const said = gate.approve(request(project));
+    await until(() => open.length);
+    return { said };
+  };
+  /** What the owner answers in the window that is open, once it is. */
   const answer = async (said: unknown) => {
+    await until(() => open.length);
     open[0]?.answer(said);
-    await soon();
   };
   return {
     ...{ root, store, sessions, gate, clock, open, opened, add, git, links, attach, agent },
-    ...{ window, waits, request, answer },
+    ...{ window, waits, request, inbox, allow, answer },
   };
 }
 
@@ -121,7 +136,8 @@ test("two agents that need a repository wait in the Inbox, each with its project
   const [one, two] = [await d.agent("Builder"), await d.agent("Fixer")];
   const first = one.send("manageLocation", d.attach(synth));
   const second = two.send("manageLocation", d.attach(shelf));
-  await soon();
+  await d.inbox(2);
+  await settled();
   // No window opens by itself.
   expect(d.opened).toEqual([]);
   expect(d.waits().sort()).toEqual([
@@ -131,12 +147,12 @@ test("two agents that need a repository wait in the Inbox, each with its project
   expect(d.gate.list().map(({ choose }) => choose)).toEqual([true, true]);
 
   // A yes to one opens one window, which says for which project.
-  const yes = d.gate.approve(d.request("Synth"));
-  await soon();
+  const { said: yes } = await d.allow("Synth");
   expect(d.opened).toEqual(["“Builder” asks: Choose a Git repository for “Synth”"]);
   await d.answer(path);
   expect(await yes).toBe("approved");
   // Then Hub shows what they chose, without another round through the Inbox.
+  await until(() => d.open.length);
   expect(d.open.map(({ title }) => title)).toEqual([
     "“Builder” asks: Link this Git repository to “Synth”?",
   ]);
@@ -159,10 +175,11 @@ test("when the owner adds one themselves, the window opens at once", async () =>
   const id = d.add("Synth");
   const path = d.git("synth");
   const done = d.window(d.attach(id));
-  await soon();
+  await until(() => d.open.length);
   expect(d.waits()).toEqual([]);
   expect(d.opened).toEqual(["Choose a Git repository for “Synth”"]);
   await d.answer(path);
+  await until(() => d.open.length);
   expect(d.open.map(({ title }) => title)).toEqual(["Link this Git repository to “Synth”?"]);
   await d.answer(1);
   expect(await done).toMatchObject({ ok: true });
@@ -170,7 +187,7 @@ test("when the owner adds one themselves, the window opens at once", async () =>
   const { id: locationId = "" } = d.store.get(id)?.locations[0] ?? {};
   const at = { projectId: id, expectedRevision: d.store.get(id)?.revision };
   const again = d.window({ action: "relink", ...at, locationId });
-  await soon();
+  await until(() => d.open.length);
   expect(d.open.map(({ title }) => title)).toEqual(["Choose another Git repository for “Synth”"]);
   await d.answer(undefined);
   expect(await again).toMatchObject({ ok: false, reason: "cancelled" });
@@ -181,7 +198,6 @@ test("a window that they close leaves the request in the Inbox, and it says what
   const id = d.add("Synth");
   const [old, other] = [d.git("old"), d.git("other")];
   const own = d.window(d.attach(id));
-  await soon();
   await d.answer(old);
   await d.answer(1);
   await own;
@@ -189,16 +205,14 @@ test("a window that they close leaves the request in the Inbox, and it says what
   const agent = await d.agent("Builder");
   const at = { projectId: id, expectedRevision: d.store.get(id)?.revision };
   const reply = agent.send("manageLocation", { action: "relink", ...at, locationId });
-  await soon();
+  await d.inbox(1);
   expect(d.gate.list()[0]?.detail).toContain(`Linked now\n${old}\n`);
-  let said = d.gate.approve(d.request("Synth"));
-  await soon();
+  const { said: closed } = await d.allow("Synth");
   await d.answer(undefined);
-  expect(await said).toBe("cancelled");
+  expect(await closed).toBe("cancelled");
   expect(d.waits()).toEqual([["Synth", "Choose another Git repository for “Synth”"]]);
   // The second time they choose one, and then say no to what Hub shows.
-  said = d.gate.approve(d.request("Synth"));
-  await soon();
+  const { said } = await d.allow("Synth");
   await d.answer(other);
   expect(await said).toBe("approved");
   await d.answer(0);
@@ -212,7 +226,7 @@ test("nothing opens for an agent that was paused or lost its access, or once the
   const [synth, shelf, lamp] = [d.add("Synth"), d.add("Shelf"), d.add("Lamp")];
   const agent = await d.agent("Builder");
   const late = agent.send("manageLocation", d.attach(synth));
-  await soon();
+  await d.inbox(1);
   const id = d.request("Synth");
   d.clock.now += 11 * 60_000;
   expect(await d.gate.approve(id)).toBe("gone");
@@ -220,9 +234,7 @@ test("nothing opens for an agent that was paused or lost its access, or once the
 
   // Paused while the window is open: what they chose is not used.
   const paused = agent.send("manageLocation", d.attach(shelf));
-  await soon();
-  const said = d.gate.approve(d.request("Shelf"));
-  await soon();
+  const { said } = await d.allow("Shelf");
   d.sessions.pause(true);
   await d.answer(d.git("shelf"));
   expect(await said).toBe("gone");
@@ -231,21 +243,19 @@ test("nothing opens for an agent that was paused or lost its access, or once the
 
   // Paused after it, before Hub asks whether that is the right one.
   const between = agent.send("manageLocation", d.attach(lamp));
-  await soon();
-  const chosen = d.gate.approve(d.request("Lamp"));
-  await soon();
+  const { said: chosen } = await d.allow("Lamp");
   const path = d.git("lamp");
-  d.open[0]?.answer(path);
+  await d.answer(path);
   await chosen;
   d.sessions.pause(true);
-  await soon();
+  await settled();
   expect(d.open).toEqual([]);
   expect(await between).toMatchObject({ ok: false, reason: "paused" });
   d.sessions.pause(false);
 
   // Its access has ended.
   void agent.send("manageLocation", d.attach(synth)).catch(() => {});
-  await soon();
+  await d.inbox(1);
   const revoked = d.request("Synth");
   d.sessions.close(agent.id);
   expect(await d.gate.approve(revoked)).toBe("gone");
@@ -259,15 +269,13 @@ test("what changed while the request waited isn't linked twice, and Hub doesn't 
   const path = d.git("synth");
   const agent = await d.agent("Builder");
   const reply = agent.send("manageLocation", d.attach(id));
-  await soon();
+  await d.inbox(1);
   // The owner links it themselves in the meantime.
   const own = d.window(d.attach(id));
-  await soon();
   await d.answer(path);
   await d.answer(1);
   await own;
-  const said = d.gate.approve(d.request("Synth"));
-  await soon();
+  const { said } = await d.allow("Synth");
   await d.answer(path);
   expect(await said).toBe("approved");
   expect(await reply).toMatchObject({ ok: false, reason: "conflict" });
@@ -280,7 +288,8 @@ test("an agent's scan waits in the Inbox and holds up nobody else's", async () =
   const [one, two] = [await d.agent("Builder"), await d.agent("Fixer")];
   const first = one.send("discover", { action: "scan" });
   const second = two.send("discover", { action: "scan" });
-  await soon();
+  await d.inbox(2);
+  await settled();
   expect(d.opened).toEqual([]);
   const title = "Choose a folder to scan, up to ten levels deep";
   expect(d.waits()).toEqual([
@@ -289,13 +298,13 @@ test("an agent's scan waits in the Inbox and holds up nobody else's", async () =
   ]);
   // The owner's own opens at once, although two wait.
   const own = d.window({ action: "scan" }, "discover");
-  await soon();
+  await until(() => d.open.length);
   expect(d.opened).toEqual([title]);
   await d.answer(d.root);
   expect(await own).toMatchObject({ kind: "scan" });
   const [a, b] = d.gate.list();
   const said = d.gate.approve(a?.id ?? "");
-  await soon();
+  await until(() => d.open.length);
   expect(d.open.map((window) => window.title)).toEqual([`“Builder” asks: ${title}`]);
   await d.answer(d.root);
   expect(await said).toBe("approved");
@@ -311,14 +320,15 @@ test("a program for a shortcut waits in the Inbox too, and the owner's list goes
   writeFileSync(path, "mock");
   const agent = await d.agent("Builder");
   const reply = agent.send("shortcut", { type: "add" });
-  await soon();
+  await d.inbox(1);
+  await settled();
   expect(d.opened).toEqual([]);
   expect(d.waits()).toEqual([[null, "Choose a program you trust"]]);
   expect(await d.window({ type: "list" }, "shortcut")).toEqual({ status: "ok", items: [] });
-  const said = d.gate.approve(d.request(null));
-  await soon();
+  const { said } = await d.allow(null);
   await d.answer(path);
   expect(await said).toBe("approved");
+  await until(() => d.open.length);
   expect(d.opened).toEqual([
     "“Builder” asks: Choose a program you trust",
     "“Builder” asks: Keep this program as a shortcut?",
@@ -332,7 +342,7 @@ test("a program for a shortcut waits in the Inbox too, and the owner's list goes
     ...{ type: "open", id: items[0]?.id, projectId: id },
     revision: d.store.get(id)?.revision,
   });
-  await soon();
+  await d.inbox(1);
   expect(d.waits()).toEqual([["Synth", "Open this program now?"]]);
   d.gate.deny(d.request("Synth"));
   expect(await opens).toMatchObject({ ok: false, reason: "denied" });
@@ -354,7 +364,7 @@ test("windows open one at a time, also after one that failed", async () => {
     throw Error("It didn't open");
   });
   const third = turn(async () => seen.push("third"));
-  await soon();
+  await settled();
   expect(seen).toEqual(["first"]);
   close();
   await first;
