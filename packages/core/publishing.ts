@@ -361,7 +361,7 @@ export const publishStops: Record<PublishStop, string> = {
   unset: "The owner hasn't chosen what to publish yet.",
   name: "Use lowercase letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are reserved.",
   taken: "Another project in Hub already uses this address. Choose a different one.",
-  link: "Enter the full web address of the download, such as https://example.com/my-game. It has to start with https:// and can't have a user name or password in it.",
+  link: "Enter the full web address of the download, such as https://example.com/my-game. It has to be on a website your friends can open, start with https:// and have no user name or password in it.",
   ownsite:
     "That address is on your own website. Enter the address on the other website, where people download it.",
   otherlink:
@@ -445,6 +445,8 @@ export function sharedLine({ online }: PublishingState) {
 export function overLine(title: string, ended: PublishingState["ended"]) {
   if (!ended)
     return `Hub lost track of publishing ${titled(title)}. Choose Publish… to see whether it's online.`;
+  if (ended.stopped === "gone")
+    return `${titled(title)} isn't in Hub any more, so Hub stopped publishing it. What is on your website stays there.`;
   return ended.stopped
     ? `Publishing ${titled(title)}: ${stopLine(ended)}`
     : `${titled(title)} is published.`;

@@ -64,7 +64,12 @@ async function sayOnceOver(
     // It never began, and this says why.
     if (first?.stopped && !first.sending) return first;
     for (let misses = 0; misses < missesMost && goesOn.get(id) === mine; ) {
-      const now = await publishing({ type: "status", projectId: id }).catch(() => undefined);
+      let isGone = false;
+      const now = await publishing({ type: "status", projectId: id }).catch((error: unknown) => {
+        isGone = String(error).includes("Unknown project");
+        return undefined;
+      });
+      if (isGone) return { stopped: "gone" };
       if (now && !now.sending) return now.ended;
       misses = now ? 0 : misses + 1;
       await new Promise((resolve) => setTimeout(resolve, everyMs));

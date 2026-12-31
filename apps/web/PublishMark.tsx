@@ -93,7 +93,13 @@ export function PublishMark({ stand, open }: { stand: PublishStand; open?: () =>
       <span>{words[stand]}</span>
     </>
   );
-  if (!open) return <span {...look}>{says}</span>;
+  // In a narrow window the words beside Publish… aren't there, so the globe says them too.
+  if (!open)
+    return (
+      <span {...look} title={words[stand]}>
+        {says}
+      </span>
+    );
   return (
     <button
       type="button"

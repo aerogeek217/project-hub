@@ -379,7 +379,8 @@ export function publishingDesk(o: PublishingOptions) {
     const files = await reads(projectId, place, signal);
     if (files.installers !== !!place.installers) throw new PublishError("switched");
     const { digest } = files;
-    here.set(projectId, { place, at: now(), digest });
+    // The owner can have chosen something else while this was being read, and that is what counts.
+    if (samePlace(placeOf(projectId), place)) here.set(projectId, { place, at: now(), digest });
     return { digest, files };
   }
   /** The files of each project as they were read last. Without a fingerprint they couldn't be. */
@@ -834,6 +835,8 @@ export function publishingDesk(o: PublishingOptions) {
     may: () => boolean,
     card?: ShownCard,
   ): PublishStop | undefined {
+    // What came of an earlier one says nothing about this one, also where this one doesn't begin.
+    if (running?.projectId !== projectId) ended.delete(projectId);
     const project = o.project(projectId);
     if (!project) return "gone";
     const { title, about, cover } = cardOf(project);
@@ -847,7 +850,6 @@ export function publishingDesk(o: PublishingOptions) {
     waiting.get(projectId)?.abort(new PublishError("busy"));
     const { online } = seen.get(projectId) ?? {};
     seen.set(projectId, online === undefined ? {} : { online });
-    ended.delete(projectId);
     /** What the window says. The owner can have chosen something else while this was on its way. */
     const says = (what: Seen) => {
       const { stopped, about, online } = what;

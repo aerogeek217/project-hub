@@ -2,11 +2,13 @@
 .project-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;min-width:0}
 /* In the head of the issues each part goes where there is room. */
 .issues-top>.project-top{display:contents}
-/* From 960 pixels up all of it is on one line, the same one in every view (B244). The name gives way,
+/* The head goes by the room it has in sight. Where an issue lies over the page, that ends at the issue. */
+.issues-page:not(.epic-page)>.issues-head{container:issues-head/inline-size}
+@media(min-width:1200px){#root:has(>.issue-panel:not([data-beside],[data-wide])) .issues-page:not(.epic-page)>.issues-head{padding-right:calc(var(--panel-now) + 20px)}}
+/* From 920 pixels up all of it is on one line, the same one in every view (B244). The name gives way,
    since the bar above has it too. In a narrower one what is as usual goes without its words. */
-@container issues (min-width:960px){
+@container issues-head (min-width:920px){
 .issues-top:has(>.project-top){flex-wrap:nowrap}
-.issues-top:has(>.project-top)>.crumbs{flex:0 1 auto}
 .issues-top:has(>.project-top)>.crumbs :is(ol,h1){flex-wrap:nowrap;white-space:nowrap}
 .issues-top:has(>.project-top)>.crumbs h1{overflow:hidden;text-overflow:ellipsis}
 .issues-top:has(>.project-top)>.crumbs>:is(.back,.text-link),.issues-top:has(>.project-top)>.crumbs li:not(:last-child){flex:none;white-space:nowrap}
@@ -15,24 +17,26 @@
 .project-top :is(.approval-box,.sync-switch){flex:none}
 .project-top>*>:is(.approval-except,.sync-beside){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
-@container issues (min-width:960px) and (max-width:1279px){
+@container issues-head (min-width:920px) and (max-width:1239px){
 .issues-top:has(>.project-top){column-gap:12px}
 .issues-top:has(>.project-top)>nav button{padding:0 9px}
 .issues-top:has(>.project-top)>.crumbs li:not(:last-child){display:none}
 .issues-top:has(>.project-top)>.crumbs li:last-child::before{content:none}
 .project-top>.publish-top .publish-mark span,.project-top>.sync>.sync-beside:not([data-tone]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
-@container issues (min-width:960px) and (max-width:1059px){
+@container issues-head (min-width:920px) and (max-width:1019px){
 .project-top>.approval>.top-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
-/* With an issue open beside the list there is room for the name and the views. The line is as high as
-   before, so no row moves. */
-@container issues (max-width:959px){
-#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top){flex-wrap:nowrap}
-#root:has(>.issue-panel[data-beside]) .issues-top>.project-top,#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs :is(li:not(:last-child),nav+.text-link){display:none}
-#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs li:last-child::before{content:none}
-#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs{flex:0 1 auto}
-#root:has(>.issue-panel[data-beside]) .issues-top:has(>.project-top)>.crumbs h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* With an issue open there can be room for only the name and the views. The line is as high as before,
+   so no row moves. */
+@media(min-width:1200px){
+@container issues-head (max-width:919px){
+#root:has(>.issue-panel) .issues-top:has(>.project-top){flex-wrap:nowrap;column-gap:12px}
+#root:has(>.issue-panel) .issues-top:has(>.project-top)>nav button{padding:0 9px}
+#root:has(>.issue-panel) .issues-top>.project-top,#root:has(>.issue-panel) .issues-top:has(>.project-top)>.crumbs :is(li:not(:last-child),nav+.text-link){display:none}
+#root:has(>.issue-panel) .issues-top:has(>.project-top)>.crumbs li:last-child::before{content:none}
+#root:has(>.issue-panel) .issues-top:has(>.project-top)>.crumbs h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
 }
 .top-label{flex:none;font-size:14px;font-weight:600;color:#17221f}
 .approval{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;min-width:0}
@@ -114,8 +118,9 @@
 .sync-dialog legend{margin-bottom:8px;padding:0;font-size:14px;font-weight:650;color:#324942}
 .sync-dialog label{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:0;border:0;background:none;font-size:14px;color:#17221f}
 .sync-dialog input{width:16px;height:16px;flex:none;margin:0;accent-color:#1b6b55}
-/* With these in its first line the head of the issues has no place to keep for what is new. It stands
-   on the line below, as in a narrow window. */
-.issues-top:has(>.project-top)>[role=status]{position:absolute;right:20px;bottom:-14px;z-index:1}
+/* In its first line the head of the issues has no place to keep for what is new. It stands on the line
+   below, as in a narrow window. */
+@media(min-width:900px){.issues-top>[role=status]{position:absolute;right:20px;bottom:-14px;z-index:1}}
+@media(min-width:1200px){#root:has(>.issue-panel:not([data-beside],[data-wide])) .issues-top>[role=status]{right:calc(var(--panel-now) + 20px)}}
 @media(max-width:650px){.project-top{display:contents}.popup.approval-menu{position-anchor:auto;top:calc(100% + 6px);left:0;width:min(350px,calc(100vw - 48px));position-try-fallbacks:none}}
 @media(prefers-reduced-motion:reduce){.sync-switch,.sync-switch::after,.how-far progress::-webkit-progress-value{transition:none}}

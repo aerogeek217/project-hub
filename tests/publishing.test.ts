@@ -2313,6 +2313,13 @@ test("what came of an upload is known until the next one, whatever happens meanw
   h.site.declines = false;
   const done = await h.publish();
   expect([done.ended, lastLine(done)]).toEqual([{}, undefined]);
+  // The next one doesn't begin, so the one before says nothing about it.
+  const card = { title: "Another", about: "", cover: null };
+  const next = await h.ask({ type: "publish", projectId: "boat", card });
+  expect(next).toMatchObject({ stopped: "card" });
+  const { ended } = await ask("status");
+  expect(ended).toBeUndefined();
+  expect(overLine("My Boat", ended)).toContain("lost track");
   // The website has all of it by now, so nothing has to be tried again.
   h.site.onFinish = async (done) => {
     if (done) throw new TypeError("fetch failed");
@@ -2322,6 +2329,39 @@ test("what came of an upload is known until the next one, whatever happens meanw
   h.site.onFinish = async () => {};
   await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
   expect((await ask("status")).ended).toBeUndefined();
+});
+
+test("a link that was chosen while the files are read isn't taken for what is online (PH-200)", async () => {
+  let reads = () => {};
+  let go = Promise.resolve();
+  const h = hub({
+    read: async (place, signal) => {
+      reads();
+      await go;
+      return readPlace(place, signal);
+    },
+  });
+  await h.ready();
+  await h.publish();
+  await h.tiles();
+  // The same files again, for a coordinator say. They are read, and the owner says yes to a link.
+  const isReading = new Promise<void>((resolve) => {
+    reads = resolve;
+  });
+  let let_ = () => {};
+  go = new Promise((resolve) => {
+    let_ = resolve;
+  });
+  await h.ask({ type: "publish", projectId: "boat" });
+  await isReading;
+  await h.ask({ type: "link", projectId: "boat", url: game, name: "boat" });
+  let_();
+  const state = await h.over();
+  expect(h.site.online.get("boat")?.elsewhere ?? null).toBeNull();
+  expect(state).toMatchObject({ place: { kind: "link" }, changed: true });
+  expect(onlineLine(state)).toMatch(/You've chosen something else to publish since\.$/);
+  const tiles = await h.ask({ type: "projects", step: "known" });
+  expect(tiles.published?.boat).toBe("behind");
 });
 
 test("another choice is compared at once, also while an upload ends (PH-200, PH-192)", async () => {

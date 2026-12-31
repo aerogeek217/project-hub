@@ -560,6 +560,30 @@ for (const [width, title] of [
     await page.screenshot({ path: `test-results/head-${width}-beside.png` });
     expect((await seen()).height).toBeLessThanOrEqual(42);
     expect((await row.boundingBox())?.y).toBe(was?.y);
+    // On the board and the epics it lies over the page, and the views are still there to press.
+    for (const name of ["Board", "Epics", "Backlog", "List"] as const) {
+      await issuesView(page, name);
+      await expect(page.locator(".issue-panel")).toBeVisible();
+      await page.screenshot({
+        path: `test-results/head-${width}-open-${name.toLowerCase()}.png`,
+      });
+      expect((await seen()).height, name).toBeLessThanOrEqual(42);
+    }
+    // In a narrow window nothing goes for it, and nothing runs out.
+    for (const narrow of [1100, 700, 360]) {
+      await page.setViewportSize({ width: narrow, height: 800 });
+      await expect(top.locator(".project-top")).toHaveCSS("display", "contents");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(narrow);
+    }
+    // The page with every project has one line, too.
+    await page.setViewportSize({ width, height: 900 });
+    await page.keyboard.press("Escape");
+    await goTo(page, "Issues");
+    for (const name of ["Epics", "List", "Board", "Backlog"] as const) {
+      await issuesView(page, name);
+      await page.screenshot({ path: `test-results/head-${width}-all-${name.toLowerCase()}.png` });
+      expect((await seen()).height, name).toBeLessThanOrEqual(42);
+    }
   });
 
 for (const width of [1280, 390])
@@ -684,6 +708,7 @@ test("an upload goes on without its window, and the bar says what became of it (
 });
 
 test("an upload that ends leaves an answer its time for Undo (PH-201)", async ({ page }) => {
+  test.slow();
   const d = desktop({ secure: true, domain, place, online: null });
   const hub = await openInbox(page, {
     before: ({ desktop }) => Object.assign(desktop, { publishing: d.publishing }),
@@ -705,11 +730,17 @@ test("an upload that ends leaves an answer its time for Undo (PH-201)", async ({
   // By then it is over and the bar knows it. The answer still waits, and its Undo is there.
   await page.waitForTimeout(1600);
   const says = page.getByText("“Pocket Synth” is published.");
+  const undo = answers(page).getByRole("button", { name: "Undo" });
   await expect(says).toHaveCount(0);
-  await expect(answers(page).getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(undo).toBeVisible();
   expect(hub.synth.sent).toEqual([]);
-  await expect(says).toBeVisible({ timeout: 10_000 });
-  expect(hub.synth.sent).toHaveLength(1);
+  // Once it's saved it can still be undone, for as long as the bar has it.
+  await expect.poll(() => hub.synth.sent.length, { timeout: 10_000 }).toBe(1);
+  await page.waitForTimeout(500);
+  await expect(undo).toBeVisible();
+  await expect(says).toHaveCount(0);
+  await expect(says).toBeVisible({ timeout: 20_000 });
+  await expect(undo).toHaveCount(0);
 });
 
 test("the window says where the website leads when that isn't the chosen link (PH-200)", async ({
