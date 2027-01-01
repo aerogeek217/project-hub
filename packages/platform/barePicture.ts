@@ -308,16 +308,24 @@ const bare: Record<Kind, (bytes: Buffer, mark: Buffer) => Buffer[]> = {
   webp: bareWebp,
 };
 
-/** A picture as Hub keeps it, and its digest. Throws when it isn't one that Hub takes apart. */
-export function barePicture(given: Uint8Array): { bytes: Uint8Array; digest: string } {
+/**
+ * A picture as Hub keeps it, and its digest. Throws when it isn't one that Hub takes apart. One that
+ * leaves Hub for other people says nothing of the file it was made from (`marks`).
+ */
+export function barePicture(
+  given: Uint8Array,
+  marks = true,
+): { bytes: Uint8Array; digest: string } {
   const header = imageHeader(given);
   if ("problem" in header) throw Error("Not a picture");
   const bytes = Buffer.from(given.buffer, given.byteOffset, given.byteLength);
   const digest = digestOf(bytes);
   const { type } = header;
-  if (Buffer.concat(bare[type](bytes, Buffer.alloc(0))).equals(bytes))
-    return { bytes: given, digest };
-  const plain = new Uint8Array(Buffer.concat(bare[type](bytes, marked[type](madeFrom(digest)))));
+  const only = Buffer.concat(bare[type](bytes, Buffer.alloc(0)));
+  if (only.equals(bytes)) return { bytes: given, digest };
+  const plain = new Uint8Array(
+    marks ? Buffer.concat(bare[type](bytes, marked[type](madeFrom(digest)))) : only,
+  );
   return { bytes: plain, digest: digestOf(plain) };
 }
 

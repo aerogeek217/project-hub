@@ -23,6 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 import { buildSync } from "esbuild";
 import { afterEach, expect, test, vi } from "vitest";
 import { list } from "../packages/core";
+import { exportCatalog } from "../packages/sqlite/export";
 import { openCatalog } from "../packages/sqlite/index";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { fromLsof, fromProc, openIn } from "./fixtures/openFiles";
@@ -38,6 +39,7 @@ const on: {
   read?: () => void;
   write?: (bytes: Uint8Array) => void;
   rename?: () => void;
+  remove?: () => void;
 } = {};
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
@@ -60,13 +62,17 @@ vi.mock("node:fs", async (original) => {
       on.rename?.();
       return real.renameSync(...of);
     },
+    rmSync: (...of: Parameters<typeof real.rmSync>) => {
+      on.remove?.();
+      return real.rmSync(...of);
+    },
   };
 });
 
 const dirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const what of ["open", "read", "write", "rename"] as const) delete on[what];
+  for (const what of ["open", "read", "write", "rename", "remove"] as const) delete on[what];
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const digestOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -261,6 +267,118 @@ test("a backup and a restore get done while Windows holds a new file for a momen
   });
   expect(partial(path)).toEqual([]);
   expect(readdirSync(`${path}.backups`)).toHaveLength(1);
+});
+
+/** The hidden folders in which a restore or an export was putting its files. */
+const hidden = (dir: string) =>
+  readdirSync(dir).filter((name) => name.startsWith(".restore-") && name !== ".restore-others");
+/** A backup, beside a hidden folder that this run of Hub didn't make. */
+async function besideOthers() {
+  const { dir, path } = await profile(1);
+  const others = join(dir, ".restore-others");
+  mkdirSync(others);
+  writeFileSync(join(others, "mine.txt"), "mine");
+  return { dir, backup: await saveBackup(path), others: join(others, "mine.txt") };
+}
+/** The clock goes on by so much each time that somebody looks at it. */
+function hurry(ms: number) {
+  const real = Date.now;
+  let ahead = 0;
+  vi.spyOn(Date, "now").mockImplementation(() => {
+    ahead += ms;
+    return real() + ahead;
+  });
+}
+
+test.skipIf(process.platform !== "win32")(
+  "a file that stays open on Windows leaves no hidden copy, or the error says where it is (PH-185)",
+  async () => {
+    const { dir, backup, others } = await besideOthers();
+    const target = join(dir, "new");
+    for (const [file, run] of [
+      ["catalog.sqlite", async () => restoreBackup(backup, target)],
+      ["projects.json", () => exportCatalog(dir, target)],
+    ] as const)
+      for (const frees of [true, false]) {
+        let holder: DatabaseSync | undefined;
+        let removes = 0;
+        on.rename = () => {
+          // SQLite opens a file as other programs do, so Windows neither moves nor deletes it.
+          holder ??= new DatabaseSync(join(dir, String(hidden(dir)[0]), file));
+        };
+        on.remove = () => {
+          if (++removes === 2 && frees) holder?.close();
+        };
+        const waits = vi.spyOn(console, "error").mockImplementation(() => {});
+        hurry(4000);
+        const said = await run().then(
+          () => "",
+          (e: Error) => e.message,
+        );
+        const told = waits.mock.calls.map(([text]) => String(text));
+        vi.restoreAllMocks();
+        delete on.rename;
+        delete on.remove;
+        const [left] = hidden(dir);
+        if (holder?.isOpen) holder.close();
+        // It says so once, before it waits, for whoever stops it now, and then that it's gone.
+        expect(told.slice(1)).toEqual(frees ? ["Hub has deleted the unfinished copy."] : []);
+        expect(told[0]).toContain("If you stop it now, delete this folder yourself:\n");
+        expect(said).toMatch(/^E(PERM|ACCES|BUSY)/);
+        expect(existsSync(target)).toBe(false);
+        expect(readFileSync(others, "utf8")).toBe("mine");
+        expect(left === undefined, `${file}, ${frees}`).toBe(frees);
+        if (!left) {
+          expect(said).not.toContain("delete");
+          continue;
+        }
+        expect(said.split("\n").at(-1)).toBe(join(dir, left));
+        expect(told[0]?.split("\n").at(-1)).toBe(join(dir, left));
+        rmSync(join(dir, left), { recursive: true });
+      }
+  },
+  60_000,
+);
+
+test("only Windows needs more tries to delete a copy that failed, and each system says where it is (PH-185)", async () => {
+  const { dir, backup, others } = await besideOthers();
+  for (const [system, code, tries] of [
+    ["win32", "EBUSY", 4],
+    ["win32", "ENOTEMPTY", 4],
+    ["win32", "EIO", 1],
+    ["linux", "EBUSY", 1],
+  ] as const)
+    await onSystem(system, async () => {
+      let removes = 0;
+      on.write = () => {
+        throw Object.assign(Error("no space left"), { code: "ENOSPC" });
+      };
+      on.remove = () => {
+        removes++;
+        throw Object.assign(Error(code), { code });
+      };
+      const waits = vi.spyOn(console, "error").mockImplementation(() => {});
+      hurry(3000);
+      let said: unknown;
+      try {
+        restoreBackup(backup, join(dir, "new"));
+      } catch (e) {
+        said = e;
+      }
+      expect(waits).toHaveBeenCalledTimes(tries > 1 ? 1 : 0);
+      vi.restoreAllMocks();
+      delete on.write;
+      delete on.remove;
+      const [left] = hidden(dir);
+      expect(removes, `${system}, ${code}`).toBe(tries);
+      const { message, cause } = said as Error;
+      expect(message).toBe(
+        `no space left\nHub couldn't delete the unfinished copy of your data. Another program may be using a file in it. Delete this folder yourself:\n${join(dir, String(left))}`,
+      );
+      expect(cause).toMatchObject({ code: "ENOSPC" });
+      rmSync(join(dir, String(left)), { recursive: true });
+    });
+  expect(readFileSync(others, "utf8")).toBe("mine");
 });
 
 test("two backups at once, with writes between their parts, both restore whole (B185)", async () => {

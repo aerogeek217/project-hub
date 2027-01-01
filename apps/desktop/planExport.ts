@@ -103,8 +103,18 @@ export function planDesk(o: {
       await writeFile(temp, withFolder(now, beside?.name), { flag: "wx" });
       await rename(temp, file);
     } catch {
-      await rm(temp, { force: true }).catch(() => {});
-      return { problem: "failed" };
+      // Another program can have it open for a moment on Windows. Only with `recursive` rm tries again.
+      const again = { recursive: true, maxRetries: 8, retryDelay: 100 };
+      const left = await rm(temp, { force: true, ...again }).then(
+        () => false,
+        // A drive that went away fails here too, and then there may never have been a file.
+        () =>
+          stat(temp).then(
+            () => true,
+            () => false,
+          ),
+      );
+      return { problem: "failed", ...(left ? { left: temp } : {}) };
     }
     last = file;
     return {

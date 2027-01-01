@@ -35,6 +35,7 @@ export function ExportPlan({ project, close }: { project: Project; close: () => 
   const [saved, setSaved] = useState<PlanReply["saved"]>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [left, setLeft] = useState<string>();
   useEffect(() => showDialog(box.current), []);
   useEffect(() => {
     let on = true;
@@ -55,11 +56,14 @@ export function ExportPlan({ project, close }: { project: Project; close: () => 
   async function save() {
     setBusy(true);
     setProblem("");
+    setLeft(undefined);
     try {
       const reply = await window.portfolio?.exportPlan?.({ do: "save", projectId: project.id });
       if (reply?.saved) setSaved(reply.saved);
-      else if (reply?.problem)
+      else if (reply?.problem) {
         setProblem("Hub couldn't save the plan there. Choose another folder and try again.");
+        setLeft(reply.left);
+      }
     } catch {
       setProblem("Hub couldn't save the plan. Try again.");
     } finally {
@@ -114,7 +118,17 @@ export function ExportPlan({ project, close }: { project: Project; close: () => 
           )}
         </>
       )}
-      {problem && <p role="alert">{problem}</p>}
+      {problem && (
+        <p role="alert">
+          {problem}
+          {left && (
+            <>
+              {" "}
+              An unfinished copy is still there, so delete it yourself: <bdi>{left}</bdi>
+            </>
+          )}
+        </p>
+      )}
       <div className="export-acts">
         <button type="button" className="soft" onClick={() => box.current?.close()}>
           {saved ? "Close" : "Cancel"}

@@ -493,8 +493,13 @@ export const githubKeys = async (input: GithubKeysRequest) =>
   githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));
 /** Whether this window can publish a project (PH-113): the demo and an older desktop can't. */
 export const publishingReady = () => !demo && !!window.portfolio?.publishing;
-export const publishing = async (input: PublishingRequest) =>
-  publishingState.parse(await window.portfolio?.publishing?.(input));
+/** Told of each new or removed key, since what the tiles say of the website depends on it. */
+export const keyChanged = "publishing:key";
+export const publishing = async (input: PublishingRequest) => {
+  const state = publishingState.parse(await window.portfolio?.publishing?.(input));
+  if (input.type === "saveKey" || input.type === "removeKey") dispatchEvent(new Event(keyChanged));
+  return state;
+};
 /** Reads or keeps a picture by its place in a request (B61). The demo draws its two and keeps them in the browser. */
 export async function askPicture(input: PictureRequest): Promise<PictureResult> {
   if (!demo) return pictureResult.parse(await window.portfolio?.images?.(input));

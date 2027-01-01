@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import type { z } from "zod";
 import { LocationError } from "../contracts/locations";
 import {
-  type PublishedPlace,
+  type PublishedFiles,
   type PublishStop,
   publishLimits,
   type SiteProject,
@@ -76,23 +76,38 @@ async function pieceOf(file: FileHandle, n: number, size: number) {
   return piece;
 }
 /** A folder that is one itself, and no link to another. */
-async function folderAt(at: string, path?: string) {
+async function folderAt(at: string) {
   const info = await lstat(at, { bigint: true });
-  return info.isDirectory() ? { at, dev: info.dev, ino: info.ino } : stop("moved", path);
+  return info.isDirectory() ? { at, dev: info.dev, ino: info.ino } : stop("moved");
+}
+/** The folders on the way are still the same ones, and none became a link. */
+async function unmoved(folders: Found["folders"]) {
+  for (const was of folders) if (!same(was, await folderAt(was.at))) stop("moved");
+}
+/**
+ * Refuses a file or a folder by its name. While its folder was listed, that may have been a link to
+ * somebody else's files. So the name is only said once it's found where it should be.
+ */
+async function refused(reason: PublishStop, { path, at, folders }: Found): Promise<never> {
+  await unmoved(folders);
+  await lstat(at).catch(() => stop("moved"));
+  await unmoved(folders);
+  return stop(reason, path);
 }
 /**
  * Opens a regular file without following a link. A file with a second name may belong somewhere
  * else, so it is refused. The way to it is looked at again once it is open, since a folder that
  * became a link meanwhile leads to somebody else's file.
  */
-async function opened({ at, path, folders }: Found) {
+async function opened(found: Found) {
+  const { at, path, folders } = found;
   const look = () => lstat(at, { bigint: true });
   const info = await look();
-  if (!info.isFile() || info.nlink > 1n) return stop("unsafe", path);
+  if (!info.isFile() || info.nlink > 1n) return refused("unsafe", found);
   const file = await open(at, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const now = await file.stat({ bigint: true });
-    for (const was of folders) if (!same(was, await folderAt(was.at, path))) stop("moved", path);
+    await unmoved(folders);
     if (now.isFile() && same(now, info) && same(now, await look()))
       return { file, size: Number(now.size) };
     return stop("moved", path);
@@ -133,18 +148,21 @@ async function listed(root: string) {
   const files: Found[] = [];
   const names = new Set<string>();
   async function walk(folder: string, before: string, above: Found["folders"]) {
-    const folders = [...above, await folderAt(folder, before.slice(0, -1) || undefined)];
-    for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const folders = [...above, await folderAt(folder)];
+    const entries = await readdir(folder, { withFileTypes: true });
+    await unmoved(folders);
+    for (const entry of entries) {
       if (left(entry.name)) continue;
       const path = `${before}${entry.name}`.normalize("NFC");
       const at = join(folder, entry.name);
-      if (!goodPath(path)) stop("unsafe", path);
+      const found = { path, at, folders };
+      if (!goodPath(path)) await refused("unsafe", found);
       if (entry.isDirectory()) await walk(at, `${path}/`, folders);
-      else if (!entry.isFile() || names.has(path)) stop("unsafe", path);
-      else if (privateName(path)) stop("private", path);
+      else if (!entry.isFile() || names.has(path)) await refused("unsafe", found);
+      else if (privateName(path)) await refused("private", found);
       else {
         names.add(path);
-        if (files.push({ path, at, folders }) > publishLimits.files) stop("many");
+        if (files.push(found) > publishLimits.files) stop("many");
       }
     }
   }
@@ -154,7 +172,7 @@ async function listed(root: string) {
 
 /** Reads everything that is to be published. Nothing is sent. */
 export async function readPlace(
-  { kind, path }: Pick<PublishedPlace, "kind" | "path">,
+  { kind, path }: Pick<PublishedFiles, "kind" | "path">,
   signal?: AbortSignal,
 ): Promise<ReadFiles> {
   try {
@@ -170,7 +188,7 @@ export async function readPlace(
     if (installers) {
       const others = found.filter((one) => !isInstaller(one.path));
       if (others.length === found.length) stop("noindex");
-      if (others[0]) stop("mixed", others[0].path);
+      if (others[0]) await refused("mixed", others[0]);
       if (found.length > publishLimits.installers) stop("installers");
     }
     if (found.some((one) => one.path === "package.json" || one.path.startsWith("node_modules/")))
@@ -228,10 +246,12 @@ export function site(o: SiteOptions) {
   const pause = (n: number) => new Promise((resolve) => setTimeout(resolve, waitMs * n));
   async function ask<T extends z.ZodType>(
     shape: T | undefined,
-    method: "GET" | "POST" | "PUT",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     at: string,
     body?: string | Buffer<ArrayBuffer>,
     last = false,
+    /** A website from before doesn't know what this asks for. */
+    links = false,
   ): Promise<z.output<T>> {
     if (halted()) return stop("stopped");
     const most = last ? 20_000 : method === "GET" ? 15_000 : withinMs;
@@ -269,6 +289,7 @@ export function site(o: SiteOptions) {
     }
     const reason = said && typeof said === "object" && Reflect.get(said, "reason");
     if (reason === "replaced" || reason === "name") return stop(reason);
+    if (reason === "unknown" && links) return stop("nolinks");
     return stop(reason === "files" ? "declined" : "site");
   }
   /** The same once more after a moment, where the connection or the site failed. */
@@ -285,10 +306,18 @@ export function site(o: SiteOptions) {
    * Puts an upload online. The site says the same when it is asked again, so a lost answer is asked
    * for once more. Without one, nobody here knows which version is online.
    */
-  async function finish(at: string, about: string) {
+  async function finish(
+    at: string,
+    about: string,
+    link = false,
+    /** Whether the project is still as it was. A second try would replace what came meanwhile. */
+    same?: () => Promise<boolean>,
+  ) {
     for (let n = 1; ; n++)
       try {
-        return (await ask(siteFinished, "POST", at, about, true)).project;
+        if (n > 1 && same && !(await same())) return stop("replaced");
+        const method = link ? "PUT" : "POST";
+        return (await ask(siteFinished, method, at, about, true, link)).project;
       } catch (error) {
         const clear = error instanceof PublishError && (n === 1 || error.reason === "replaced");
         if (clear && !passing(error)) throw error;
@@ -296,8 +325,37 @@ export function site(o: SiteOptions) {
         await pause(n);
       }
   }
+  type Said = { title: string; by: string; about?: string };
+  /** The site takes one line of each. Without a text it keeps the one it has. */
+  const said = (name: string, { title, by, about }: Said) => ({
+    title: plainLine(title, publishLimits.title) || name,
+    by: plainLine(by, 80) || "Agent",
+    ...(about === undefined ? {} : { about }),
+  });
+  const list = async (): Promise<SiteProject[]> => (await ask(siteProjects, "GET", "")).projects;
   return {
-    list: async (): Promise<SiteProject[]> => (await ask(siteProjects, "GET", "")).projects,
+    list,
+    /**
+     * Shows the project with a button that leads to another website, in place of any files it has
+     * there (PH-200). This is one step, which can't be taken back. So the site is asked something
+     * else first, or Hub couldn't tell a site that is out of reach from an answer that got lost.
+     */
+    async link(name: string, elsewhere: string, about: Said): Promise<SiteProject> {
+      const there = async () => {
+        const one = (await list()).find((one) => one.name === name);
+        return { to: one?.elsewhere, is: JSON.stringify([one?.at, one?.by, one?.digest]) };
+      };
+      const before = await again(there);
+      return finish(
+        `/${name}/elsewhere`,
+        JSON.stringify({ ...said(name, about), elsewhere }),
+        true,
+        async () => {
+          const now = await there();
+          return now.to === elsewhere || (now.to === before.to && now.is === before.is);
+        },
+      );
+    },
     /**
      * Puts the files online under a name in one step, once all of them are there. Only what the site
      * doesn't have is sent, and each piece only as it was when the files were read.
@@ -305,7 +363,7 @@ export function site(o: SiteOptions) {
     async publish(
       name: string,
       { files }: ReadFiles,
-      { title, by }: { title: string; by: string },
+      about: Said,
       told: (sent: number, total: number) => void = () => {},
     ): Promise<SiteProject> {
       const manifest = files.map(({ path, size, pieces }) => ({ path, size, pieces }));
@@ -341,9 +399,12 @@ export function site(o: SiteOptions) {
         ),
       );
       if (failed) throw failed;
-      // The site takes one line of each.
-      const about = { title: plainLine(title, 160) || name, by: plainLine(by, 80) || "Agent" };
-      return finish(`/${name}/${begun.version}`, JSON.stringify(about));
+      return finish(`/${name}/${begun.version}`, JSON.stringify(said(name, about)));
+    },
+    /** Puts a JPEG beside a project that is online, or takes away the one it has. */
+    picture: async (name: string, jpeg: Uint8Array | null): Promise<SiteProject> => {
+      const [method, body] = jpeg ? (["PUT", Buffer.from(jpeg)] as const) : (["DELETE"] as const);
+      return (await again(() => ask(siteFinished, method, `/${name}/picture`, body))).project;
     },
   };
 }

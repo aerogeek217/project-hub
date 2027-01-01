@@ -184,16 +184,14 @@ function RowList({ label, rows, ...props }: RowsProps) {
     <ul aria-labelledby={label}>
       {rows.map((row) => {
         if (row.opens.pane !== "group") {
-          const { id, word, title, since } = row;
+          const { id, word, key, title, since } = row;
           return (
             <li key={id}>
-              <Row {...props} row={{ id, word, title, since }}>
+              <Row {...props} row={{ id, word, number: key, title, since }}>
                 {row.project ? (
                   <>
                     {row.projectId && <ProjectDot id={row.projectId} />}
                     <bdi>{row.project}</bdi>
-                    {/* The title of a message is what was asked, and says nothing of its issue. */}
-                    {row.opens.pane === "discuss" && row.key && <span>{row.key}</span>}
                   </>
                 ) : (
                   "No project"
@@ -218,7 +216,9 @@ function RowList({ label, rows, ...props }: RowsProps) {
               onClick={() => unfold(group)}
               onKeyDown={(e) => keys(e, row.id)}
             >
-              <span className="ip-word">{row.word}</span>
+              <span className="ip-begin">
+                <span className="ip-word">{row.word}</span>
+              </span>
               <span className="ip-main">
                 <b>{row.title}</b>
                 <span className="ip-where">
@@ -241,6 +241,7 @@ function RowList({ label, rows, ...props }: RowsProps) {
                         {...props}
                         row={{
                           id: entry.id,
+                          number: entry.key,
                           title: entry.title,
                           since: Date.parse(entry.since) || null,
                         }}
@@ -263,7 +264,7 @@ function RowList({ label, rows, ...props }: RowsProps) {
 }
 
 function Row({
-  row: { id, word, title, since },
+  row: { id, word, number, title, since },
   now,
   current,
   first,
@@ -273,7 +274,14 @@ function Row({
   notes,
   children,
 }: Pick<ListProps, "now" | "current" | "first" | "open" | "reach" | "keys" | "notes"> & {
-  row: { id: string; word?: InboxWord; title: string; since: number | null };
+  row: {
+    id: string;
+    word?: InboxWord;
+    /** Of the issue or the requirement it is about. */
+    number: string | undefined;
+    title: string;
+    since: number | null;
+  };
   children: ReactNode;
 }) {
   const note = notes(id);
@@ -289,7 +297,13 @@ function Row({
       onFocus={() => reach(id)}
       onKeyDown={(e) => keys(e, id)}
     >
-      {word && <span className="ip-word">{word}</span>}
+      {/* The numbers stand under each other, so that one is quick to find (PH-190). */}
+      {(word || number) && (
+        <span className="ip-begin">
+          {word && <span className="ip-word">{word}</span>}{" "}
+          {number && <span className="key">{number}</span>}
+        </span>
+      )}
       <span className="ip-main">
         <b>
           <bdi>{title}</bdi>

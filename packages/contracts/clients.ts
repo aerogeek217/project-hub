@@ -444,6 +444,7 @@ export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "manageLocation",
   "shortcut",
   "backup",
+  "publish",
 ]);
 /** What an agent hears when too many of its requests are open for another one to be taken. */
 export const manyWait =
@@ -494,7 +495,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 44;
+export const toolsLevel = 46;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */

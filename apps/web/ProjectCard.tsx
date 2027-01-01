@@ -1,7 +1,9 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { type KeyboardEvent, useContext, useId } from "react";
+import type { PublishStand } from "../../packages/contracts/publishing";
 import type { CardThere } from "../../packages/core/projectsPage";
 import { Artwork } from "./Artwork";
+import { PublishMark } from "./PublishMark";
 import { Config, Mark } from "./Settings";
 import { SyncMark } from "./SyncSwitch";
 import { ProjectDot } from "./TopBar";
@@ -22,14 +24,16 @@ export type CardMoves = {
   later: (() => void) | undefined;
 };
 /**
- * A project on Projects (B134, B235): its cover, its name, how it syncs, what it is heading for and
- * what waits. What it is for comes over the cover while the pointer or the focus is on it.
+ * A project on Projects (B134, B235): its cover, its name, how it syncs, whether it's published, what
+ * it is heading for and what waits. What it is for comes over the cover while the pointer or the focus is on it.
  */
 export function ProjectCard({
   card,
   grouped,
   status,
   lost,
+  published,
+  publish,
   ticked,
   select,
   open,
@@ -45,6 +49,10 @@ export function ProjectCard({
   status: boolean;
   /** That Hub can't find its folders. */
   lost: string | undefined;
+  /** How it stands on the owner's website, where Hub knows that. */
+  published: PublishStand | undefined;
+  /** Opens the window about that. */
+  publish: () => void;
   /** Whether it is selected, while several are changed. */
   ticked: boolean | undefined;
   select: () => void;
@@ -142,7 +150,12 @@ export function ProjectCard({
         )}
       </div>
       <div className="project-card-line">
-        {!card.gone && <SyncMark project={project} />}
+        {!card.gone && (
+          <span className="card-marks">
+            <SyncMark project={project} />
+            {published && <PublishMark stand={published} open={publish} />}
+          </span>
+        )}
         {status && (
           <small>
             <Mark rows={prefs.statuses} id={project.status} />

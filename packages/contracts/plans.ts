@@ -23,4 +23,6 @@ export type PlanReply = {
   };
   saved?: { file: string; folder?: string; files: number; lost: number };
   problem?: "failed" | "gone";
+  /** The unfinished file of one that failed, where Hub couldn't delete it (PH-185). */
+  left?: string;
 };

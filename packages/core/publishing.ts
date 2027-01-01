@@ -1,5 +1,8 @@
 import type { Project } from "../contracts";
 import {
+  type PublishCard,
+  type PublishedFiles,
+  type PublishedLink,
   type PublishedPlace,
   type PublishingState,
   type PublishStop,
@@ -11,7 +14,8 @@ import { dayOf } from "./dates";
 import type { Prompt } from "./githubKey";
 import { chosenIn, leadsAll } from "./levelPage";
 import type { Standard } from "./levels";
-import { quotable, titled } from "./plainLine";
+import { goalOf } from "./picture";
+import { plainLine, quotable, titled } from "./plainLine";
 import { openPackage } from "./workSession";
 
 /**
@@ -22,6 +26,24 @@ import { openPackage } from "./workSession";
 /** The site's own names, which no project can have. */
 const taken = new Set(["www", "admin", "publish", "landing", "mail", "projects"]);
 export const goodName = (name: string) => siteName.safeParse(name).success && !taken.has(name);
+/** The first line of the description as the website takes it. The rest never leaves Hub (PH-191). */
+export function aboutLine(project: Pick<Project, "brief">) {
+  const most = publishLimits.about;
+  const line = plainLine(goalOf(project) ?? "", 2 * most);
+  if (line.length <= most) return line;
+  const cut = plainLine(line, most);
+  // Between two words, unless that would leave out much.
+  const word = cut.lastIndexOf(" ");
+  return word > most / 2 ? `${cut.slice(0, word).replace(/[\s,;:.–—-]+$/u, "")}…` : cut;
+}
+/** The title as the website takes it. */
+export const friendsTitle = (title: string) => plainLine(title, publishLimits.title);
+/** What friends see of the project in the website's list. */
+export const cardOf = (project: Pick<Project, "title" | "brief" | "cover">): PublishCard => ({
+  title: friendsTitle(project.title),
+  about: aboutLine(project),
+  cover: project.cover ?? null,
+});
 /** A name to start from, by the project's title. */
 export function nameFor(title: string) {
   const plain = title
@@ -37,6 +59,36 @@ export function nameFor(title: string) {
 export const homeOf = (domain: string) => `${domain}/projects/`;
 export const addressOf = ({ name, domain }: Pick<PublishedPlace, "name" | "domain">) =>
   homeOf(domain) + name;
+/** Names that lead nowhere outside this computer or the network at home. The site refuses them too. */
+const atHome = /\.(?:localhost|local|lan|internal|home\.arpa|test|invalid)$/;
+/**
+ * Where friends download something, as Hub keeps, shows and sends it (PH-200). Undefined for what
+ * can't be that: it has to be a website with a name, over https, without a user name or password. It
+ * comes out in plain letters, so nothing in it is hidden and a name that only looks like another one
+ * shows what it is.
+ */
+export function downloadAt(text: string) {
+  const given = text.trim();
+  if (!/^https:\/\/[^\s/\\]/i.test(given) || /[\s\p{Cc}]/u.test(given)) return undefined;
+  try {
+    const { href, protocol, username, password, hostname, host } = new URL(given);
+    const named =
+      /^(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(hostname) && !atHome.test(hostname);
+    const fits = href.length <= publishLimits.link && /^[\x21-\x7e]+$/.test(href);
+    if (protocol !== "https:" || username || password || !named || !fits) return undefined;
+    return { url: href, host, hostname };
+  } catch {
+    return undefined;
+  }
+}
+/** An address on the owner's own site, such as a project's secret link that was copied by mistake. */
+export const onSite = (hostname: string, domain: string) =>
+  hostname === domain || hostname.endsWith(`.${domain}`);
+/** Which website a link leads to. */
+export const siteOf = ({ url }: Pick<PublishedLink, "url">) => downloadAt(url)?.host ?? url;
+/** Where it is: a folder or a file on this computer, or an address on another website. */
+export const whereOf = (place: PublishedPlace) => (place.kind === "link" ? place.url : place.path);
+
 /** Where the owner makes keys and links. Hub opens no web page, so this is there to copy. */
 export const adminOf = (domain: string) => `https://admin.${domain}/`;
 
@@ -182,16 +234,90 @@ function fileNamed(name: string) {
   const line = [...quotable(name, publishLimits.path)];
   return `“${line.length > 80 ? [...line.slice(0, 50), "…", ...line.slice(-29)].join("") : line.join("")}”`;
 }
+/** How many names of each sort the owner reads. */
+const namesMost = 12;
+/** What is in the folder or file that an agent suggested, since the owner didn't see it in a window. */
+export function insideOf(
+  { kind, installers }: Pick<PublishedFiles, "kind" | "installers">,
+  files: readonly { path: string }[],
+  bytes: number,
+) {
+  const size = bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${mb(bytes)} MB`;
+  const said = (what: string, names: string[]) => {
+    const more = names.length - namesMost;
+    const shown = names.sort().slice(0, namesMost).map(fileNamed).join(", ");
+    return shown && `${what} in it: ${shown}${more > 0 ? ` and ${more} more` : ""}.`;
+  };
+  if (kind === "file") return `The file is ${size} now.`;
+  const much = `It has ${files.length.toLocaleString("en")} ${files.length === 1 ? "file" : "files"} now, ${size} in all.`;
+  // The question lists installers by itself.
+  if (installers) return much;
+  const folders = files.flatMap(({ path }) => (path.includes("/") ? [path.split("/", 1)] : []));
+  return [
+    much,
+    said("Folders", [...new Set(folders.flat())]),
+    said(
+      "Files directly",
+      files.flatMap(({ path }) => (path.includes("/") ? [] : [path])),
+    ),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+/** What the owner reads of any choice: what is replaced, what stays, and who can publish it. */
+function aroundIt(
+  place: PublishedPlace,
+  there: SiteProject | null,
+  before: PublishedPlace | undefined,
+) {
+  return [
+    there
+      ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. Who can open it stays the same.`
+      : "Nobody can open it until you share it on the site's admin page.",
+    before && addressOf(before) !== addressOf(place)
+      ? `The version at ${addressOf(before)} stays online until you remove it on the admin page.`
+      : undefined,
+    "If you let one agent approve all finished work in this project, that agent can publish this too.",
+  ];
+}
+/** With an agent's suggestion the owner reads what it takes the place of. */
+const insteadOf = (place: PublishedPlace, before: PublishedPlace | undefined) =>
+  before && whereOf(before) !== whereOf(place)
+    ? `This replaces your earlier choice: ${whereOf(before)}`
+    : undefined;
+/** The same for a download on another website. The owner reads the whole address (PH-200). */
+export function linkPrompt(
+  title: string,
+  place: PublishedLink,
+  there: SiteProject | null,
+  before: PublishedPlace | undefined,
+  suggested = false,
+): Prompt {
+  const at = siteOf(place);
+  return {
+    message: `Publish ${titled(title)} at ${addressOf(place)} with a download link to ${at}?`,
+    detail: paragraphs(
+      place.url,
+      suggested ? insteadOf(place, before) : undefined,
+      `From now on, the Download button there opens this address in a new tab. Nothing is published yet.`,
+      `Neither Hub nor your website checks what people download from ${at}. Try the link yourself first.`,
+      ...aroundIt(place, there, before),
+    ),
+    yes: "Use this",
+  };
+}
 /** `there` is what is online under that name now, if anything is. */
 export function choosePrompt(
   title: string,
-  place: PublishedPlace,
+  place: PublishedFiles,
   there: SiteProject | null,
   before: PublishedPlace | undefined,
   /** The names of what is picked, for installers. */
   names: readonly string[] = [],
   /** A file that may ask for another one where it isn't. */
   unsure?: { path: string; file: string },
+  /** What is in it, where an agent suggested it. */
+  inside?: string,
 ): Prompt {
   const what = place.installers
     ? "the installers in this folder"
@@ -202,23 +328,20 @@ export function choosePrompt(
     message: `Publish ${titled(title)} at ${addressOf(place)}?`,
     detail: paragraphs(
       place.path,
+      inside,
+      inside ? insteadOf(place, before) : undefined,
       `From now on, Publish uploads ${what} to that address, except hidden files. Nothing is uploaded yet.`,
       place.installers &&
         `Your friends run these on their own computers, and Hub doesn't check them. The folder has these now: ${names.map(fileNamed).join(", ")}.`,
       unsure &&
         `Something may be missing there. ${fileNamed(unsure.path)} mentions ${fileNamed(unsure.file)}, and a browser may look for that at the top of your website instead of in this project. Try it yourself before you send the link.`,
-      there
-        ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
-        : "Nobody can open it until you create a link for it on the site's admin page.",
-      before && addressOf(before) !== addressOf(place)
-        ? `The version at ${addressOf(before)} stays online until you remove it on the admin page.`
-        : undefined,
-      "If you let one agent approve all finished work in this project, that agent can publish this too.",
+      ...aroundIt(place, there, before),
     ),
     yes: "Use this",
   };
 }
 
+const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0);
 const limitMb = (bytes: number) => `${bytes / 1024 / 1024} MB`;
 export const publishStops: Record<PublishStop, string> = {
   cancelled: "Nothing was changed.",
@@ -231,12 +354,18 @@ export const publishStops: Record<PublishStop, string> = {
   refused: "Your website no longer accepts this key. Make a new one on the admin page.",
   offline: "Hub can't reach your website. Check your connection and try again.",
   site: "Something went wrong on your website. Try again in a few minutes.",
-  declined: "Your website didn't accept these files. It may need an update first.",
+  declined: "Your website didn't accept this. It may need an update first.",
+  nolinks: "Your website can't show download links yet. It needs an update first.",
   replaced:
     "Something else was published there in the meantime. Take a look at it, then try again.",
   unset: "The owner hasn't chosen what to publish yet.",
   name: "Use lowercase letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are reserved.",
   taken: "Another project in Hub already uses this address. Choose a different one.",
+  link: "Enter the full web address of the download, such as https://example.com/my-game. It has to be on a website your friends can open, start with https:// and have no user name or password in it.",
+  ownsite:
+    "That address is on your own website. Enter the address on the other website, where people download it.",
+  otherlink:
+    "It's online, but the download link on your website isn't the one you chose. Check it before you share the project.",
   missing: "The file or folder you chose is gone. Build the project again, or choose another one.",
   noindex:
     "There's no index.html or installer, such as a .dmg or .exe, directly in this folder. Choose the one with the finished pages or the installers.",
@@ -245,6 +374,11 @@ export const publishStops: Record<PublishStop, string> = {
     "There are other files in the folder with the installers. Put the installers in a separate folder.",
   switched:
     "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
+  changed:
+    "Something about publishing this project changed in the meantime, so nothing was saved. Try again.",
+  card: "The title, description or cover has changed. Look at what friends will see, then press Publish again.",
+  picture:
+    "It's online, but Hub couldn't send the cover. Press Publish to try again. If that doesn't help, choose the cover again.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   rooted:
@@ -268,38 +402,107 @@ export const stopLine = ({ stopped, about }: Pick<PublishingState, "stopped" | "
 
 const day = (at: string, now?: number) => dayOf(Date.parse(at), now === undefined ? {} : { now });
 const byWhom = (by: string | null) => (by === null ? "" : by === "Owner" ? " by you" : ` by ${by}`);
+/** Whether what is chosen here is what is online, in a few words. */
+function sinceLine({ place, online, changed, apart, newCard }: PublishingState) {
+  if (changed === undefined) return undefined;
+  const link = place?.kind === "link";
+  if (!changed) {
+    // Of a website from before nobody knows whether it has the rest.
+    if (newCard === false) return "Nothing has changed since.";
+    return link ? "The download link hasn't changed since." : "Your files haven't changed since.";
+  }
+  if (link !== !!online?.elsewhere)
+    return apart
+      ? "Something else is chosen on this computer."
+      : "You've chosen something else to publish since.";
+  if (link)
+    return apart
+      ? "This computer has a different download link."
+      : "You've changed the download link since.";
+  return apart
+    ? "The files on this computer are a different version."
+    : "Your files have changed since.";
+}
 /** How the project stands on the site, in one or two short sentences. */
-export function onlineLine({ online, changed }: PublishingState, now?: number) {
+export function onlineLine(state: PublishingState, now?: number) {
+  const { online } = state;
   if (online === undefined) return undefined;
   if (!online) return "Not published yet.";
-  const since = `Published ${day(online.at, now)}${byWhom(online.by)}.`;
-  return changed === undefined
-    ? since
-    : `${since} ${changed ? "Your files have changed since." : "Nothing has changed since."}`;
+  return [`Published ${day(online.at, now)}${byWhom(online.by)}.`, sinceLine(state)]
+    .filter(Boolean)
+    .join(" ");
 }
-/** Who can open it. */
+/** What the list of projects there doesn't show yet (PH-191). */
+export const cardLine = ({ newCard }: PublishingState) =>
+  newCard ? "Your website doesn't have the latest title, cover or description yet." : undefined;
+/** What Hub knows of its link. Without one it can still be open from the website's list of projects. */
 export function sharedLine({ online }: PublishingState) {
   if (!online) return undefined;
   if (online.shared === "on") return "Anyone with the link can open it.";
-  return online.shared === "off"
-    ? "Its link is stopped, so nobody can open it."
-    : "It has no link yet, so nobody can open it.";
+  return online.shared === "off" ? "Its own link is stopped." : "It has no link of its own.";
 }
-/** Beside the closed fold, from what is known without asking the site. */
-export const foldNote = ({ place, online }: PublishingState, now?: number) =>
-  online ? `published ${day(online.at, now)}` : place ? addressOf(place) : "not set up";
-const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0);
-export const sendingLine = ({ sent, total }: NonNullable<PublishingState["sending"]>) =>
-  total ? `Uploading ${mb(sent)} of ${mb(total)} MB…` : "Reading the files…";
+/** What became of an upload after its window was closed. Undefined for one that Hub lost track of. */
+export function overLine(title: string, ended: PublishingState["ended"]) {
+  if (!ended)
+    return `Hub lost track of publishing ${titled(title)}. Choose Publish… to see whether it's online.`;
+  if (ended.stopped === "gone")
+    return `${titled(title)} isn't in Hub any more, so Hub stopped publishing it. What is on your website stays there.`;
+  return ended.stopped
+    ? `Publishing ${titled(title)}: ${stopLine(ended)}`
+    : `${titled(title)} is published.`;
+}
+/**
+ * Why the last try came to nothing, for who opens the window after it. It isn't said of one that the
+ * owner stopped, or once the website has all there is here.
+ */
+export function lastLine({ ended, stopped, sending, changed, newCard, place }: PublishingState) {
+  if (!place || !ended?.stopped || ended.stopped === "stopped" || stopped || sending)
+    return undefined;
+  if (changed === false && !newCard) return undefined;
+  return `Last try: ${stopLine(ended)}`;
+}
+/** The download link on the website, where that is another one than the chosen one. */
+export const otherLink = ({ online, place }: PublishingState) =>
+  online?.elsewhere && !(place?.kind === "link" && place.url === online.elsewhere)
+    ? online.elsewhere
+    : undefined;
+export function sendingLine({ sending, place }: Pick<PublishingState, "sending" | "place">) {
+  if (!sending) return undefined;
+  if (place?.kind === "link") return "Publishing…";
+  const { sent, total } = sending;
+  return total ? `Uploading ${mb(sent)} of ${mb(total)} MB…` : "Reading the files…";
+}
 
 /** Why an agent can't publish. */
 export const notYours =
-  "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner.";
+  "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner. You can still suggest what to publish, with suggest.";
+/** Why nothing came of a suggestion, where an agent has to do something else than the owner. */
+export const suggestStops = {
+  nokey:
+    "This computer has no publishing key. Ask the owner to save one in Settings, under Publishing, and then suggest it again.",
+  outside:
+    "Hub only takes a folder or file inside a folder that is linked to this project. Link the project's folder with manageLocation first, or ask the owner to choose this one with Publish… at the top of the project.",
+  html: "Only an .html or .htm file can be published by itself. For anything else suggest its folder.",
+  waiting: "A suggestion for this project is still waiting for the owner. Wait for their answer.",
+  path: "This path has an invisible character or several spaces in a row, so the owner couldn't tell for sure which folder it is. Rename it, or ask the owner to choose it with Publish… at the top of the project.",
+  busy: "This project is being published right now. Suggest it again once that's done.",
+  changed:
+    "Something about publishing this project changed while your suggestion waited, so nothing came of it. Ask the owner before you suggest it again.",
+};
+/** Nobody has said yet what to publish. An agent can suggest it. */
+export const unsetSays =
+  "The owner hasn't chosen what to publish yet. Suggest it with suggest: its kind, the full path of the finished folder or HTML file, or for a link the url where people download it, and the name for its address. The owner answers in their Inbox.";
+/** What an agent reads once the owner has said yes. `may` says whether it can publish it itself. */
+export const suggestedSays = (place: PublishedPlace, asked: boolean, may: boolean) =>
+  `${asked ? "The owner said yes" : "The owner had already chosen this, so Hub didn't ask again"}. ${addressOf(place)} is where this goes. Nothing new is online yet. ${may ? "Publish it with publish once the work is Done." : "Only the owner can publish it, with Publish… at the top of the project."}`;
 /** What an agent reads of how a project stands. */
 export function publishedSays(state: PublishingState) {
   const { place, online, changed, sending, stopped } = state;
+  const link = place?.kind === "link";
   return {
     ...(place ? { address: addressOf(place) } : {}),
+    ...(online?.elsewhere ? { downloadsFrom: online.elsewhere } : {}),
+    ...(link && online?.elsewhere !== place.url ? { chosenLink: place.url } : {}),
     ...(online === undefined
       ? {}
       : {
@@ -307,13 +510,23 @@ export function publishedSays(state: PublishingState) {
             ...{ at: online.at, by: online.by ?? "unknown", link: online.shared },
           },
         }),
-    ...(changed === undefined ? {} : { filesChangedSince: changed }),
+    ...(changed === undefined
+      ? {}
+      : { [link ? "linkChangedSince" : "filesChangedSince"]: changed }),
     ...(sending ? { uploading: sending } : {}),
     says:
       stopLine(state) ??
       (sending
         ? "Hub is still uploading. Ask again with check: true to hear when it is done. Don't say that it is published before that."
-        : [onlineLine(state), sharedLine(state)].filter(Boolean).join(" ")),
+        : [
+            onlineLine(state),
+            sharedLine(state),
+            cardLine(state),
+            state.newCard && "Only the owner's own Publish sends the cover and description.",
+            lastLine(state),
+          ]
+            .filter(Boolean)
+            .join(" ")),
     ...(stopped ? { stopped } : {}),
   };
 }

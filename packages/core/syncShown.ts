@@ -138,18 +138,20 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
 
 /**
  * How it stands with a project, in the few words its card on Projects has room for (B235). What isn't
- * as usual, or needs the owner, has the tone of the line that says more of it in the Details.
+ * as usual, or needs the owner, has the tone of the line that says more of it in the Details. What
+ * syncs has a color, and what doesn't is gray (PH-192).
  */
 export function syncShort({
   state,
   unsaved = [],
-}: Pick<ProjectSync, "state" | "unsaved">): Pick<SyncLine, "tone"> & { text: string } {
-  const { beside = "This computer only", line } = syncWords(state);
+}: Pick<ProjectSync, "state" | "unsaved">): Pick<SyncLine, "tone"> & { text: string; on: boolean } {
+  const { beside = "Not synced", line, on } = syncWords(state);
   const tone = line?.tone ?? "calm";
   if (tone === "calm" && unsaved.length)
-    return { tone: "wait", text: some(unsaved.length, "unsaved change").join() };
+    return { tone: "wait", text: some(unsaved.length, "unsaved change").join(), on };
+  if (state.is === "current") return { tone, text: "Synced", on };
   const far = state.is === "sending" && state.percent !== undefined && ` ${state.percent}%`;
-  return { tone, text: `${beside}${far || ""}` };
+  return { tone, text: `${beside}${far || ""}`, on };
 }
 
 /** So many lines of changes that weren't saved stand at the top of a project at a time. */

@@ -153,6 +153,8 @@ export type AnswersApi = {
   turn: number;
   /** Says something new, or what came of something the bar has a line about. */
   say: (told: Told) => void;
+  /** The same for what ended by itself. It waits until the bar is empty, so no Undo goes for it. */
+  sayAfter: (told: Told) => void;
   /** The owner has gone on, or closed the line. What still waits is saved at once. */
   pass: () => void;
   goBack: GoBack;
@@ -343,6 +345,22 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       setLine(next);
     },
     [outbox, setLine],
+  );
+  /** What waits until the bar is empty. */
+  const later = useRef<Told[]>([]);
+  const sayNext = useCallback(() => {
+    if (bar.current.line || outbox.list().some((e) => e.state !== "refused" && !e.quiet)) return;
+    const next = later.current.shift();
+    if (next) say(next);
+  }, [outbox, say]);
+  // What stands there goes by itself, so its turn comes.
+  useEffect(sayNext, [told, list, sayNext]);
+  const sayAfter = useCallback(
+    (line: Told) => {
+      later.current.push(line);
+      sayNext();
+    },
+    [sayNext],
   );
   const pass = useCallback(() => {
     outbox.pass();
@@ -551,6 +569,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       turn,
       back,
       say,
+      sayAfter,
       pass,
       goBack,
       takes: (one) => taken.has(keyOf(one)),
@@ -622,7 +641,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     }),
     [
       ...[list, asks, notices, told, turn, back, taken, outbox, drafts, triage, app.heard],
-      ...[answered, say, pass, setLine],
+      ...[answered, say, sayAfter, pass, setLine],
     ],
   );
 }

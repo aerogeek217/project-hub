@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import type { PublishedPlace, PublishStop } from "../../packages/contracts/publishing";
+import type { PublishedFiles, PublishStop } from "../../packages/contracts/publishing";
 import { PublishError, type ReadFiles } from "../../packages/platform/publishing";
 
 /** Node worker startup needs a real file in packaged builds. */
@@ -10,7 +10,7 @@ export const inspectionFile = () =>
     "app.asar.unpacked$1dist$2inspection.cjs",
   );
 
-export type PlaceToRead = Pick<PublishedPlace, "kind" | "path">;
+export type PlaceToRead = Pick<PublishedFiles, "kind" | "path">;
 export type PlaceTask = { kind: "publish"; place: PlaceToRead };
 export type PlaceSaid = { read: ReadFiles } | { stopped: PublishStop; about?: string };
 /**

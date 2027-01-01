@@ -33,7 +33,11 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip .ip-row:hover{background:#f1f5f2}
 .ip .ip-row[aria-current]{background:#e3eee8;box-shadow:none}
 .ip .ip-row:focus-visible{outline-offset:-3px}
-.ip-word{flex:0 0 66px;white-space:nowrap;font-size:12px;font-weight:600;color:#55625c}
+.ip-begin{flex:0 0 66px;font-size:12px}
+.ip-word{white-space:nowrap;font-weight:600;color:#55625c}
+/* Under the kind, and a long one goes on in the next line. */
+.ip-begin .key{display:block;margin-top:2px;white-space:normal;overflow-wrap:anywhere;font-size:12.5px;line-height:18px;color:#33423b}
+.ip-entries .ip-begin .key{margin-top:0}
 .ip-row[data-word=Decision] .ip-word{color:#8a4b00}
 .ip-row[data-word=Review] .ip-word{color:#1f4f8f}
 /* What is only worth a look asks for nothing, so it has no color that says it waits. */

@@ -104,10 +104,10 @@ export function SyncMark({ project }: { project: Project }) {
   const sync = useProjectSync(project.id);
   if (!sync) return null;
   const { state } = sync;
-  const { tone, text } = syncShort(sync);
+  const { tone, text, on } = syncShort(sync);
   const Icon = (tone === "calm" ? calm : icons)[state.is] ?? TriangleAlert;
   return (
-    <span className="sync-mark" data-tone={tone}>
+    <span className="card-mark sync-mark" data-tone={tone} data-on={on || undefined}>
       <Icon size={15} aria-hidden="true" />
       <span>
         <span className="sr-only">Sync: </span>

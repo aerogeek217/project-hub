@@ -32,6 +32,7 @@ import {
   view,
 } from "./fixtures/nav";
 import { drawing } from "./fixtures/pictures";
+import { suggested } from "./fixtures/suggested";
 
 /* The Inbox (B126, W22): one list of all that waits for the owner, beside what is open. A stubbed
    desktop answers by the rules every write follows, on made-up projects. */
@@ -227,7 +228,7 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Revisit Modular",
     "Decision",
-    "A reminder you set for January 5.",
+    "A reminder you set for January 5, 2025.",
     "Modular Shelving stays in the Inbox until you set another date.",
   ],
 ];
@@ -1392,6 +1393,122 @@ test("an agent that needs a folder waits here with its project's name (PH-183)",
   await expect(row(page, "Choose a Git repository for “Shelf”")).toBeVisible();
   expect(sent).toEqual(["approve", "approve"]);
 });
+
+test("a row has the number of what it's about, all in one column on the left (PH-190)", async ({
+  page,
+}) => {
+  const long = "A synthesizer for the pocket with a name that no list has room for";
+  const hub = await open(page, {
+    before: ({ synth }) => {
+      synth.p = { ...synth.p, title: long };
+    },
+  });
+  const list = page.locator(".ip-list");
+  const number = (text: string) => row(page, text).first().locator(".key");
+  const { synth, pad, orbit } = hub;
+  // A question, a review and a plan have it, and so has what is only worth a look.
+  for (const [text, key] of [
+    ["Which filter should the synth start with?", "PS-1"],
+    ["Speed control", "OS-5"],
+    ["Add a second key layer", "MP-1"],
+  ] as const)
+    await expect(number(text)).toHaveText(key);
+  expect([synth.p.key, pad.p.key, orbit.p.key]).toEqual(["PS", "MP", "OS"]);
+  await worthALook(page);
+  await expect(number("Tint the case")).toHaveText(/^PS-\d+$/);
+  // Several new ones share a row that is about none of them. Each has its own.
+  const many = row(page, "4 bugs");
+  await expect(many.locator(".key")).toHaveCount(0);
+  await many.click();
+  await expect(number("Moon drifts")).toHaveText("OS-1");
+  await expect(number("Pause sticks")).toHaveText("OS-4");
+  // A permission isn't about an issue, so nothing stands there.
+  const permission = row(page, "Fixer wants to install the test tools");
+  await expect(permission.locator(".key")).toHaveCount(0);
+  await expect(permission.locator(".ip-where")).toHaveText("Macro Pad");
+
+  // They stand under each other, left of the title, and none is cut.
+  for (const width of [1920, 1280, 1000, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const at = async (rows: string) =>
+      page.locator(rows).evaluateAll((all) =>
+        all.map((one) => {
+          const box = (part: string) => one.querySelector(part)?.getBoundingClientRect();
+          const [key, title, word] = [box(".key"), box(".ip-main b"), box(".ip-word")];
+          return {
+            left: key?.left,
+            clear: !!key && !!title && key.right <= title.left,
+            // On one line of its own, and not squeezed in beside the kind.
+            whole: !!key && key.height < 24 && (!word || key.top >= word.bottom - 1),
+          };
+        }),
+      );
+    for (const some of [
+      ".ip-rows .ip-row:has(.key):not(.ip-entries .ip-row):visible",
+      ".ip-entries .ip-row:visible",
+    ]) {
+      const places = await at(some);
+      expect(places.length).toBeGreaterThan(2);
+      expect(new Set(places.map(({ left }) => left)).size, some).toBe(1);
+      expect(
+        places.filter(({ clear, whole }) => !clear || !whole),
+        `${some} at ${width}`,
+      ).toEqual([]);
+    }
+    await list.evaluate((one) => one.querySelector(".ip-rows")?.scrollTo(0, 0));
+    await list.screenshot({ path: `test-results/inbox-numbers-${width}.png` });
+  }
+});
+
+test("Pros and Cons keep the size of the text beside them (PH-190)", async ({ page }) => {
+  await open(page);
+  await openRow(page, "Which filter");
+  const size = (e: Element) => getComputedStyle(e).fontSize;
+  const pros = page.locator(".ip-option", { hasText: "Low-pass" }).locator(".ip-case > span");
+  await expect(pros).toHaveText([/Pros\s*Right for bass\./, /Cons\s*Thin sounds have to wait\./]);
+  for (const one of await pros.all())
+    expect(await one.locator("b").first().evaluate(size)).toBe(
+      await one.locator(".req-text").evaluate(size),
+    );
+});
+
+for (const width of [1280, 390])
+  test(`what an agent suggests to publish is read here in full, at ${width} pixels (PH-189)`, async ({
+    page,
+  }) => {
+    const { message, detail } = suggested;
+    let pending = [
+      {
+        ...{
+          id: crypto.randomUUID(),
+          agent: "Fixer",
+          action: "publish · suggest",
+          message,
+          detail,
+        },
+        ...{ projectId: null, project: "Synth", confirming: false },
+        ...{ created: Date.now(), expires: Date.now() + 540_000 },
+      },
+    ];
+    await open(page, {
+      size: { width, height: 800 },
+      every: false,
+      instead: async (name, cmd) => {
+        if (name !== "inbox") return undefined;
+        if (cmd.type === "list") return { state: { pending } };
+        pending = [];
+        return { state: { pending }, outcome: "approved" };
+      },
+    });
+    await openRow(page, message);
+    await expect(title(page)).toHaveText(message);
+    const said = pane(page).locator("pre");
+    await expect(said).toHaveText(detail);
+    expect(await said.evaluate((pre) => pre.scrollWidth <= pre.clientWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/publish-suggested-${width}.png` });
+    await press(page, "Allow…");
+    await expect(row(page, message)).toHaveCount(0);
+  });
 
 test("the focus never ends on the page as the last one goes (B211)", async ({ page }) => {
   const permission = {

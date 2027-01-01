@@ -62,16 +62,27 @@ main:has(>.projects-page){max-width:none;padding:0}
 button.project-card-note:hover{text-decoration:underline}
 .project-card-face>input{position:absolute;top:9px;right:9px;z-index:1;width:22px;height:22px;margin:0;accent-color:#1b6b55}
 .project-card-face:has(>input)>.project-card-note{max-width:calc(100% - 50px)}
-.project-card-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-5px;font-size:13px}
-.project-card-line:empty{display:none}
-.project-card-line small{display:inline-flex;flex:none;align-items:center;gap:6px;margin-left:auto;font-weight:400;color:#46544d}
-.project-card-line small:only-child{margin-left:0}
+.project-card-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;margin-top:-5px;font-size:13px}
+.project-card-line:not(:has(>:not(:empty))){display:none}
+.project-card-line small{display:inline-flex;flex:none;align-items:center;gap:6px;font-weight:400;color:#46544d}
 .project-card-line small .dot{margin:0}
-.sync-mark{display:inline-flex;align-items:center;gap:6px;min-width:0;color:#53635e}
-.sync-mark>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sync-mark svg{flex:none;color:#1b6b55}
-.sync-mark[data-tone=wait]{font-weight:600;color:#7a4600}
-.sync-mark[data-tone=wait] svg{color:#8a5a00}
+/* Where both don't fit, the second goes below, so that no word is cut. */
+.card-marks{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0}
+.card-marks:empty{display:none}
+/* Gray says no, and a color yes: green for sync, blue for the website, and amber for what the owner
+   may want to do something about. The icon and the words say it too. */
+.card-mark{display:inline-flex;align-items:center;gap:6px;min-width:0;color:#5f6b66}
+.card-mark>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-mark svg{flex:none}
+.publish-mark{flex:none}
+/* A little larger than it looks, to be easy to hit. */
+button.publish-mark{position:relative;padding:0;border:0;background:none;font-size:inherit;font-weight:inherit;cursor:pointer}
+button.publish-mark::before{content:"";position:absolute;inset:-5px -6px}
+button.publish-mark:hover>span{text-decoration:underline}
+.sync-mark[data-on]{color:#1b6b55}
+.publish-mark[data-on]{color:#1f4f8f}
+.card-mark[data-tone=wait]{font-weight:600;color:#7a4600}
+.card-mark[data-tone=wait] svg{color:#8a5a00}
 
 /* By hand: a card is dragged, or goes on by the buttons on its cover (B235). */
 .project-card[draggable=true] [data-pick]{cursor:grab}

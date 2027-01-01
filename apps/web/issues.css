@@ -3,7 +3,7 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issues-page{container:issues/inline-size;padding:0}
 .issues-head{position:sticky;top:var(--top);z-index:5;display:grid;gap:8px;padding:14px 20px 12px;border-bottom:1px solid #dde3de;background:white;color:#16211d}
 .issues-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
-.issues-head .crumbs{flex:none}
+.issues-head .crumbs{flex:0 1 auto}
 .issues-head h1{font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
 /* The views of Issues, and the links on a project's page (B134). */
 :is(.issues-top>nav,.project-links ul){display:flex;gap:2px;padding:3px;border-radius:8px;background:#edf1ee}
@@ -235,8 +235,8 @@ dialog.close-epic{width:min(500px,94%);padding:22px;font-size:15px;line-height:1
 #root:has(>.issue-panel[data-beside]) .issue-list :is(th,td):is(:nth-child(4),:nth-child(6)){display:none}
 }
 
-/* The lines of the head are the same with the panel beside the list, so no row moves when it opens. */
-@media(min-width:1200px){:is(.issues-hint:has(>.issue-filters),.issues-head:has(.issue-filters) .issues-top){max-width:calc(100vw - var(--menu) - var(--panel-now) - 56px)}}
+/* The filters have the same lines with the panel beside the list, so no row moves when it opens. */
+@media(min-width:1200px){.issues-hint:has(>.issue-filters){max-width:calc(100vw - var(--menu) - var(--panel-now) - 56px)}}
 @media(min-width:1200px) and (max-width:1439px){
 /* Close together, so that all five stay on one line. */
 .issues-hint:has(>.issue-filters){column-gap:6px}

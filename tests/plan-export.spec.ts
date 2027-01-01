@@ -13,6 +13,7 @@ for (const width of [1280, 390])
     const asked: PlanRequest[] = [];
     const replies: PlanReply[] = [
       { problem: "failed" },
+      { problem: "failed", left: `D:\\Radio\\HUB-PLAN.md.${"0123abcd-".repeat(4)}ef.tmp` },
       {},
       { saved: { file: "D:\\Radio\\HUB-PLAN.md", folder: "HUB-PLAN-files", files: 2, lost: 1 } },
     ];
@@ -51,6 +52,13 @@ for (const width of [1280, 390])
     await expect(dialog.getByRole("alert")).toHaveText(
       "Hub couldn't save the plan there. Choose another folder and try again.",
     );
+    // One that Hub couldn't delete is named, and the name fits (PH-185).
+    await save.click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      `Hub couldn't save the plan there. Choose another folder and try again. An unfinished copy is still there, so delete it yourself: D:\\Radio\\HUB-PLAN.md.${"0123abcd-".repeat(4)}ef.tmp`,
+    );
+    await page.screenshot({ path: `test-results/plan-export-left-${width}.png` });
+    expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
     // Closing the system's window says nothing.
     await save.click();
     await expect(dialog.getByRole("alert")).toHaveCount(0);
@@ -69,6 +77,14 @@ for (const width of [1280, 390])
       .click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(dialog).toBeVisible();
-    expect(asked.map((one) => one.do)).toEqual(["look", "save", "save", "save", "show", "look"]);
+    expect(asked.map((one) => one.do)).toEqual([
+      "look",
+      "save",
+      "save",
+      "save",
+      "save",
+      "show",
+      "look",
+    ]);
     hub.close();
   });

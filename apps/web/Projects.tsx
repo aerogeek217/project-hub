@@ -43,6 +43,8 @@ import { keepSort, keptSort, type Sort } from "./cardSort";
 import { load, submit } from "./catalog";
 import { KeepsSize } from "./KeepsSize";
 import { type Counted, ProjectCard } from "./ProjectCard";
+import { PublishDialog } from "./Publishing";
+import { usePublished } from "./PublishMark";
 import { Config, Mark, Options } from "./Settings";
 import { LeftOutLine } from "./TopBar";
 import { age } from "./time";
@@ -145,6 +147,10 @@ export function Projects(props: Props) {
   const { open, details } = props;
   const { look, set, sort, ticked, turn, health, check } = state;
   const prefs = useContext(Config);
+  const published = usePublished();
+  /** The project whose publishing is open, over the page. */
+  const [publishes, publish] = useState<string>();
+  const onto = projects.find(({ id }) => id === publishes);
   const { statuses, lanes } = prefs;
   const { query, facets, status, limit } = look;
   const made = look.made?.choice === choice ? look.made.id : undefined;
@@ -334,6 +340,8 @@ export function Projects(props: Props) {
             // What it stands under says it already, unless it has another one by now.
             status={project.status !== (group ?? shelf.status)}
             lost={placesWords(project, health)}
+            published={published?.[project.id]}
+            publish={() => publish(project.id)}
             ticked={ticked?.has(project.id)}
             select={() => select(project.id)}
             open={() => !card.gone && open(project)}
@@ -348,6 +356,7 @@ export function Projects(props: Props) {
   );
   return (
     <section className="projects-page" aria-label="Projects" {...within}>
+      {onto && <PublishDialog key={onto.id} project={onto} close={() => publish(undefined)} />}
       <header className="projects-head">
         {props.crumbs}
         {projects.length > 0 && (

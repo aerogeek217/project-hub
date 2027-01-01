@@ -357,6 +357,48 @@ test("requests that wait for the owner leave every other agent its way to Hub (B
   h.close();
 }, 40_000);
 
+test("what an agent suggests to publish waits for the owner like any other request (PH-189)", async () => {
+  const h = await hub(async (caller, method) => {
+    if (method !== "publish") throw Error("unexpected");
+    return (await ask(h.sessions.gate, caller, "Publish it?", "", async () => true)) || null;
+  });
+  const inbox = () => h.sessions.gate.list();
+  const projectId = h.project.id;
+  const input = (n: number) => ({
+    ...{ method: "publish" },
+    input: {
+      projectId,
+      suggest: { kind: "folder", path: "C:\\made-up\\dist", name: `synth-${n}` },
+    },
+  });
+  const some = Array.from({ length: 4 }, () => connection([...h.args, "--answer-within", "1"]));
+  const [c] = some as [ReturnType<typeof connection>];
+  try {
+    await c.start();
+    expect(await c.call("desktop", input(0))).toMatchObject({ reason: "waiting" });
+    expect(await c.call("projects", {})).toMatchObject({ ok: true });
+    const again = c.call("desktop", input(0));
+    await expect.poll(() => inbox().length).toBe(1);
+    expect(await h.sessions.gate.approve(inbox()[0]?.id ?? "")).toBe("approved");
+    expect(await again).toMatchObject({ ok: true, earlier: expect.any(String) });
+
+    // However many wait, some of Hub's connections stay free.
+    const said: { reason?: string }[] = [];
+    for (const one of some) {
+      if (one !== c) await one.start();
+      said.push(
+        ...(await Promise.all([1, 2, 3, 4].map((n) => one.call("desktop", input(n), `talk-${n}`)))),
+      );
+    }
+    expect(said.filter((r) => r.reason === "busy")).toHaveLength(4);
+    expect(inbox()).toHaveLength(12);
+    expect(await c.call("projects", {})).toMatchObject({ ok: true });
+  } finally {
+    for (const one of some) one.child.kill("SIGKILL");
+    h.close();
+  }
+}, 40_000);
+
 test("once the host has gone, a request that still waits keeps no program running (B147)", async () => {
   const { h, inbox } = await asking();
   const c = connection([...h.args, "--answer-within", "1"]);
