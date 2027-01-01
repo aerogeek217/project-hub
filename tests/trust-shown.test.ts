@@ -29,7 +29,8 @@ const names: Record<string, string> = {
   [tower]: "Tower",
   [attic]: "Attic",
 };
-const day = Date.parse("2027-01-04T12:00:00Z");
+// In a year that is over, so its dates have the year whenever this runs.
+const day = Date.parse("2025-01-04T12:00:00Z");
 const code = "7KQ2-MX4D-91TB";
 const address = "https://hub.example.com";
 const of = (one: string, more: Partial<TrustedComputer> = {}): TrustedComputer => ({
@@ -140,13 +141,13 @@ test("one that is out says by whom, and whether what it did counts", () => {
   const rows = rowsOf(state);
   expect(rows.inside).toHaveLength(1);
   expect(rows.out.map((row) => outSays(row, computers, rows))).toEqual([
-    "Removed on January 4, 2027, by this computer. What was done on it before that still counts.",
-    "Removed on January 4, 2027, by “Laptop”. Nothing done on it counts here.",
+    "Removed on January 4, 2025, by this computer. What was done on it before that still counts.",
+    "Removed on January 4, 2025, by “Laptop”. Nothing done on it counts here.",
   ]);
   // Who let it in is the server's word, so it only stands where nobody confirmed it.
   expect(rows.out.map((row) => rowJoined(row, computers))).toEqual([
-    "Joined on January 4, 2027",
-    "Joined on January 4, 2027, let in by “Laptop”",
+    "Joined on January 4, 2025",
+    "Joined on January 4, 2025, let in by “Laptop”",
   ]);
 });
 
@@ -249,7 +250,7 @@ test("a change in who counts is said for somebody who hears the page", () => {
 test("a computer that was removed says by whom, and whether only the server says so", () => {
   const removal = { by: "Tower", at: day, signed: true, read: false };
   expect(removalSays(removal, address)).toEqual([
-    "“Tower” removed this computer from the server at https://hub.example.com. Hub noticed on January 4, 2027. Your projects are still here.",
+    "“Tower” removed this computer from the server at https://hub.example.com. Hub noticed on January 4, 2025. Your projects are still here.",
     "If that wasn't you, remove “Tower” on another of your computers. If you join again, this computer gets a new code.",
   ]);
   expect(removalSays({ at: day, signed: true, read: true }, address)[1]).toMatch(

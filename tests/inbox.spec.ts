@@ -228,7 +228,7 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Revisit Modular",
     "Decision",
-    "A reminder you set for January 5.",
+    "A reminder you set for January 5, 2025.",
     "Modular Shelving stays in the Inbox until you set another date.",
   ],
 ];

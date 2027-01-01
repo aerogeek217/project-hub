@@ -173,7 +173,7 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
   other.propose({ title: "Play in the rain" }, "It gets wet");
   const dry = other.need("Stay dry");
   other.propose({ title: "Stay dry outside" }, "It rains", dry);
-  other.p = { ...other.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
+  other.p = { ...other.p, status: "Paused", revisitDate: "2025-12-20" } as Project;
   const got = lines(d, {
     pending: [approval],
     sessions: [session()],
@@ -197,7 +197,7 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
     "Change to a requirement: Stay dry": "A change to a requirement, from Builder.",
     "Dead key": "A new bug you reported, not planned yet.",
     "Order the glass": "Work Builder handed to Alex.",
-    "Revisit Radio": "A reminder you set for December 20.",
+    "Revisit Radio": "A reminder you set for December 20, 2025.",
     "Warm up in the box": "Finished work from Builder. You can look, but you don't have to.",
     "Label the jack": "Already closed by Coordinator. You can look, but you don't have to.",
     "Loud hum": "A new bug from Builder, not planned yet.",
@@ -789,7 +789,7 @@ test("work that was handed over leaves the Inbox once someone works on it or cha
 
 test("a reminder stays until it has another date (B139)", () => {
   const d = new TriageDesk(at);
-  d.p = { ...d.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
+  d.p = { ...d.p, status: "Paused", revisitDate: "2025-12-20" } as Project;
   const asks = () => read(d).filter(({ opens }) => opens.pane === "revisit").length;
   expect([revisitNext(d.p).text, asks()]).toEqual([
     "Synth stays in the Inbox until you set another date.",

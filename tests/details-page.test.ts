@@ -169,11 +169,11 @@ test("a field reads as the page says it", () => {
   const prefs = defaults();
   const f = {
     ...details(new IdeaDesk(now).p),
-    ...{ priority: "High", tags: ["Studio", "Home"], revisitDate: "2027-01-15", nextAction: "" },
+    ...{ priority: "High", tags: ["Studio", "Home"], revisitDate: "2099-01-15", nextAction: "" },
   };
   expect(fieldText(prefs, f, "priority")).toBe("High");
   expect(fieldText(prefs, f, "tags")).toBe("Studio, Home");
-  expect(fieldText(prefs, f, "revisitDate")).toBe("January 15, 2027");
+  expect(fieldText(prefs, f, "revisitDate")).toBe("January 15, 2099");
   expect(fieldText(prefs, f, "nextAction")).toBe("");
   expect(fieldText(prefs, f, "cover")).toBe("");
 });

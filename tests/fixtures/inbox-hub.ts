@@ -116,7 +116,7 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
     shelf.claim(legs, -21);
     const worker = { kind: "Human" as const, name: "Sam" };
     shelf.act({ type: "handoff", id: legs, worker, note: "Needs a saw" }, -20, "Builder");
-    shelf.p = { ...shelf.p, revisitDate: "2026-01-05", nextAction: "Order the oak" };
+    shelf.p = { ...shelf.p, revisitDate: "2025-01-05", nextAction: "Order the oak" };
 
     // An idea a coordinator sorts first.
     synth.idea("A second filter", "Both at once would sound fuller.", { minutes: -70 });
